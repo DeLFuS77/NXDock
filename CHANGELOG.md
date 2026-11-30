@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0-beta.17
+
+These changes have not been tested in depth yet, so some bugs may remain.
+
+- Installing over MTP starts once the file begins to arrive, so it no longer fails at once with "The connection was
+  lost" (#6, thanks @gosseux).
+- A copy from the computer that stops, over MTP or USB, now says to check the cable instead of the WiFi and the
+  library, and the log says how much of the file arrived.
+
 ## 0.9.0-beta.16
 
 These changes have not been tested in depth yet, so some bugs may remain.
