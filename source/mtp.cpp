@@ -11,6 +11,7 @@
 #include "file_source.hpp"
 #include "fileops.hpp"
 #include "i18n_more.hpp"
+#include "log.hpp"
 #include "ui/progress_box.hpp"
 
 #include <algorithm>
@@ -113,10 +114,10 @@ public:
             if (off > m_offset) {
                 skip.resize(size_t(std::min<s64>(off - m_offset, 1024 * 1024)));
                 got = m_pipe->Pop(skip.data(), skip.size());
-                R_UNLESS(got, Result_NetworkLost);
+                if (!got) R_THROW(Lost());
             } else {
                 got = m_pipe->Pop(out, size_t(size));
-                R_UNLESS(got, Result_NetworkLost);
+                if (!got) R_THROW(Lost());
                 out += got;
                 off += s64(got);
                 size -= s64(got);
@@ -129,6 +130,13 @@ public:
     }
 
 private:
+    // the file ended before its end, or the computer went: told as a copy from the computer that
+    // stopped, not as the network (#6)
+    Result Lost() {
+        log_write("[MTP] the copy stopped after %llu bytes%s\n", (unsigned long long)m_pipe->Received(), m_pipe->Broken() ? "" : " (the file ended)");
+        return Result_CableLost;
+    }
+
     std::shared_ptr<Pipe> m_pipe;
     sphaira::ui::ProgressBox* m_box;
     s64 m_offset = 0;
@@ -233,15 +241,9 @@ public:
         job.size = size;
         job.nand = m_nand;
         job.color_key = path;
-        if (!g_enqueue || !g_enqueue(std::move(job))) {
-            std::lock_guard lock(g_mutex);
-            g_pipe.reset();
-            g_handed.reset();
-            g_view.file.clear();
-            busy = true;
-            return nullptr;
-        }
-        return std::make_unique<PipeSink>(pipe);
+        // the install starts with the first bytes of the file, not when the computer announces it:
+        // a computer may announce a file again, or reconnect, before it sends it (#6)
+        return std::make_unique<PipeSink>(pipe, std::move(job));
     }
     bool MakeDir(const std::string&) override { return false; }
     bool Remove(const std::string&, bool) override { return false; }
@@ -251,17 +253,31 @@ private:
     // the data of the file, into the pipe the install reads
     class PipeSink final : public mtp::Sink {
     public:
-        explicit PipeSink(std::shared_ptr<Pipe> pipe) : m_pipe(std::move(pipe)) {}
+        PipeSink(std::shared_ptr<Pipe> pipe, InstallJob job) : m_pipe(std::move(pipe)), m_job(std::move(job)) {}
         ~PipeSink() override {
             if (m_pipe) Close(false);
         }
         bool Write(const void* data, size_t size) override {
+            if (!m_queued) {
+                m_queued = true;
+                if (!g_enqueue || !g_enqueue(std::move(m_job))) {
+                    Release();
+                    return false;
+                }
+                m_started = true;
+            }
             if (!m_pipe->Push(data, size)) return false;
             std::lock_guard lock(g_mutex);
             g_view.received = m_pipe->Received();
             return true;
         }
         bool Close(bool ok) override {
+            if (!m_pipe) return ok;
+            if (!m_started) {
+                // announced and never sent (or with no bytes): no install was started, nothing failed
+                Release();
+                return ok;
+            }
             if (ok) m_pipe->Close();
             else m_pipe->Break();
             std::lock_guard lock(g_mutex);
@@ -274,7 +290,20 @@ private:
         }
 
     private:
+        // the file is let go without an install: another one may be announced
+        void Release() {
+            std::lock_guard lock(g_mutex);
+            if (g_pipe == m_pipe) {
+                g_pipe.reset();
+                g_view.file.clear();
+            }
+            if (g_handed == m_pipe) g_handed.reset();
+            m_pipe.reset();
+        }
+
         std::shared_ptr<Pipe> m_pipe;
+        InstallJob m_job;
+        bool m_queued = false, m_started = false;
     };
 
     std::string m_description;

@@ -218,7 +218,7 @@ Result TinfoilUsb::FinishWrite(u64 timeout_ns) {
     while (R_FAILED(eventWait(ev, kSlice))) {
         waited += kSlice;
         if (m_cancel) R_THROW(Result_TransferCancelled);
-        if (waited >= timeout_ns || !Connected()) R_THROW(Result_NetworkLost);
+        if (waited >= timeout_ns || !Connected()) R_THROW(Result_CableLost);
     }
     m_write_posted = false;
     u32 got = 0;
@@ -233,10 +233,10 @@ Result TinfoilUsb::Transfer(bool read, void* data, size_t size, u64 timeout_ns, 
             R_TRY(FinishWrite(timeout_ns));
             std::memcpy(buffer, p, n);
         }
-        R_UNLESS(Connected(), Result_NetworkLost);
+        R_UNLESS(Connected(), Result_CableLost);
         // a header read left posted is the one waited for again
         const bool again = read && m_read_posted && buffer == m_header && n == m_read_size;
-        R_UNLESS(!read || !m_read_posted || again, Result_NetworkLost);
+        R_UNLESS(!read || !m_read_posted || again, Result_CableLost);
         u32 urb = again ? m_read_urb : 0;
         if (!again) {
             R_TRY(read ? usbCommsReadAsync(buffer, n, &urb, 0) : usbCommsWriteAsync(buffer, n, &urb, 0));
@@ -256,13 +256,13 @@ Result TinfoilUsb::Transfer(bool read, void* data, size_t size, u64 timeout_ns, 
                     m_write_posted = true;
                     m_write_urb = urb;
                 }
-                R_THROW(cancelled ? Result_TransferCancelled : Result_NetworkLost);
+                R_THROW(cancelled ? Result_TransferCancelled : Result_CableLost);
             }
         }
         if (read) m_read_posted = false;
         u32 got = 0;
         R_TRY(read ? usbCommsGetReadResult(urb, &got, 0) : usbCommsGetWriteResult(urb, &got, 0));
-        R_UNLESS(got > 0 && got <= n, Result_NetworkLost);
+        R_UNLESS(got > 0 && got <= n, Result_CableLost);
         if (read) std::memcpy(p, buffer, got);
         p += got;
         size -= got;

@@ -115,6 +115,7 @@ enum class NXDockResult : u32 {
     UpdateStopsGame,       // an official update over a game compressed or optimized: it would not start
     UpdateInGame,          // an update an optimized game holds already
     Switch2Content,        // content for Switch 2 (the platform of its cnmt), which does not run here
+    CableLost,             // the copy from the computer (MTP, USB) stopped before its end
 };
 
 #define MAKE_NXDOCK_RESULT_ENUM(x) Result_##x = MAKERESULT(Module_NXDock, (u32)NXDockResult::x)
@@ -180,4 +181,5 @@ enum : Result {
     MAKE_NXDOCK_RESULT_ENUM(UpdateStopsGame),
     MAKE_NXDOCK_RESULT_ENUM(UpdateInGame),
     MAKE_NXDOCK_RESULT_ENUM(Switch2Content),
+    MAKE_NXDOCK_RESULT_ENUM(CableLost),
 };
