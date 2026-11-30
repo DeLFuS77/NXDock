@@ -70,6 +70,7 @@ ErrorText ExplainError(unsigned rc, const ErrorContext& ctx) {
                 break;
             case NXDockResult::NetworkLost:
             case NXDockResult::YatiHttpReadFailed: set(m.e_network_t, m.e_network_w, m.e_network_d); break;
+            case NXDockResult::CableLost: set(m.e_cable_t, m.e_cable_w, m.e_cable_d); break;
             case NXDockResult::ServerRefused: set(m.e_refused_t, m.e_refused_w, m.e_refused_d); break;
             case NXDockResult::ServerChanged: set(m.e_changed_t, m.e_changed_w, m.e_changed_d); break;
             case NXDockResult::YatiInvalidNcaSha256:

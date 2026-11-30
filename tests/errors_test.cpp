@@ -30,7 +30,7 @@ constexpr unsigned Fw(unsigned a, unsigned b, unsigned c) { return a << 26 | b <
 int main() {
     // every NXDock result, every language: nothing empty, the code always there
     for (g_lang = 0; g_lang < 11; g_lang++) {
-        for (u32 d = 1; d <= u32(NXDockResult::UpdateInGame); d++) {
+        for (u32 d = 1; d <= u32(NXDockResult::CableLost); d++) {
             const auto e = ExplainError(MAKERESULT(Module_NXDock, d), {});
             CHECK(!e.title.empty() && !e.what.empty() && !e.todo.empty());
             CHECK(e.code.size() == 9);
@@ -41,6 +41,10 @@ int main() {
         CHECK(ExplainError(Result_UpdateStopsGame, {}).title != other.title);
         CHECK(ExplainError(Result_UpdateStopsGame, {}).what.find("2002-4021") != std::string::npos);
         CHECK(ExplainError(Result_UpdateInGame, {}).title != other.title);
+        // a copy from the computer that stops speaks of the cable, not of the WiFi and the library (#6)
+        CHECK(ExplainError(Result_CableLost, {}).title != other.title);
+        CHECK(ExplainError(Result_CableLost, {}).title != ExplainError(Result_NetworkLost, {}).title);
+        CHECK(ExplainError(Result_CableLost, {}).todo.find("USB") != std::string::npos);
     }
     // the console refusing the signature of an NCA speaks of sigpatches, not of the card
     for (g_lang = 0; g_lang < 11; g_lang++) {
