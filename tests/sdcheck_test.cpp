@@ -40,15 +40,23 @@ struct FakeCard : SdCheckIo {
     int stop_after_writes = -1;
     SdCheckProgress* progress = nullptr;
     int writes = 0;
+    int refuse_from = -1;    // files from this one on are refused
+    uint64_t taken = 0;      // taken by something else meanwhile
+    uint64_t take_on_refuse = 0; // ... from the moment a file is refused
+    int read_fails_at_0 = 0; // reads of the first block that fail, once each
 
     uint64_t Physical(int file, uint64_t off) const {
         const uint64_t at = used + uint64_t(file) * kSdFile + off;
         return at / MB;
     }
     bool Begin() override { return true; }
-    long long Free() override { return (long long)(says - used); }
+    long long Free() override { return (long long)(says - used - taken); }
     long long Total() override { return (long long)says; }
     bool Create(int file, uint64_t) override {
+        if (refuse_from >= 0 && file >= refuse_from) {
+            taken = take_on_refuse;
+            return false;
+        }
         files.insert(file);
         return true;
     }
@@ -68,6 +76,10 @@ struct FakeCard : SdCheckIo {
     }
     bool Read(int file, uint64_t off, void* buf, size_t size) override {
         clock += double(size) / (80.0 * MB);
+        if (file == 0 && off == 0 && read_fails_at_0 > 0) {
+            read_fails_at_0--;
+            return false;
+        }
         uint64_t mb = Physical(file, off);
         if (mb * MB >= real) {
             if (kind == Kind::Lose) {
@@ -104,6 +116,31 @@ bool Near(uint64_t a, uint64_t b, uint64_t slack) { return a + slack >= b && b +
 } // namespace
 
 int main() {
+    {
+        // something else took the free space meanwhile: no sign of a fake card
+        FakeCard card;
+        card.says = card.real = 8 * GB;
+        card.refuse_from = 2;
+        card.take_on_refuse = 8 * GB - 512 * MB - 100 * MB; // what is left is less than a file
+        const auto r = Run(card, false);
+        Check(r.kind == SdCheckResult::Kind::Stopped, "the room taken by another work: stopped, not fake");
+    }
+    {
+        // the card refuses a file while it says it has room: fake, as before
+        FakeCard card;
+        card.says = card.real = 8 * GB;
+        card.refuse_from = 2;
+        const auto r = Run(card, false);
+        Check(r.kind == SdCheckResult::Kind::Fake, "a card that refuses the room it says it has: fake");
+    }
+    {
+        // one read of the start of the card that fails is no wrap
+        FakeCard card;
+        card.says = card.real = 4 * GB;
+        card.read_fails_at_0 = 1;
+        const auto r = Run(card, false);
+        Check(r.kind == SdCheckResult::Kind::Good, "a read that fails once at the start: still good");
+    }
     {
         FakeCard card;
         card.says = card.real = 4 * GB;

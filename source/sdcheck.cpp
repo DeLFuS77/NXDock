@@ -104,13 +104,19 @@ SdCheckResult RunSdCheck(SdCheckIo& io, bool quick, uint64_t seed, SdCheckProgre
     const auto Wrapped = [&](int f) {
         if (failed[0]) return false;
         SdPattern(blocks[0], seed, buf.data(), kSdBlock);
-        if (io.Read(0, 0, back.data(), kSdBlock) && std::memcmp(buf.data(), back.data(), kSdBlock) == 0) return false;
+        // a read that fails tells nothing of where the card ends: tried once more, then left
+        // (read back at the end, the block counts as bad, never as a card that wraps round)
+        if (!io.Read(0, 0, back.data(), kSdBlock) && !io.Read(0, 0, back.data(), kSdBlock)) return false;
+        if (std::memcmp(buf.data(), back.data(), kSdBlock) == 0) return false;
         wrapped = true;
         const uint64_t d = WrapDistance(back.data(), seed, blocks[0]);
         r.real = d ? d : used_before + uint64_t(f) * kSdFile;
         return true;
     };
     int bad_writes_in_a_row = 0;
+    // the room taken by something else while the check ran (an install, a copy): the card did not
+    // refuse it, so it is no sign of a fake one
+    bool room_taken = false;
 
     // 1. writing, file by file
     size_t k = 0;
@@ -118,6 +124,8 @@ SdCheckResult RunSdCheck(SdCheckIo& io, bool quick, uint64_t seed, SdCheckProgre
         if (progress.stop) return finish(SdCheckResult::Kind::Stopped);
         if (!io.Create(f, file_blocks(f) * kSdBlock)) {
             if (f == 0) return finish(SdCheckResult::Kind::Failed);
+            const long long free_now = io.Free();
+            room_taken = free_now >= 0 && uint64_t(free_now) < file_blocks(f) * kSdBlock;
             break; // the card takes no more: what was written is read back
         }
         const bool timed = !quick || f == 0;
@@ -196,6 +204,10 @@ SdCheckResult RunSdCheck(SdCheckIo& io, bool quick, uint64_t seed, SdCheckProgre
         return finish(SdCheckResult::Kind::Fake);
     }
     if (bad == 0) {
+        // the free space went to something else: what was checked is good, the rest was not
+        if (written < blocks.size() && room_taken) {
+            return finish(SdCheckResult::Kind::Stopped);
+        }
         // a card that took less than its free space says is not good either
         if (written < blocks.size()) {
             r.real = used_before + blocks[written - 1] * kSdBlock + kSdBlock;
