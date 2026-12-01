@@ -2214,6 +2214,9 @@ BaseGame BaseGameOf(unsigned long long app) {
         if (!s.ok || !FindGame(s, app, g)) continue;
         b.installed = true;
         b.version = g.key.version;
+        b.nand = sid == NcmStorageId_BuiltInUser;
+        s64 program_size = 0;
+        if (R_SUCCEEDED(ncmContentStorageGetSizeFromContentId(&s.cs, &program_size, &g.program))) b.program_size = u64(program_size);
         // compressed while the program NXDock wrote is the one installed
         const std::string program = Hex(&g.program, sizeof(g.program));
         std::lock_guard lock(g_marks);
@@ -2227,6 +2230,8 @@ BaseGame BaseGameOf(unsigned long long app) {
     // by another installer leaves the files of the merge behind, and is not one
     b.merged = b.version > 0 && IsMergedGame(app);
     b.recipe = b.merged && HasRecipe(app);
+    // the bytes of the original not in the merged game: the spare beside it, or the library
+    if (b.merged) b.base_bytes = Exists(SparePath(app)) || Config::Load().Linked();
     return b;
 }
 
