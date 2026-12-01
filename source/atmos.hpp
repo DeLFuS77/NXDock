@@ -44,6 +44,9 @@ bool IniEmpty(const std::string& text);
 std::vector<std::string> CheatNames(const std::string& text);
 // toggles.txt: each cheat with true or false, in the order given.
 std::string TogglesText(const std::vector<std::pair<std::string, bool>>& cheats);
+// toggles.txt with these cheats set and every other entry it had kept as it was: the file is one
+// per game, for every file of cheats of every version, the user's own too.
+std::string MergeToggles(const std::string& old, const std::vector<std::pair<std::string, bool>>& cheats);
 // What a toggles.txt says of each cheat; a cheat it does not name keeps `fallback`.
 std::vector<bool> ReadToggles(const std::string& toggles, const std::vector<std::string>& names, bool fallback);
 

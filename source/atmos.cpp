@@ -206,6 +206,35 @@ std::string TogglesText(const std::vector<std::pair<std::string, bool>>& cheats)
     return out;
 }
 
+std::string MergeToggles(const std::string& old, const std::vector<std::pair<std::string, bool>>& cheats) {
+    std::vector<std::pair<std::string, std::string>> entries; // a name and its value as written
+    std::string name;
+    for (const auto& l : Lines(old)) {
+        const std::string t = Trim(l.body);
+        if (t.empty()) continue;
+        if (t.front() == '[' && t.back() == ']') {
+            name = t.substr(1, t.size() - 2);
+            continue;
+        }
+        if (name.empty()) continue;
+        entries.push_back({name, t});
+        name.clear();
+    }
+    for (const auto& [n, on] : cheats) {
+        bool found = false;
+        for (auto& e : entries) {
+            if (e.first == n) {
+                e.second = on ? "true" : "false";
+                found = true;
+            }
+        }
+        if (!found) entries.push_back({n, on ? "true" : "false"});
+    }
+    std::string out;
+    for (const auto& [n, v] : entries) out += "[" + n + "]\n" + v + "\n";
+    return out;
+}
+
 std::vector<bool> ReadToggles(const std::string& toggles, const std::vector<std::string>& names, bool fallback) {
     std::vector<bool> out(names.size(), fallback);
     const auto lines = Lines(toggles);

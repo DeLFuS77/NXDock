@@ -652,6 +652,9 @@ void App::RestorePrefs(const std::string& url, const std::string& key, unsigned 
         if (yyjson_get_str(v)) on.push_back(yyjson_get_str(v));
     }
     const bool has_cheats = yyjson_obj_get(root, "cheats") != nullptr;
+    // a field the library does not send is not known there: what this console has stays
+    const bool has_language = yyjson_obj_get(root, "language") != nullptr;
+    const bool has_region = yyjson_obj_get(root, "region") != nullptr;
     const std::string language = lang ? lang : "", reg = region ? region : "";
     yyjson_doc_free(doc);
 
@@ -659,9 +662,14 @@ void App::RestorePrefs(const std::string& url, const std::string& key, unsigned 
     const std::string path = ContentsDir(app) + "/config.ini";
     std::string ini;
     const bool had = sdfile::Read(path, ini);
-    std::string next = !language.empty() && atmos::LanguageByCode(language) ? atmos::IniSet(ini, kSection, "override_language", language)
-                                                                              : atmos::IniRemove(ini, kSection, "override_language");
-    next = RegionIndex(reg) > 0 ? atmos::IniSet(next, kSection, "override_region", kRegions[RegionIndex(reg)]) : atmos::IniRemove(next, kSection, "override_region");
+    std::string next = ini;
+    if (has_language) {
+        next = !language.empty() && atmos::LanguageByCode(language) ? atmos::IniSet(next, kSection, "override_language", language)
+                                                                    : atmos::IniRemove(next, kSection, "override_language");
+    }
+    if (has_region) {
+        next = RegionIndex(reg) > 0 ? atmos::IniSet(next, kSection, "override_region", kRegions[RegionIndex(reg)]) : atmos::IniRemove(next, kSection, "override_region");
+    }
     if (next != ini && !(had == false && atmos::IniEmpty(next))) {
         if (atmos::IniEmpty(next)) sdfile::Remove(path);
         else sdfile::Write(path, next, false);
@@ -676,9 +684,9 @@ void App::RestorePrefs(const std::string& url, const std::string& key, unsigned 
     yyjson_val* croot = yyjson_doc_get_root(cd);
     const char* build = yyjson_get_str(yyjson_obj_get(croot, "build_id"));
     const char* text = yyjson_get_str(yyjson_obj_get(croot, "text"));
-    if (build && text && std::string(build).size() == 16) {
-        std::string b = build;
-        for (auto& ch : b) ch = char(std::toupper((unsigned char)ch));
+    // the build ID becomes part of a path on the SD card: 16 hexadecimal digits or nothing
+    const std::string b = build ? CheatBuild(build) : std::string();
+    if (!b.empty() && text) {
         const std::string t = text;
         const auto names = atmos::CheatNames(t);
         std::vector<std::pair<std::string, bool>> list;
@@ -688,8 +696,16 @@ void App::RestorePrefs(const std::string& url, const std::string& key, unsigned 
             any |= o;
             list.push_back({nm, o});
         }
-        if (any && sdfile::Write(ContentsDir(app) + "/cheats/" + b + ".txt", t, false)) {
-            sdfile::Write(ContentsDir(app) + "/cheats/toggles.txt", atmos::TogglesText(list), false);
+        // a file of cheats of the user's own for this build is not written over
+        const std::string file = ContentsDir(app) + "/cheats/" + b + ".txt";
+        std::string have;
+        if (any && sdfile::Read(file, have) && have != t) {
+            log_write("[NXDock] %s: a file of cheats of its own is there, kept\n", id);
+        } else if (any && sdfile::Write(file, t, false)) {
+            const std::string toggles = ContentsDir(app) + "/cheats/toggles.txt";
+            std::string old;
+            sdfile::Read(toggles, old);
+            sdfile::Write(toggles, atmos::MergeToggles(old, list), true);
             log_write("[NXDock] %s: its cheats from the library\n", id);
         }
     }

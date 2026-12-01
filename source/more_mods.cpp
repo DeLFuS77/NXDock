@@ -371,7 +371,12 @@ bool App::SetCheats(const std::vector<bool>& on) {
         list.push_back({m_cheat_names[i], v});
         if (v) kept += (kept.empty() ? "" : "\n") + m_cheat_names[i];
     }
-    if (!sdfile::Write(ContentsDir(m_mods_app) + "/cheats/toggles.txt", atmos::TogglesText(list), false)) return false;
+    // the entries of other cheats (the user's own, other versions) stay; a copy of the file as it
+    // was is kept the first time
+    const std::string toggles = ContentsDir(m_mods_app) + "/cheats/toggles.txt";
+    std::string old;
+    sdfile::Read(toggles, old);
+    if (!sdfile::Write(toggles, atmos::MergeToggles(old, list), true)) return false;
     m_cheat_on = on;
     m_cheat_on.resize(m_cheat_names.size(), false);
     SharePref(m_mods_app, "cheats", kept);
