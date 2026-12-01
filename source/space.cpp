@@ -864,18 +864,28 @@ bool Space::StartClean() {
         Result rc = ncmInitialize();
         if (R_FAILED(rc)) return Packed(m.e_storage_t, m.e_storage_d, rc);
         std::set<u64> installed_ids;
+        // what is installed was read whole on both storages: the updates, DLC and tickets without
+        // a game are only looked for then (a storage or a list that failed would make every one
+        // of its games look gone)
+        bool all_listed = true;
         for (const auto sid : {NcmStorageId_SdCard, NcmStorageId_BuiltInUser}) {
             Store s(sid);
-            if (!s.ok) continue;
+            if (!s.ok) {
+                all_listed = false;
+                continue;
+            }
             std::set<std::string> referenced;
             bool complete = true;
-            for (const auto& key : s.Keys(&complete)) {
+            bool keys_read = true;
+            for (const auto& key : s.Keys(&keys_read)) {
                 installed_ids.insert(key.id);
                 bool read = false;
                 const auto infos = s.Contents(key, &read);
                 if (!read || infos.empty()) complete = false;
                 for (const auto& info : infos) referenced.insert(IdHex(&info.content_id, sizeof(info.content_id)));
             }
+            if (!keys_read) complete = false;
+            if (!complete) all_listed = false;
             // never on a list that could not be read whole
             if (!complete) continue;
             std::vector<NcmContentId> ids(256), orphans;
@@ -898,24 +908,35 @@ bool Space::StartClean() {
                 }
             }
         }
-        // updates and DLC whose game is neither installed nor in the records (24A)
+        // the records of the HOME menu, read whole or not used at all
+        std::set<u64> records;
+        bool records_read = false;
         if (R_SUCCEEDED(nsInitialize())) {
-            const std::set<u64> records = RecordApps();
+            records_read = ListRecordApps(records);
             nsExit();
+        }
+        if (!records_read || !all_listed) log_write("[NXDock] clean: a list could not be read whole, no update, DLC nor ticket is taken\n");
+        // the games installed, on both storages, read once
+        std::set<u64> bases;
+        bool bases_read = all_listed && records_read;
+        for (const auto sid2 : {NcmStorageId_SdCard, NcmStorageId_BuiltInUser}) {
+            if (!bases_read) break;
+            Store o(sid2);
+            bool read = false;
+            for (const auto& k : o.Keys(&read)) {
+                if (k.type == NcmContentMetaType_Application) bases.insert(AppOf(k.id));
+            }
+            if (!read) bases_read = false;
+        }
+        // updates and DLC whose game is neither installed nor in the records (24A)
+        if (bases_read) {
             for (const auto sid : {NcmStorageId_SdCard, NcmStorageId_BuiltInUser}) {
                 std::vector<NcmContentMetaKey> lonely;
                 {
                     Store s(sid);
-                    if (!s.ok) continue;
-                    const auto keys = s.Keys();
-                    std::set<u64> bases;
-                    for (const auto sid2 : {NcmStorageId_SdCard, NcmStorageId_BuiltInUser}) {
-                        Store o(sid2);
-                        if (!o.ok) continue;
-                        for (const auto& k : o.Keys()) {
-                            if (k.type == NcmContentMetaType_Application) bases.insert(AppOf(k.id));
-                        }
-                    }
+                    bool read = false;
+                    const auto keys = s.Keys(&read);
+                    if (!read) continue;
                     for (const auto& k : keys) {
                         if ((k.type == NcmContentMetaType_Patch || k.type == NcmContentMetaType_AddOnContent) && !bases.count(AppOf(k.id)) &&
                             !records.count(AppOf(k.id))) {
@@ -927,9 +948,7 @@ bool Space::StartClean() {
             }
         }
         ncmExit();
-        if (R_SUCCEEDED(nsInitialize())) {
-            const std::set<u64> records = RecordApps();
-            nsExit();
+        if (bases_read) {
             // the tickets of titles that are not on the console, common and personal (6A), each
             // saved to the SD card first; one that cannot be saved stays
             std::vector<TicketId> tickets;
