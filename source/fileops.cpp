@@ -115,7 +115,12 @@ bool DeleteTree(const std::string& path, Progress& p, int depth) {
     struct stat st{};
     if (!StatOf(path, st)) return true; // gone already
     if (S_ISDIR(st.st_mode)) {
-        if (depth > 64) return false;
+        if (depth > 64) {
+            // deeper than any folder NXDock follows: said with its name, not as a blank error
+            std::lock_guard lock(p.mutex);
+            p.error = path;
+            return false;
+        }
         for (const auto& n : Children(path)) {
             if (!DeleteTree(Join(path, n), p, depth + 1)) return false;
         }
@@ -383,7 +388,9 @@ std::string FreeName(const std::string& folder, const std::string& name) {
         const std::string candidate = stem + " (" + std::to_string(n) + ")" + tail;
         if (!Exists(Join(folder, candidate))) return candidate;
     }
-    return name;
+    // every one taken: no name, never the one that is there (it was written over, and deleted
+    // with what was half copied)
+    return {};
 }
 
 bool CopyAll(const std::vector<std::string>& paths, const std::string& folder, bool move, bool split_big, Progress& p,
@@ -407,6 +414,12 @@ bool CopyAll(const std::vector<std::string>& paths, const std::string& folder, b
             break;
         }
         const std::string name = FreeName(folder, NameOf(from));
+        if (name.empty()) {
+            std::lock_guard lock(p.mutex);
+            p.error = from;
+            ok = false;
+            break;
+        }
         const std::string to = Join(folder, name);
         if (move && DeviceOf(from) == DeviceOf(folder)) {
             // the same device: a rename, at once
