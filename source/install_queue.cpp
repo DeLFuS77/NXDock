@@ -326,6 +326,7 @@ ResumeJob ToResume(const InstallJob& j) {
     f["system"] = std::to_string(j.required_system);
     f["version"] = std::to_string(j.version);
     f["downgrade"] = j.downgrade ? "1" : "0";
+    f["forget_merged"] = j.forget_merged ? "1" : "0";
     f["firmware_ok"] = j.firmware_ok ? "1" : "0";
     f["before"] = j.before_done ? "1" : "0";
     r.parts = j.parts;
@@ -361,6 +362,7 @@ InstallJob FromResume(const ResumeJob& r, const std::string& key, const std::str
     j.required_system = u32(std::strtoul(get("system").c_str(), nullptr, 10));
     j.version = u32(std::strtoul(get("version").c_str(), nullptr, 10));
     j.downgrade = get("downgrade") == "1";
+    j.forget_merged = get("forget_merged") == "1";
     j.firmware_ok = get("firmware_ok") == "1";
     j.before_done = get("before") == "1";
     j.checked = true; // asked about before the console went off
@@ -1030,6 +1032,10 @@ void InstallQueue::RunJob(InstallJob& job) {
         const s64 free_bytes = StorageFreeSpace(job.nand ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard);
         // "nothing was installed" only when nothing was: a version registered stays
         job.error = InstallErrorText(rc, box.NeededBytes(), box.NeededFirmware(), free_bytes, job.nand, box.Registered().empty());
+    }
+    if (job.state == InstallJob::State::Done && !test && job.forget_merged) {
+        // the original is installed: it is not merged again by itself, and can be merged anew
+        ForgetMerged(job.title_id & ~0x1FFFull);
     }
     if (job.state == InstallJob::State::Done && !test) {
         MergeAfter(job, box.Registered());
