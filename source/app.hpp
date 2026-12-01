@@ -44,6 +44,7 @@
 #include "usb30.hpp"
 #include "compress_meta.hpp"
 #include "report.hpp"
+#include "shop_find.hpp"
 #include <deque>
 
 namespace nxdock {
@@ -87,7 +88,7 @@ private:
                          OpenBubble, QuickRow, QuickBack, StyleCard,
                          FilesMenuRow, FilesMenuBack, FilesView, FilesAfter, ConsoleMissing, MtpUnit, VaultKind, VaultMenuRow,
                          ActRow, ActBack, DialogTick, ConsoleButton, ConsoleOrphans, ConsoleHidden, DialogTickExtra, RemoveStop, TicketRow,
-                         NoRoomUse, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote };
+                         NoRoomUse, NoRoomCompressed, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote };
     struct Hit {
         ui::HitRect rect;
         HitKind kind;
@@ -412,6 +413,16 @@ private:
     std::vector<char> m_pick_marks;
     void SortPickRows(const Space::View& v); // by name, the focus kept on its row, as names arrive
     std::string m_plan_head;
+    // where a dump goes (11A of 01/12): 0 the library, 1 the SD card, 2.. a USB disk; NSZ only to the library
+    struct DumpDest {
+        std::string label, folder;
+        unsigned long long free = 0;
+        bool fat32 = false, library = false;
+    };
+    std::vector<DumpDest> DumpDests();
+    Space::DumpTo DumpTarget();
+    int m_dump_dest = 0;
+    bool m_dump_nsz = false;
     // shops of the kind of Tinfoil and Ownfoil (9A, more_shop.cpp)
     bool EditShop(ShopConfig& shop, bool fresh);
     void FollowShop();
@@ -431,6 +442,11 @@ private:
     int m_shop_focus = 0, m_shop_opening = -1;
     bool m_shop_active = false;   // the library shows a shop
     std::string m_shop_name, m_shop_key, m_shop_url;
+    // the shops of the network when one is added, and the address away from home (7A of 01/12)
+    void OpenShopFind();
+    void AddShopFound(int entry); // -1 or past the found: typed
+    std::unique_ptr<ShopFinder> m_shop_finder;
+    bool m_shop_away_tried = false;
     // cheats and mods (10A, more_mods.cpp)
     void OpenMods();
     void OpenModsGame(unsigned long long app_id, const std::string& name);
@@ -744,6 +760,10 @@ private:
     int m_detail_focus = 0;
     int m_detail_first = 0;          // the first row of its list in sight
     std::vector<char> m_detail_pick;
+    // P4 of 01/12: the files picked that the library also has compressed to install as they are
+    // (NCZSECT3 of NXPress), each with the one to take instead; empty when there are none
+    std::vector<std::pair<int, int>> CompressedSwaps(const Game& g) const;
+    void UseCompressed();
     bool m_to_nand = false;
     std::string m_sd_free;
     s64 m_sd_free_bytes = -1;
@@ -954,7 +974,7 @@ private:
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
                             Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove,
-                            GameLanguage, HostsUnblock, CrashReports, Hekate };
+                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind };
     struct Dialog {
         DialogKind kind = DialogKind::None;
         int focus = 0;                  // 0: Cancel (or Close), 1: the action
@@ -1103,6 +1123,7 @@ private:
     bool RebootToHekate();
     unsigned long long m_self_app = 0; // the program NXDock runs as (its crash reports say NXDock)
     Fill DialogStudyText(DialogContent& dc);
+    void DumpDestLines(DialogContent& dc); // where a dump goes, in its question (11A of 01/12)
     bool StudyDialogInput(u64 down, u64 held);
     bool ConfirmStudyDialog(); // true: the question was one of these
     Dialog m_dialog;

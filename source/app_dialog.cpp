@@ -364,6 +364,7 @@ void App::DrawDialog(NVGcontext* vg) {
         const char* label = m_dialog.kind == DialogKind::ContentDetails ? TrT().cd_ticket_go
                             : m_dialog.kind == DialogKind::GameLanguage ? region.c_str()
                             : m_dialog.kind == DialogKind::Risk       ? TrT().hb_block_btn
+                            : m_dialog.kind == DialogKind::SpaceDump || m_dialog.kind == DialogKind::SpaceCard ? (m_dump_nsz ? TrT().dd_fmt_nsz : TrT().dd_fmt_nsp)
                             : m_dialog.kind == DialogKind::CrashReports
                                 ? (std::any_of(m_crash.begin(), m_crash.end(), [](const CrashReport& c) { return c.when > 0 && std::time(nullptr) - c.when > 30LL * 86400; })
                                        ? TrT().cr_delete_old
@@ -568,6 +569,8 @@ int App::DialogExtra(u64& mask) const {
         case DialogKind::PlayRandom: mask = HidNpadButton_Y; return 2; // another one (21A)
         case DialogKind::GameLanguage: mask = HidNpadButton_X; return 2; // the region (1A of 01/12)
         case DialogKind::CrashReports: mask = HidNpadButton_X; return 2; // delete the old ones (10A of 01/12)
+        case DialogKind::SpaceDump:
+        case DialogKind::SpaceCard: mask = HidNpadButton_X; return 2; // NSP or NSZ (11A of 01/12)
         case DialogKind::Risk:
             // Nintendo reachable: blocked from here (6A of 01/12)
             if (m_safety && m_safety->NintendoBlocked() == Safety::Answer::No && !m_hosts_check) {
@@ -587,6 +590,10 @@ void App::DialogExtraChosen() {
     }
     if (m_dialog.kind == DialogKind::CrashReports) {
         DeleteCrashReports();
+        return;
+    }
+    if (m_dialog.kind == DialogKind::SpaceDump || m_dialog.kind == DialogKind::SpaceCard) {
+        m_dump_nsz = !m_dump_nsz; // the question stays
         return;
     }
     if (m_dialog.kind == DialogKind::Risk) {

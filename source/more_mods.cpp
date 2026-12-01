@@ -40,8 +40,6 @@ bool Exists(const std::string& p) {
     return stat(p.c_str(), &st) == 0;
 }
 
-}
-
 } // namespace
 
 App::Cheats::~Cheats() {

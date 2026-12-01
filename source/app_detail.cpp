@@ -83,6 +83,24 @@ void App::DestCards(NVGcontext* vg, float x, float y, float w, float h, bool nan
 
 // ---- the SD card without room (12A of the visual test of groups 3 and 4) ----
 
+std::vector<std::pair<int, int>> App::CompressedSwaps(const Game& g) const {
+    std::vector<std::pair<int, int>> out;
+    for (int i = 0; i < int(g.files.size()) && i < int(m_detail_pick.size()); i++) {
+        const CatalogFile& f = g.files[size_t(i)];
+        if (!m_detail_pick[size_t(i)] || f.storage == "nczsect3") continue;
+        // the same content, kept compressed as the console keeps it, and smaller
+        int best = -1;
+        for (int j = 0; j < int(g.files.size()); j++) {
+            const CatalogFile& c = g.files[size_t(j)];
+            if (j == i || c.storage != "nczsect3" || c.kind != f.kind || c.title_id != f.title_id || c.version != f.version) continue;
+            if (c.size >= f.size) continue;
+            if (best < 0 || c.size < g.files[size_t(best)].size) best = j;
+        }
+        if (best >= 0) out.push_back({i, best});
+    }
+    return out;
+}
+
 bool App::NoRoomShown(unsigned long long need, bool nand) const {
     // the SD card stays the default: the line only says it, and offers the internal memory once
     return !nand && need > 0 && m_sd_free_bytes >= 0 && need > u64(m_sd_free_bytes);
@@ -105,6 +123,17 @@ bool App::NoRoomAppears(int screen, unsigned long long need, bool nand) {
 float App::DrawNoRoom(NVGcontext* vg, float x, float y, float w, unsigned long long need, bool focused, int screen) {
     const Theme& t = m_theme;
     const More& m = TrM();
+    // P4 of 01/12: on the page of a game, the same files kept compressed, when they fit the SD card
+    unsigned long long small = 0;
+    if (screen == 0 && m_detail_game >= 0 && m_detail_game < int(m_games.size())) {
+        const Game& g = m_games[size_t(m_detail_game)];
+        const auto swaps = CompressedSwaps(g);
+        if (!swaps.empty()) {
+            small = need;
+            for (const auto& [from, to] : swaps) small = small - g.files[size_t(from)].size + g.files[size_t(to)].size;
+            if (m_sd_free_bytes < 0 || small + RoomMargin(m_sd_total_bytes) > u64(m_sd_free_bytes)) small = 0;
+        }
+    }
     const float k = ui::EaseOutBack(ui::Appear(m_noroom_at[std::clamp(screen, 0, 2)], 0.4f));
     const float h = 52;
     const u64 free_sd = m_sd_free_bytes > 0 ? u64(m_sd_free_bytes) : 0;
@@ -135,7 +164,19 @@ float App::DrawNoRoom(NVGcontext* vg, float x, float y, float w, unsigned long l
     nvgFill(vg);
     ui::Text(vg, wx, wy + 2, 13, t.panel, "!", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
     float right = x + w - 8;
-    if (fits) {
+    if (small) {
+        // installed as it is kept, it fits: A, in blue; the internal memory stays on Y (P4 of 01/12)
+        const char* label = TrT().pc_button;
+        const float bw = ui::TextWidth(vg, 16, label) + 40, bx = right - bw;
+        if (focused) ui::Focus(vg, t, bx, y + 6, bw, h - 12, 10, m_time);
+        ui::FillRound(vg, bx, y + 6, bw, h - 12, 10, t.work);
+        ui::Text(vg, bx + bw / 2, y + h / 2, 16, t.on_work, label, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        AddHit(bx, y - 2, bw, h + 4, HitKind::NoRoomCompressed, screen);
+        right = bx - 12;
+        char fits_line[200];
+        std::snprintf(fits_line, sizeof(fits_line), TrT().pc_fits_fmt, SizeText(small).c_str());
+        std::snprintf(ask, sizeof(ask), "%s", fits_line);
+    } else if (fits) {
         const float bw = ui::TextWidth(vg, 16, m.nr_use) + 40, bx = right - bw;
         if (focused) ui::Focus(vg, t, bx, y + 6, bw, h - 12, 10, m_time);
         ui::FillRound(vg, bx, y + 6, bw, h - 12, 10, t.work);
@@ -248,6 +289,17 @@ float App::DrawSigpatchLine(NVGcontext* vg, float x, float y, float w, bool y_in
     return h;
 }
 
+void App::UseCompressed() {
+    if (m_detail_game < 0 || m_detail_game >= int(m_games.size())) return;
+    const Game& g = m_games[size_t(m_detail_game)];
+    const auto swaps = CompressedSwaps(g);
+    for (const auto& [from, to] : swaps) {
+        m_detail_pick[size_t(from)] = 0;
+        m_detail_pick[size_t(to)] = 1;
+    }
+    if (!swaps.empty()) NoticeOk(TrT().pc_done);
+}
+
 void App::UseNandOnce(int screen) {
     // the internal memory for this install only; the next one goes to the SD card again
     if (screen == 0) {
@@ -318,6 +370,13 @@ void App::UpdateDetail(u64 down, u64 held) {
         if (m_detail_focus == use) m_detail_focus = int(rows.size());
         else if (m_detail_focus == int(rows.size()) - 1 && noroom) m_detail_focus = use;
         else if (m_detail_focus < count - 1) m_detail_focus++;
+    }
+    if (m_detail_focus == use && noroom && !CompressedSwaps(g).empty() && (down & (HidNpadButton_A | HidNpadButton_Y))) {
+        // P4 of 01/12: A, the same files kept compressed (they fit); Y, the internal memory once
+        if (down & HidNpadButton_A) UseCompressed();
+        else UseNandOnce(0);
+        m_detail_focus = int(rows.size());
+        return;
     }
     if ((down & HidNpadButton_A) && m_detail_focus == use) {
         UseNandOnce(0);

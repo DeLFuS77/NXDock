@@ -197,6 +197,7 @@ add_executable(nxdock
     source/screen_off.cpp
     source/mods.cpp
     source/shop.cpp
+    source/shop_find.cpp
     source/shop_load.cpp
     source/space.cpp
     source/sdcheck.cpp

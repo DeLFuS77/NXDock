@@ -292,6 +292,7 @@ bool App::Tap(float x, float y, u64& down) {
                 m_files_nand = it->index == 1;
                 break;
             case HitKind::NoRoomUse: UseNandOnce(it->index); break; // 12A
+            case HitKind::NoRoomCompressed: UseCompressed(); break; // P4 of 01/12
             case HitKind::SigpatchInfo: OpenSigpatchInfo(); break;  // the i of the line of sigpatches (5B)
             case HitKind::SendReport: SendReport(); break;          // the button of an error card (4A)
 
@@ -583,6 +584,10 @@ bool App::Tap(float x, float y, u64& down) {
                 if (m_dialog.kind == DialogKind::UpdateHere) {
                     m_dialog.entry = it->index;
                     if (it->index >= 0 && it->index < int(m_dialog.marks.size())) m_dialog.marks[size_t(it->index)] ^= 1;
+                    break;
+                }
+                if (m_dialog.kind == DialogKind::SpaceDump || m_dialog.kind == DialogKind::SpaceCard) {
+                    m_dump_dest = it->index; // where the dump goes (11A of 01/12)
                     break;
                 }
                 if (m_dialog.entry == it->index) {

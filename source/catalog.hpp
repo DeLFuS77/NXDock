@@ -21,6 +21,7 @@ using u32 = std::uint32_t;
 struct CatalogFile {
     enum class Kind { Game, Update, Dlc };
     std::string id, name, dlc_name, format, url;
+    std::string storage; // how it keeps its NCA files, as the library tells: plain, blocks, solid, nczsect2, nczsect3
     Kind kind = Kind::Game;
     u64 title_id = 0;
     u32 version = 0;

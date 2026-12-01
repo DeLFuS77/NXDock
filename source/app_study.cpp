@@ -291,6 +291,34 @@ App::Fill App::DialogStudyText(DialogContent& dc) {
             dc.can = CanSendReport() && !m_lib_report_running;
             return Fill::Draw;
         }
+        case DialogKind::ShopFind: {
+            // those that answered on the network, then typing the address (7A of 01/12)
+            dc.title = tt.sf_title;
+            dc.body = tt.sf_body;
+            const auto found = m_shop_finder ? m_shop_finder->Found() : std::vector<FoundShop>{};
+            const bool done = !m_shop_finder || m_shop_finder->Done();
+            const int n = int(found.size()) + 1;
+            m_dialog.entry = std::clamp(m_dialog.entry, 0, n - 1);
+            const int first = std::clamp(m_dialog.entry - 2, 0, std::max(0, n - 5));
+            for (int r = first; r < n && r < first + 5; r++) {
+                DialogLine l;
+                if (r < int(found.size())) {
+                    const auto& f = found[size_t(r)];
+                    const std::string host = f.url.substr(7, f.url.size() - 8);
+                    l = {f.name + (f.version.empty() ? "" : " " + f.version), f.needs_login ? tt.sf_login : "", host, t.text};
+                } else {
+                    l = {tt.sf_type, "", "", t.work};
+                }
+                l.focus = r == m_dialog.entry;
+                l.hit = r;
+                dc.lines.push_back(l);
+            }
+            dc.note = std::string(found.empty() ? (done ? tt.sf_none : tt.sf_looking) : (done ? "" : tt.sf_looking));
+            if (!dc.note.empty()) dc.note += "\n";
+            dc.note += tt.sf_auto;
+            dc.primary = tt.lg_choose;
+            return Fill::Draw;
+        }
         case DialogKind::Hekate:
             dc.title = tt.hk_title;
             dc.body = tt.hk_body;
@@ -301,8 +329,17 @@ App::Fill App::DialogStudyText(DialogContent& dc) {
 }
 
 bool App::StudyDialogInput(u64 down, u64 held) {
-    if (m_dialog.kind == DialogKind::GameLanguage || m_dialog.kind == DialogKind::CrashReports) {
-        const int n = m_dialog.kind == DialogKind::GameLanguage ? int(m_dialog.langs.size()) : int(m_crash.size());
+    if (m_dialog.kind == DialogKind::SpaceDump || m_dialog.kind == DialogKind::SpaceCard) {
+        // where the dump goes (11A of 01/12)
+        const int n = int(DumpDests().size());
+        if (Repeat(down, held, HidNpadButton_AnyUp) && m_dump_dest > 0) m_dump_dest--;
+        if (Repeat(down, held, HidNpadButton_AnyDown) && m_dump_dest < n - 1) m_dump_dest++;
+        m_dialog.entry = m_dump_dest;
+    }
+    if (m_dialog.kind == DialogKind::GameLanguage || m_dialog.kind == DialogKind::CrashReports || m_dialog.kind == DialogKind::ShopFind) {
+        const int n = m_dialog.kind == DialogKind::GameLanguage   ? int(m_dialog.langs.size())
+                      : m_dialog.kind == DialogKind::CrashReports ? int(m_crash.size())
+                                                                  : int(m_shop_finder ? m_shop_finder->Found().size() : 0) + 1;
         if (Repeat(down, held, HidNpadButton_AnyUp) && m_dialog.entry > 0) {
             m_dialog.entry--;
             m_dialog.focus = 1;
@@ -346,6 +383,12 @@ bool App::ConfirmStudyDialog() {
         case DialogKind::Hekate:
             if (!RebootToHekate()) NoticeError(tt.hk_failed);
             return true;
+        case DialogKind::ShopFind: {
+            const int entry = m_dialog.entry;
+            m_dialog = Dialog{}; // the keyboard comes next
+            AddShopFound(entry);
+            return true;
+        }
         default: return false;
     }
 }
@@ -627,6 +670,46 @@ void App::RestorePrefs(const std::string& url, const std::string& key, unsigned 
         }
     }
     yyjson_doc_free(cd);
+}
+
+
+// ---- 11A: where a dump goes ----
+
+std::vector<App::DumpDest> App::DumpDests() {
+    const Tools& tt = TrT();
+    std::vector<DumpDest> out;
+    if (m_link.CurrentConfig().Linked()) out.push_back({tt.dd_lib, "", 0, false, true});
+    DumpDest sd{tt.dd_sd, "sdmc:/NXDock dumps", m_sd_free_bytes > 0 ? (unsigned long long)m_sd_free_bytes : 0, false, false};
+    out.push_back(sd);
+    for (const auto& d : UsbDisks()) {
+        DumpDest u;
+        u.label = d.label.empty() ? d.mount : d.label;
+        u.folder = d.mount + "NXDock dumps";
+        u.fat32 = d.fat32;
+        out.push_back(u);
+    }
+    return out;
+}
+
+void App::DumpDestLines(DialogContent& dc) {
+    const Theme& t = m_theme;
+    const Tools& tt = TrT();
+    const auto dests = DumpDests();
+    m_dump_dest = std::clamp(m_dump_dest, 0, std::max(0, int(dests.size()) - 1));
+    for (int i = 0; i < int(dests.size()); i++) {
+        const auto& d = dests[size_t(i)];
+        std::string right = d.library ? tt.dd_lib_sub : d.folder;
+        if (!d.library && d.free) right = draw::Size(d.free) + " \xC2\xB7 " + right;
+        DialogLine l{d.label, "", right, t.text};
+        l.tick = i == m_dump_dest ? 1 : 0;
+        l.focus = i == m_dump_dest;
+        l.hit = i;
+        dc.lines.push_back(l);
+    }
+    const bool lib = !dests.empty() && dests[size_t(m_dump_dest)].library;
+    if (m_dump_nsz && !lib) m_dump_nsz = false; // NSZ only to the library, which makes it
+    dc.note = lib ? (m_dump_nsz ? tt.dd_nsz_note : tt.dd_nsp_note) : tt.dd_files_note;
+    dc.can = !dests.empty();
 }
 
 } // namespace nxdock

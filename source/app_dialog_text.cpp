@@ -660,6 +660,7 @@ App::Fill App::DialogMoreText(DialogContent& dc) {
         case DialogKind::SpaceCard:
         case DialogKind::SpaceDump:
             SpaceDialogText(dc.title, dc.body, dc.primary);
+            DumpDestLines(dc); // where it goes and the format (11A of 01/12)
             break;
         case DialogKind::ShopRemove: {
             const More& m = TrM();
