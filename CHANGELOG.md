@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.5
+
+Fifth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
 
 ### New
 
-- MTP: a whole folder can be dragged to an install folder; the games in it, also in subfolders, are installed one after another (#6).
+- MTP: a whole folder can be dragged to an install folder; the games in it, also in subfolders, are installed one after another (#6, thanks @gosseux).
+- With no network at the start, NXDock opens on More, where MTP, USB and the SD card are (thanks Gosseux).
 
 ## 1.0.0-rc.4
 
