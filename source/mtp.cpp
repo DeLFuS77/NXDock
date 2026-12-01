@@ -12,6 +12,8 @@
 #include "fileops.hpp"
 #include "i18n_more.hpp"
 #include "log.hpp"
+#include "mtp_pipe.hpp"
+#include "mtp_session_files.hpp"
 #include "stream_head.hpp"
 #include "ui/progress_box.hpp"
 
@@ -32,68 +34,6 @@
 
 namespace nxdock {
 namespace {
-
-// The bytes of the file arriving, from the MTP thread to the install queue. Writes wait while
-// the install is behind; a failed install breaks it and the computer is told the copy failed.
-class Pipe {
-public:
-    static constexpr size_t kMax = 16 * 1024 * 1024;
-
-    bool Push(const void* data, size_t size) {
-        std::unique_lock lock(m_mutex);
-        m_cv.wait(lock, [&] { return m_broken || m_queued < kMax; });
-        if (m_broken) return false;
-        const auto* p = static_cast<const unsigned char*>(data);
-        m_chunks.emplace_back(p, p + size);
-        m_queued += size;
-        m_received += size;
-        m_cv.notify_all();
-        return true;
-    }
-    // 0 bytes at the end of the file, or when broken (a cancel)
-    size_t Pop(void* out, size_t size) {
-        std::unique_lock lock(m_mutex);
-        m_cv.wait(lock, [&] { return m_broken || m_closed || !m_chunks.empty(); });
-        if (m_broken || m_chunks.empty()) return 0;
-        auto& front = m_chunks.front();
-        const size_t n = std::min(size, front.size() - m_front_used);
-        std::memcpy(out, front.data() + m_front_used, n);
-        m_front_used += n;
-        if (m_front_used == front.size()) {
-            m_chunks.pop_front();
-            m_front_used = 0;
-        }
-        m_queued -= n;
-        m_cv.notify_all();
-        return n;
-    }
-    void Close() {
-        std::lock_guard lock(m_mutex);
-        m_closed = true;
-        m_cv.notify_all();
-    }
-    void Break() {
-        std::lock_guard lock(m_mutex);
-        m_broken = true;
-        m_cv.notify_all();
-    }
-    bool Broken() {
-        std::lock_guard lock(m_mutex);
-        return m_broken;
-    }
-    u64 Received() {
-        std::lock_guard lock(m_mutex);
-        return m_received;
-    }
-
-private:
-    std::mutex m_mutex;
-    std::condition_variable m_cv;
-    std::deque<std::vector<unsigned char>> m_chunks;
-    size_t m_front_used = 0, m_queued = 0;
-    u64 m_received = 0;
-    bool m_closed = false, m_broken = false;
-};
 
 // A stream source over the pipe (the core reads it once, in order, and may skip forward).
 class PipeSource final : public sphaira::yati::source::Base {
@@ -179,7 +119,13 @@ void MtpJobEnded(bool ok, const std::string& error) {
         g_view.failed++;
         g_view.last_error = error;
     }
-    if (g_pipe) g_pipe->Break(); // anything left of it is not wanted any more
+    // anything left of the file is not wanted any more. An install that ended well takes the rest
+    // and drops it, so the computer is told the copy went well (an XCI not trimmed brings GBs of
+    // padding after the last NCA); one that failed breaks it, and the computer is told it failed
+    if (g_pipe) {
+        if (ok) g_pipe->Finish();
+        else g_pipe->Break();
+    }
     // a job that ended before it took its file (it stopped before the install) leaves no file
     // waiting for it: the next one the computer sends is not refused as busy
     if (g_handed) {
@@ -204,7 +150,8 @@ void MtpAllowNand(bool on) {
 
 namespace {
 
-// An install folder: a game file dropped there goes to the install queue as it arrives.
+// An install folder: a game file dropped there goes to the install queue as it arrives. The files
+// copied in this session stay listed until it ends, as the computer expects to find them.
 class InstallStorage final : public mtp::Storage {
 public:
     InstallStorage(std::string description, bool nand) : m_description(std::move(description)), m_nand(nand) {}
@@ -225,7 +172,10 @@ public:
         if (!dir.empty()) return false;
         std::lock_guard lock(g_mutex);
         // the file arriving now shows while it arrives
-        if (g_pipe && !g_view.file.empty()) out.push_back({g_view.file, false, g_view.size, 0});
+        const bool arriving = g_pipe && !g_view.file.empty();
+        if (arriving) out.push_back({g_view.file, false, g_view.size, 0});
+        // and the ones copied before in this session, already installed or failed
+        m_files.List(out, arriving ? g_view.file : std::string());
         return true;
     }
     bool Stat(const std::string& path, mtp::Entry& out) override {
@@ -270,19 +220,43 @@ public:
         job.color_key = path;
         // the install starts with the first bytes of the file, not when the computer announces it:
         // a computer may announce a file again, or reconnect, before it sends it (#6)
-        return std::make_unique<PipeSink>(pipe, std::move(job));
+        return std::make_unique<PipeSink>(this, pipe, std::move(job));
     }
     bool MakeDir(const std::string&) override { return false; }
-    bool Remove(const std::string&, bool) override { return false; }
-    bool Rename(const std::string&, const std::string&) override { return false; }
+    // A file copied before is only taken off the list (it was installed, or failed, and is kept
+    // nowhere): the computer can then copy it again in its place. The one arriving stays.
+    bool Remove(const std::string& path, bool dir) override {
+        if (dir) return false;
+        std::lock_guard lock(g_mutex);
+        if (g_pipe && g_view.file == path) return false;
+        m_files.Remove(path);
+        return true;
+    }
+    bool Rename(const std::string& from, const std::string& to) override {
+        if (to.find('/') != std::string::npos) return false;
+        std::lock_guard lock(g_mutex);
+        if (g_pipe && (g_view.file == from || g_view.file == to)) return false;
+        return m_files.Rename(from, to);
+    }
+    // a new session with a computer: it starts with the folder empty
+    void ClearSession() {
+        std::lock_guard lock(g_mutex);
+        m_files.Clear();
+    }
 
 private:
     // the data of the file, into the pipe the install reads
     class PipeSink final : public mtp::Sink {
     public:
-        PipeSink(std::shared_ptr<Pipe> pipe, InstallJob job) : m_pipe(std::move(pipe)), m_job(std::move(job)) {}
+        PipeSink(InstallStorage* owner, std::shared_ptr<Pipe> pipe, InstallJob job)
+            : m_owner(owner), m_pipe(std::move(pipe)), m_job(std::move(job)), m_name(m_job.game), m_size(m_job.size) {}
         ~PipeSink() override {
             if (m_pipe) Close(false);
+        }
+        size_t Room(unsigned wait_ms) override {
+            // before the first bytes the install is not started: nothing to wait for
+            if (!m_started || !m_pipe) return SIZE_MAX;
+            return m_pipe->Room(wait_ms);
         }
         bool Write(const void* data, size_t size) override {
             if (!m_queued) {
@@ -307,12 +281,22 @@ private:
             }
             if (ok) m_pipe->Close();
             else m_pipe->Break();
+            // how long the cable was not read because the install was behind: a computer may give
+            // up a copy whose device stops answering for a few seconds
+            const auto w = m_pipe->Waited();
+            log_write("[MTP] the install was behind %llu times, %llu ms in all, %llu ms at most (%llu KB read slowly meanwhile); "
+                      "the copy waited for it %llu times, %llu ms in all, %llu ms at most\n",
+                      (unsigned long long)w.behind_count, (unsigned long long)w.behind_total_ms, (unsigned long long)w.behind_longest_ms,
+                      (unsigned long long)(w.slow_bytes / 1024), (unsigned long long)w.count, (unsigned long long)w.total_ms,
+                      (unsigned long long)w.longest_ms);
             std::lock_guard lock(g_mutex);
             if (g_pipe == m_pipe) {
                 g_pipe.reset();
                 g_view.file.clear();
             }
             m_pipe.reset();
+            // it stays listed for the rest of the session
+            m_owner->m_files.Add(m_name, m_size);
             return ok;
         }
 
@@ -328,13 +312,17 @@ private:
             m_pipe.reset();
         }
 
+        InstallStorage* m_owner;
         std::shared_ptr<Pipe> m_pipe;
         InstallJob m_job;
+        std::string m_name;
+        uint64_t m_size;
         bool m_queued = false, m_started = false;
     };
 
     std::string m_description;
     bool m_nand;
+    mtp::SessionFiles m_files; // under g_mutex
 };
 
 std::thread g_thread;
@@ -361,9 +349,11 @@ bool MtpStart(std::function<bool(InstallJob)> enqueue, std::function<bool()> que
     }
     g_usb = &usb;
     const More& m = TrM();
+    auto install_sd = std::make_shared<InstallStorage>(m.mtp_install_sd, false);
+    auto install_nand = std::make_shared<InstallStorage>(m.mtp_install_nand, true);
     std::vector<std::shared_ptr<mtp::Storage>> storages = {
-        std::make_shared<InstallStorage>(m.mtp_install_sd, false),
-        std::make_shared<InstallStorage>(m.mtp_install_nand, true),
+        install_sd,
+        install_nand,
         // a file over 4 GB on a FAT32 card is kept in parts, as the file list copies it (19)
         std::make_shared<mtp::FolderStorage>("sdmc:/", m.mtp_sd_card,
                                              [](const std::string& path, uint64_t size) { return fileops::OpenOut(path, size, true); }),
@@ -374,9 +364,11 @@ bool MtpStart(std::function<bool(InstallJob)> enqueue, std::function<bool()> que
         std::lock_guard lock(g_mutex);
         g_view.running = true;
     }
-    g_thread = std::thread([storages] {
+    g_thread = std::thread([storages, install_sd, install_nand] {
         // a new session each time a computer connects, until stopped
         while (g_running && g_usb->WaitConnected()) {
+            install_sd->ClearSession();
+            install_nand->ClearSession();
             mtp::Responder responder(*g_usb, storages, "NXDock");
             responder.Run();
             log_write("[MTP] the session with the computer ended\n");

@@ -15,6 +15,7 @@ enum : uint16_t { DtU16 = 0x0004, DtU32 = 0x0006, DtU64 = 0x0008, DtU128 = 0x000
 enum : uint16_t { DevicePropFriendlyName = 0xD402 };
 
 constexpr size_t kChunk = 1024 * 1024; // a multiple of every packet size
+constexpr unsigned kBehindWaitMs = 100; // how long a receiver behind is waited for before a small read
 
 const std::vector<uint16_t> kOperations = {
     OpGetDeviceInfo, OpOpenSession, OpCloseSession, OpGetStorageIDs, OpGetStorageInfo, OpGetNumObjects,
@@ -195,6 +196,7 @@ bool Responder::ReadExact(void* buf, size_t size) {
         m_left_pos = m_left_len = 0;
         if (!m_usb.Read(m_left.get(), want, &got)) return false;
         m_left_len = got; // a transfer of no bytes (the end of a data phase) is simply passed over
+        m_last_full = got == want;
     }
     return true;
 }
@@ -623,6 +625,12 @@ bool Responder::SendObjectPropList(uint32_t storage, uint32_t parent, uint32_t f
     return Respond(RespOk, {storage, m_pending.parent, m_pending.handle});
 }
 
+size_t Responder::SlowRead() const {
+    // 2 KB, in whole packets of the speed of the cable
+    const size_t packet = std::max<size_t>(m_usb.PacketSize(), 1);
+    return (size_t(2048) + packet - 1) / packet * packet;
+}
+
 bool Responder::SendObject() {
     // the header of the data phase, then the file
     uint8_t h[12];
@@ -664,11 +672,16 @@ bool Responder::SendObject() {
             std::memcpy(buf.data(), m_left.get() + m_left_pos, got);
             m_left_pos += got;
         } else {
-            if (!m_usb.Read(buf.data(), size_t(std::min<uint64_t>(left, buf.size())), &got)) {
+            size_t want = size_t(std::min<uint64_t>(left, buf.size()));
+            // the receiver behind (an install that stopped a moment): a small piece, so the cable
+            // is still read and the computer does not give the device up (the slow mode of haze)
+            if (ok && room && m_pending.sink->Room(kBehindWaitMs) == 0) want = std::min(want, SlowRead());
+            if (!m_usb.Read(buf.data(), want, &got)) {
                 m_pending.sink->Close(false);
                 m_pending = {};
                 return false;
             }
+            m_last_full = got == want;
             if (got == 0) continue;
         }
         const size_t keep = size_t(std::min<uint64_t>(got, room));
@@ -680,6 +693,18 @@ bool Responder::SendObject() {
     ok = m_pending.sink->Close(ok) && ok;
     m_pending.sink.reset();
     m_pending.valid = false;
+    // data that ended on a whole packet is closed by the computer with a transfer of no bytes: it
+    // is read before the answer, as a computer may not read the answer until that transfer is
+    // taken (the fork of libhaze Sphaira uses does the same). Over 4 GB (0xFFFFFFFF) the length
+    // is not in the header and the computer is left to it.
+    const size_t packet = std::max<size_t>(m_usb.PacketSize(), 1);
+    if (len != 0xFFFFFFFF && (12 + coming) % packet == 0 && m_last_full && !Left()) {
+        size_t got = 0;
+        if (!m_usb.Read(buf.data(), packet, &got)) return false;
+        m_last_full = got == packet;
+        // not the transfer of no bytes (a computer that does not send it): the next command
+        if (got) PutBack(buf.data(), got);
+    }
     return Respond(ok ? RespOk : RespIncompleteTransfer);
 }
 

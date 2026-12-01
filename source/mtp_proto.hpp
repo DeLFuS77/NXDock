@@ -42,6 +42,12 @@ struct Sink {
     virtual ~Sink() = default;
     virtual bool Write(const void* data, size_t size) = 0;
     virtual bool Close(bool ok) = 0;
+    // The bytes it takes now without waiting, 0 when it is behind (after waiting up to `wait_ms`
+    // for room): the cable is then read in small pieces, so the computer still sees it answer.
+    virtual size_t Room(unsigned wait_ms) {
+        (void)wait_ms;
+        return SIZE_MAX;
+    }
 };
 
 // A file being sent.
@@ -193,6 +199,10 @@ private:
     size_t Left() const { return m_left_len - m_left_pos; }
     // bytes read too soon (the header of the next command) given back, in front of the rest
     void PutBack(const uint8_t* p, size_t n);
+    size_t SlowRead() const; // a read while the receiver of a file is behind
+    // the last read from the cable got all it asked for: a transfer that ended on a whole packet
+    // still has its transfer of no bytes to come
+    bool m_last_full = false;
     bool m_session = false;
     uint32_t m_tid = 0;
     uint32_t m_next_handle = 1;

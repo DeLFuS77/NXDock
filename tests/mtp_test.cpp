@@ -9,8 +9,10 @@
 // 4 GB on the SD card.
 #include "fileops.hpp"
 #include "mtp_proto.hpp"
+#include "mtp_session_files.hpp"
 #include "mtp_storage.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -32,8 +34,10 @@ struct FakeCable : Transport {
     bool waiting = false;
     int reads_waiting = 0, reads_in_command = 0;
     void Waiting(bool for_command) override { waiting = for_command; }
+    std::vector<size_t> sizes; // of every read
     bool Read(void* buf, size_t size, size_t* got) override {
         (waiting ? reads_waiting : reads_in_command)++;
+        sizes.push_back(size);
         if (in.empty()) return false;
         auto& t = in.front();
         // as the hardware: a read that is not whole packets fails when a full packet comes
@@ -45,8 +49,10 @@ struct FakeCable : Transport {
         else t.erase(t.begin(), t.begin() + long(n));
         return true;
     }
+    int answers_before_zlp = 0; // answers written while a transfer of no bytes waited to be read
     bool Write(const void* buf, size_t size) override {
         const auto* p = static_cast<const uint8_t*>(buf);
+        if (size >= 12 && p[4] == 3 && !in.empty() && in.front().empty()) answers_before_zlp++;
         out.emplace_back(p, p + size);
         return true;
     }
@@ -154,6 +160,94 @@ struct Refusing : Storage {
     bool Remove(const std::string&, bool) override { return false; }
     bool Rename(const std::string&, const std::string&) override { return false; }
 };
+
+// An install folder whose install is behind for the first `behind` looks.
+struct Behind : Storage {
+    int behind = 0;
+    std::string got;
+    std::string Description() const override { return "Install"; }
+    void Space(uint64_t& t, uint64_t& f) override { t = f = 1ull << 40; }
+    bool List(const std::string&, std::vector<Entry>&) override { return true; }
+    bool Stat(const std::string&, Entry&) override { return false; }
+    std::unique_ptr<Source> Open(const std::string&) override { return nullptr; }
+    struct Into : Sink {
+        Behind* b;
+        explicit Into(Behind* owner) : b(owner) {}
+        bool Write(const void* d, size_t n) override {
+            b->got.append(static_cast<const char*>(d), n);
+            return true;
+        }
+        bool Close(bool ok) override { return ok; }
+        size_t Room(unsigned) override {
+            if (b->behind <= 0) return SIZE_MAX;
+            b->behind--;
+            return 0;
+        }
+    };
+    std::unique_ptr<Sink> Create(const std::string&, uint64_t, bool& busy) override {
+        busy = false;
+        return std::make_unique<Into>(this);
+    }
+    bool MakeDir(const std::string&) override { return false; }
+    bool Remove(const std::string&, bool) override { return false; }
+    bool Rename(const std::string&, const std::string&) override { return false; }
+};
+
+// An install folder as NXDock's: what is copied is not kept, but stays listed for the session.
+struct Kept : Storage {
+    SessionFiles files;
+    std::string Description() const override { return "Install"; }
+    void Space(uint64_t& t, uint64_t& f) override { t = f = 1ull << 40; }
+    bool List(const std::string& dir, std::vector<Entry>& out) override {
+        if (!dir.empty()) return false;
+        files.List(out);
+        return true;
+    }
+    bool Stat(const std::string& path, Entry& out) override {
+        std::vector<Entry> all;
+        files.List(all);
+        for (const auto& e : all) {
+            if (e.name == path) {
+                out = e;
+                return true;
+            }
+        }
+        return false;
+    }
+    std::unique_ptr<Source> Open(const std::string&) override { return nullptr; }
+    struct Drop : Sink {
+        Kept* k;
+        std::string name;
+        uint64_t size;
+        Drop(Kept* owner, std::string n, uint64_t s) : k(owner), name(std::move(n)), size(s) {}
+        bool Write(const void*, size_t) override { return true; }
+        bool Close(bool ok) override {
+            k->files.Add(name, size);
+            return ok;
+        }
+    };
+    std::unique_ptr<Sink> Create(const std::string& path, uint64_t size, bool& busy) override {
+        busy = false;
+        return std::make_unique<Drop>(this, path, size);
+    }
+    bool MakeDir(const std::string&) override { return false; }
+    bool Remove(const std::string& path, bool dir) override {
+        if (dir) return false;
+        files.Remove(path);
+        return true;
+    }
+    bool Rename(const std::string& from, const std::string& to) override { return files.Rename(from, to); }
+};
+
+static Writer NameProps(const std::string& name) {
+    Writer props;
+    props.U32(1);
+    props.U32(0);
+    props.U16(PropObjectFileName);
+    props.U16(0xFFFF);
+    props.Str(name);
+    return props;
+}
 
 int main(int argc, char** argv) {
     const std::string root = std::string(argc > 1 ? argv[1] : "/tmp") + "/mtp_test";
@@ -513,6 +607,94 @@ int main(int argc, char** argv) {
         CHECK(sink && !busy && asked == 3 && opened == root + "/sized.bin.part");
         CHECK(sink && sink->Write("abc", 3) && sink->Close(true));
         CHECK(ReadFile(root + "/sized.bin") == "abc" && ReadFile(root + "/sized.bin.part") == "<none>");
+    }
+
+    // an install behind: the cable is still read, in pieces of 2 KB, and the file arrives whole
+    {
+        FakeCable c2;
+        c2.packet = 1024;
+        auto behind = std::make_shared<Behind>();
+        Responder r2(c2, {behind}, "NXDock");
+        CHECK(Ask(r2, c2, OpOpenSession, {1}).code == RespOk);
+        const uint32_t id = StorageId(0);
+        CHECK(Ask(r2, c2, OpSendObjectPropList, {id, 0xFFFFFFFF, 0x3000, 0, 20000},
+                  {Container(2, OpSendObjectPropList, {}, NameProps("slow.nsp").Bytes())}).code == RespOk);
+        std::string data(20000, 's');
+        for (size_t i = 0; i < data.size(); i++) data[i] = char('a' + i % 26);
+        behind->behind = 3;
+        c2.sizes.clear();
+        CHECK(Ask(r2, c2, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(data.begin(), data.end()))}).code == RespOk);
+        CHECK(behind->got == data);
+        CHECK(std::count(c2.sizes.begin(), c2.sizes.end(), size_t(2048)) == 3);
+    }
+
+    // data ending on a whole packet: its transfer of no bytes is read before the answer, over USB 2
+    // and USB 3, in one transfer with its header and in two; any other length reads nothing more
+    {
+        FakeCable c3;
+        auto into = std::make_shared<Behind>();
+        Responder r3(c3, {into}, "NXDock");
+        CHECK(Ask(r3, c3, OpOpenSession, {1}).code == RespOk);
+        const uint32_t id = StorageId(0);
+        struct Case {
+            size_t packet, size;
+            bool zlp;
+        };
+        const Case cases[] = {{512, 500, true}, {1024, 1012, true}, {1024, 2036, true}, {1024, 500, false}, {512, 1012, true}, {1024, 3000, false}};
+        for (const auto& k : cases) {
+            c3.packet = k.packet;
+            into->got.clear();
+            CHECK(Ask(r3, c3, OpSendObjectPropList, {id, 0xFFFFFFFF, 0x3000, 0, uint32_t(k.size)},
+                      {Container(2, OpSendObjectPropList, {}, NameProps("zlp.nsz").Bytes())}).code == RespOk);
+            std::vector<std::vector<uint8_t>> phase = {Container(2, OpSendObject, {}, std::vector<uint8_t>(k.size, 5))};
+            if (k.zlp) phase.push_back({});
+            c3.answers_before_zlp = 0;
+            CHECK(Ask(r3, c3, OpSendObject, {}, phase).code == RespOk);
+            CHECK(c3.answers_before_zlp == 0);
+            CHECK(c3.in.empty());
+            CHECK(into->got.size() == k.size);
+            // the session goes on
+            CHECK(Ask(r3, c3, OpGetStorageIDs, {}).code == RespOk);
+        }
+    }
+
+    // the list of files copied in a session
+    {
+        SessionFiles f;
+        f.Add("a.nsp", 10);
+        f.Add("b.xci", 20);
+        f.Add("a.nsp", 30); // copied again: one entry, the new size
+        std::vector<Entry> all;
+        f.List(all);
+        CHECK(all.size() == 2 && all[1].name == "a.nsp" && all[1].size == 30);
+        all.clear();
+        f.List(all, "b.xci");
+        CHECK(all.size() == 1 && all[0].name == "a.nsp");
+        CHECK(!f.Rename("a.nsp", "b.xci") && f.Rename("a.nsp", "c.nsp") && f.Has("c.nsp") && !f.Has("a.nsp"));
+        CHECK(f.Remove("c.nsp") && !f.Remove("c.nsp"));
+        f.Clear();
+        CHECK(!f.Has("b.xci"));
+    }
+
+    // a file copied to an install folder can still be looked at, deleted and copied again in the
+    // same session (Windows replaces a file this way when it is copied again)
+    {
+        FakeCable c4;
+        auto kept = std::make_shared<Kept>();
+        Responder r4(c4, {kept}, "NXDock");
+        CHECK(Ask(r4, c4, OpOpenSession, {1}).code == RespOk);
+        const uint32_t id = StorageId(0);
+        for (int round = 0; round < 2; round++) {
+            a = Ask(r4, c4, OpSendObjectPropList, {id, 0xFFFFFFFF, 0x3000, 0, 100}, {Container(2, OpSendObjectPropList, {}, NameProps("again.nsp").Bytes())});
+            CHECK(a.code == RespOk && a.params.size() >= 3);
+            const uint32_t h = a.params.size() >= 3 ? a.params[2] : 0;
+            CHECK(Ask(r4, c4, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(100, 1))}).code == RespOk);
+            const auto info = Ask(r4, c4, OpGetObjectInfo, {h});
+            CHECK(info.code == RespOk && ReadName(info.data) == "again.nsp");
+            CHECK(Ask(r4, c4, OpGetObjectPropList, {h, 0, 0xFFFFFFFF, 0, 0}).code == RespOk);
+            CHECK(Ask(r4, c4, OpDeleteObject, {h}).code == RespOk);
+            CHECK(Ask(r4, c4, OpGetObjectInfo, {h}).code == RespInvalidObjectHandle);
+        }
     }
 
     // the command is waited for without a limit; the data of a file inside it may time out (a copy
