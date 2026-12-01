@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.0.0-rc.2
+
+Second release candidate for 1.0, with the rest of the review: the medium and low findings. These changes have not
+been tested in depth yet. If something fails, please open an issue with the report NXDock makes.
+
+### Fixes
+
+- Install: contents already on the console are checked before they are used again, no ticket is skipped, and a game
+  missing a content can be removed. Removing an update no longer deletes a content its game still uses.
+- Install: an older update that cannot downgrade says so instead of "damaged file". Consoles on 22.0.0 and 23.0.0 are
+  known.
+- Compressed files (NCZ): a damaged or oversized one is refused before it takes memory or time.
+- Merge and Compress games:
+  - the original is checked while it is read;
+  - an update over a merged game waits until it is known it can be merged;
+  - undoing keeps the recipe until the reinstall ends;
+  - the manual and the legal information are kept;
+  - the compressed mark is no longer lost;
+  - a power cut no longer takes the icon away from HOME.
+- Network: shop files on another https server are checked with the console's own certificate authorities. A library
+  found at another address is shown in the list to pick, instead of being sent the key by itself. Leaving NXDock no
+  longer waits for downloads.
+- Mods are put in place and taken away in the background, so the screen and HOME keep answering. Changing game in
+  Cheats and mods no longer freezes.
+- Saves: of the copies made before restoring, the newest five of each game are kept.
+- The old HOME shortcut stays if the SD card is full.
+- A power cut while saving no longer loses the history, the pairing or the files copied over MTP.
+- The report no longer has the first, cut line of a large log.
+- The text viewer, a game card swapped quickly, the quick menu of a cover that switched games, test files left on the
+  SD card, and several smaller hangs and memory uses.
+
 ## 1.0.0-rc.1
 
 Release candidate for 1.0. Since beta.19 all of the code has been reviewed for bugs. If something fails, please open an
