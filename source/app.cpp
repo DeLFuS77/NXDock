@@ -1091,7 +1091,13 @@ void App::FollowFinish() {
     const bool busy = m_queue->Busy();
     if (!busy && m_queue_was_busy) {
         // the queue has just ended: what this batch did
-        for (const auto& j : m_queue->Jobs()) {
+        const auto jobs_now = m_queue->Jobs();
+        // the jobs counted before that are no longer in the queue are forgotten (one id was kept
+        // for every job of the session)
+        std::erase_if(m_counted_jobs, [&jobs_now](int id) {
+            return std::none_of(jobs_now.begin(), jobs_now.end(), [id](const InstallJob& j) { return j.id == id; });
+        });
+        for (const auto& j : jobs_now) {
             const bool ended = j.state == InstallJob::State::Done || j.state == InstallJob::State::Failed;
             if (!ended || std::find(m_counted_jobs.begin(), m_counted_jobs.end(), j.id) != m_counted_jobs.end()) {
                 continue;
