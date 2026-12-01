@@ -602,7 +602,18 @@ std::string RestoreFromSd(const Vault::User& user, int kind, unsigned long long 
     Result rc = BackupToSd(user, kind, app_id, 0, before_note, false, copying, &before);
     if (R_FAILED(rc)) return VaultError(m.v_no_save, m.v_no_save_d, rc);
     rc = ZipToSave(user.uid, app_id, zip, restoring, kind, before);
-    return R_SUCCEEDED(rc) ? std::string{} : RestoreFailed(user.uid, app_id, kind, before, rc);
+    if (R_FAILED(rc)) return RestoreFailed(user.uid, app_id, kind, before, rc);
+    // the copies made before restoring, of this game, kind and user: the newest five stay (they
+    // piled up with every restore). The one just made, and the copies of the user, are never taken.
+    int kept = 0;
+    for (const auto& c : Vault::SdCopies(app_id, kind)) {
+        if (c.automatic || c.note != before_note || (kind == 0 && c.who != user.name) || c.path == before) continue;
+        if (++kept > 4) {
+            std::remove(c.path.c_str());
+            std::remove((c.path.substr(0, c.path.size() - 4) + ".txt").c_str());
+        }
+    }
+    return {};
 }
 
 } // namespace
