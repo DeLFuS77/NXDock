@@ -339,6 +339,7 @@ private:
     std::string m_list_letter;
     double m_list_letter_at = -100;
     void OpenCompress();
+    void LeaveCompress(); // as B does on Compress games
     std::vector<int> CompressRows(const Space::View& v) const;
     void DrawCompress(NVGcontext* vg);
     void UpdateCompress(u64 down, u64 held);
@@ -940,7 +941,7 @@ private:
     enum class DialogKind { None, Nand, Undo, ClearHistory, HistoryInfo, UpdateAll, Verify, Push, Share, Where, Risk, PreCheck, MtpNand, VaultRestore, VaultError, SaveCopyAsk, ModsAsk, Versions, Downgrade, WebCancel, Resume, CompressGo, CompressUndo, CompressInfo, CompressDone, CompressStop, SpaceClean, SpaceArchive, SpaceMove, SpaceCard, SpaceDump, ShopRemove, ConsoleRemove, Reinstall, Preflight, DlcNeeds, QueueCancel, Quit, Forget, ResumeDiscard, HomeAdd, HomeRemove,
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
-                            Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove };
+                            Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove, CompressExperimental };
     struct Dialog {
         DialogKind kind = DialogKind::None;
         int focus = 0;                  // 0: Cancel (or Close), 1: the action

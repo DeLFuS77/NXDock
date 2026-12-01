@@ -3,6 +3,56 @@
 //
 // The texts of compressing and merging games, and updates over them, in every language (TrM(); i18n_table.hpp says how to add one).
 
+// Compress games marked experimental for 1.0 (1A, 2A): its pill, and the window the first time
+TEXT(cz_exp_pill,
+     .en = "Experimental",
+     .es = "Experimental",
+     .fr = "Expérimental",
+     .de = "Experimentell",
+     .it = "Sperimentale",
+     .pt = "Experimental",
+     .nl = "Experimenteel",
+     .ru = "Эксперимент",
+     .ja = "試験的",
+     .ko = "실험적",
+     .zh = "实验性")
+TEXT(cz_exp_title,
+     .en = "Compress games is experimental",
+     .es = "«Comprimir juegos» es experimental",
+     .fr = "« Compresser les jeux » est expérimental",
+     .de = "„Spiele komprimieren“ ist experimentell",
+     .it = "«Comprimi i giochi» è sperimentale",
+     .pt = "«Comprimir jogos» é experimental",
+     .nl = "‘Spellen comprimeren’ is experimenteel",
+     .ru = "«Сжать игры» — экспериментальная функция",
+     .ja = "「ゲームを圧縮」は試験的な機能です",
+     .ko = "'게임 압축'은 실험적인 기능입니다",
+     .zh = "“压缩游戏”是实验性功能")
+TEXT(cz_exp_body,
+     .en = "It works and can be undone, but it has had little testing yet.\nUse it on games you can install again from your library. If something goes wrong, Undo puts them back as they were.",
+     .es = "Funciona y se puede deshacer, pero todavía se ha probado poco.\nÚsalo con juegos que puedas volver a instalar desde tu biblioteca. Si algo falla, «Deshacer» los deja como estaban.",
+     .fr = "Cela fonctionne et peut être annulé, mais a encore été peu testé.\nUtilisez-le avec des jeux que vous pouvez réinstaller depuis votre bibliothèque. En cas de problème, « Annuler » les remet comme avant.",
+     .de = "Es funktioniert und lässt sich rückgängig machen, wurde aber noch wenig getestet.\nNutze es für Spiele, die du aus deiner Bibliothek neu installieren kannst. Geht etwas schief, stellt „Rückgängig“ sie wieder her, wie sie waren.",
+     .it = "Funziona e si può annullare, ma è stato ancora poco provato.\nUsalo con giochi che puoi reinstallare dalla tua libreria. Se qualcosa va storto, «Annulla» li riporta com'erano.",
+     .pt = "Funciona e pode ser desfeito, mas ainda foi pouco testado.\nUsa-o com jogos que possas voltar a instalar a partir da tua biblioteca. Se algo correr mal, «Desfazer» deixa-os como estavam.",
+     .nl = "Het werkt en kan ongedaan worden gemaakt, maar is nog weinig getest.\nGebruik het voor spellen die je opnieuw kunt installeren uit je bibliotheek. Gaat er iets mis, dan zet ‘Ongedaan maken’ ze terug zoals ze waren.",
+     .ru = "Функция работает и её можно отменить, но она пока мало проверена.\nИспользуйте её для игр, которые можно снова установить из вашей библиотеки. Если что-то пойдёт не так, «Отменить» вернёт их как было.",
+     .ja = "動作し、元に戻すこともできますが、まだ十分にテストされていません。\nライブラリから再インストールできるゲームで使ってください。問題が起きたら「元に戻す」で元の状態に戻せます。",
+     .ko = "작동하며 되돌릴 수 있지만, 아직 충분히 시험되지 않았습니다.\n라이브러리에서 다시 설치할 수 있는 게임에 사용하세요. 문제가 생기면 '되돌리기'로 원래대로 돌릴 수 있습니다.",
+     .zh = "它可以使用，也可以撤销，但测试还不多。\n请用于可以从资料库重新安装的游戏。如果出现问题，“撤销”会把它们恢复原样。")
+TEXT(cz_exp_go,
+     .en = "Continue",
+     .es = "Seguir",
+     .fr = "Continuer",
+     .de = "Weiter",
+     .it = "Continua",
+     .pt = "Continuar",
+     .nl = "Doorgaan",
+     .ru = "Продолжить",
+     .ja = "続ける",
+     .ko = "계속",
+     .zh = "继续")
+
 // compress games, experimental (phase 24)
 TEXT(cz_action,
      .en = "Compress games",

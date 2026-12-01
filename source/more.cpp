@@ -325,6 +325,8 @@ void App::DrawTiles(NVGcontext* vg) {
         nvgTranslate(vg, -(bx + bs / 2), -(by + bs / 2));
         DrawTileIcon(vg, tool, bx + bs / 2 - 16, by + bs / 2, &white);
         nvgRestore(vg);
+        // Compress games is experimental for 1.0 (1A): its pill beside the picture
+        if (tool == kCompressTool) draw::ExperimentalPill(vg, t, bx + bs + 14, by + bs / 2, m.cz_exp_pill, 12);
         nvgSave(vg);
         nvgIntersectScissor(vg, x + 12, y, tile_w - 24, kTileH);
         // a long name (as «Desde el ordenador (MTP)») gets a little smaller instead of being cut

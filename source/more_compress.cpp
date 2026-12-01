@@ -60,6 +60,23 @@ void App::OpenCompress() {
     m_compress_ask = 0;
     m_compress_return = false;
     m_compress_to_tiles = false;
+    // the first time, the window that it is experimental (2A); "Not now" goes back
+    if (!m_ui.compress_warned) OpenDialog(DialogKind::CompressExperimental);
+}
+
+void App::LeaveCompress() {
+    m_space_mode = 0; // a compression that runs goes on, and its queue
+    m_compress_ask = 0;
+    if (m_compress_to_tiles) {
+        m_compress_to_tiles = false;
+        m_more = MoreScreen::Tiles;
+    }
+    if (m_compress_return) {
+        // opened from In the console: back there, as it was
+        m_compress_return = false;
+        m_tab = Tab::Installed;
+        m_more = m_compress_back_more;
+    }
 }
 
 bool App::CanCompress(const InstalledApp& a) const {
@@ -327,6 +344,7 @@ void App::DrawCompress(NVGcontext* vg) {
         nvgTranslate(vg, -24 * (1 - in), 0);
         nvgGlobalAlpha(vg, in);
         ui::Text(vg, lx, 116, 26, t.text, m.cz_title);
+        draw::ExperimentalPill(vg, t, lx + ui::TextWidth(vg, 26, m.cz_title) + 14, 116, m.cz_exp_pill); // 2A: it stays in the title
         float y = 146;
         y += draw::Box(vg, lx, y, lw, 15, t.muted, m.cz_explain) + 18;
         const bool fw = hosversionAtLeast(12, 0, 0);
@@ -1204,18 +1222,7 @@ void App::UpdateCompress(u64 down, u64 held) {
         m_compress_app = v.apps[size_t(rows[size_t(m_compress_focus)])].app_id;
     }
     if (down & HidNpadButton_B) {
-        m_space_mode = 0; // a compression that runs goes on, and its queue
-        m_compress_ask = 0;
-        if (m_compress_to_tiles) {
-            m_compress_to_tiles = false;
-            m_more = MoreScreen::Tiles;
-        }
-        if (m_compress_return) {
-            // opened from In the console: back there, as it was
-            m_compress_return = false;
-            m_tab = Tab::Installed;
-            m_more = m_compress_back_more;
-        }
+        LeaveCompress();
         return;
     }
     if ((down & HidNpadButton_Y) && !rows.empty()) {
