@@ -4,7 +4,8 @@
 // NXDock's MTP responder on the computer, with a fake cable: what a computer asks when it opens
 // the console in its file explorer, copies a file in both ways (in one transfer with its header,
 // and in many), announces a file over 4 GB the MTP way, renames, makes a folder and deletes; and
-// that data phases filling whole packets are closed with a transfer of no bytes. And the paths of
+// that data phases filling whole packets are closed with a transfer of no bytes; a folder dragged
+// to an install folder, with the games in it queued one after another. And the paths of
 // the folders written to from the computer: the mods of a game, a save dropped back, a file over
 // 4 GB on the SD card.
 #include "fileops.hpp"
@@ -238,6 +239,95 @@ struct Kept : Storage {
     }
     bool Rename(const std::string& from, const std::string& to) override { return files.Rename(from, to); }
 };
+
+// An install folder with folders, as NXDock's: a folder dragged there is only listed, the games
+// in it go to the queue one after another, what is not a game is dropped, and a busy queue makes
+// the computer wait.
+struct Folders : Storage {
+    SessionFiles files;
+    std::vector<std::string> queued;  // the games that went to the queue, by path
+    std::vector<std::string> dropped; // what was left out
+    bool busy = false;
+    std::string arriving;
+    std::string Description() const override { return "Install"; }
+    void Space(uint64_t& t, uint64_t& f) override { t = f = 1ull << 40; }
+    bool List(const std::string& dir, std::vector<Entry>& out) override {
+        if (!files.HasDir(dir)) return false;
+        if (!arriving.empty() && DirName(arriving) == dir) out.push_back({BaseName(arriving), false, 0, 0});
+        files.List(dir, out, arriving, true);
+        return true;
+    }
+    bool Stat(const std::string& path, Entry& out) override { return files.Stat(path, out); }
+    std::unique_ptr<Source> Open(const std::string&) override { return nullptr; }
+    static std::string Format(const std::string& name) {
+        const auto dot = name.rfind('.');
+        const std::string ext = dot == std::string::npos ? "" : name.substr(dot + 1);
+        return ext == "nsp" || ext == "nsz" || ext == "xci" || ext == "xcz" ? ext : "";
+    }
+    struct Into : Sink {
+        Folders* f;
+        std::string path;
+        uint64_t size;
+        bool game;
+        Into(Folders* owner, std::string p, uint64_t s, bool g) : f(owner), path(std::move(p)), size(s), game(g) {}
+        bool Write(const void*, size_t) override { return true; }
+        bool Close(bool ok) override {
+            if (game) f->arriving.clear();
+            else f->dropped.push_back(path);
+            f->files.Add(path, size);
+            return ok;
+        }
+    };
+    std::unique_ptr<Sink> Create(const std::string& path, uint64_t size, bool& b) override {
+        b = false;
+        const auto kind = InstallKindOf(path, Format(BaseName(path)));
+        if (kind == InstallKind::Refuse || !files.HasDir(DirName(path)) || files.HasDir(path)) return nullptr;
+        if (kind == InstallKind::Ignore) return std::make_unique<Into>(this, path, size, false);
+        if (busy || !arriving.empty()) {
+            b = true;
+            return nullptr;
+        }
+        arriving = path;
+        queued.push_back(path);
+        return std::make_unique<Into>(this, path, size, true);
+    }
+    bool MakeDir(const std::string& path) override { return files.AddDir(path); }
+    bool Remove(const std::string& path, bool dir) override {
+        if (dir) return files.HasDir(path) && files.Remove(path);
+        files.Remove(path);
+        return true;
+    }
+    bool Rename(const std::string& from, const std::string& to) override { return files.Rename(from, to); }
+};
+
+// The ObjectInfo dataset of SendObjectInfo: a folder or a file of `size` bytes named `name`.
+static std::vector<uint8_t> InfoOf(const std::string& name, uint16_t format, uint32_t size) {
+    Writer w;
+    w.U32(0);
+    w.U16(format);
+    w.U16(0);
+    w.U32(size);
+    for (int i = 0; i < 40; i++) w.U8(0);
+    w.Str(name);
+    w.Str("");
+    w.Str("");
+    w.Str("");
+    return w.Bytes();
+}
+
+// The names in a folder of the computer's view, in order.
+static std::vector<std::string> Names(Responder& r, FakeCable& c, uint32_t storage, uint32_t parent) {
+    std::vector<std::string> names;
+    const auto list = Ask(r, c, OpGetObjectHandles, {storage, 0, parent});
+    Reader rd(list.data.data(), list.data.size());
+    uint32_t n = 0;
+    rd.U32(n);
+    std::vector<uint32_t> handles(n);
+    for (auto& h : handles) rd.U32(h);
+    for (auto h : handles) names.push_back(ReadName(Ask(r, c, OpGetObjectInfo, {h}).data));
+    std::sort(names.begin(), names.end());
+    return names;
+}
 
 static Writer NameProps(const std::string& name) {
     Writer props;
@@ -695,6 +785,80 @@ int main(int argc, char** argv) {
             CHECK(Ask(r4, c4, OpDeleteObject, {h}).code == RespOk);
             CHECK(Ask(r4, c4, OpGetObjectInfo, {h}).code == RespInvalidObjectHandle);
         }
+    }
+
+    // folders in the list of a session: made with their parents, listed by level, renamed and
+    // deleted with what is in them
+    {
+        SessionFiles f;
+        CHECK(f.AddDir("Games/More") && f.HasDir("Games") && f.HasDir("Games/More"));
+        f.Add("Games/one.nsp", 10);
+        f.Add("Games/More/two.xci", 20);
+        f.Add("loose.nsp", 5);
+        CHECK(!f.AddDir("loose.nsp"));
+        std::vector<Entry> top, in;
+        f.List("", top, "", true);
+        CHECK(top.size() == 2);
+        f.List("Games", in, "", true);
+        CHECK(in.size() == 2 && in[0].name == "More" && in[0].dir && in[1].name == "one.nsp");
+        Entry e;
+        CHECK(f.Stat("Games/More/two.xci", e) && e.name == "two.xci" && e.size == 20 && !e.dir);
+        CHECK(!f.Rename("Games", "Games/More/Games") && !f.Rename("loose.nsp", "Nowhere/loose.nsp"));
+        CHECK(f.Rename("Games", "Mine") && f.Has("Mine/More/two.xci") && !f.Has("Games/one.nsp"));
+        CHECK(f.Remove("Mine") && !f.Has("Mine/one.nsp") && !f.Has("Mine/More/two.xci") && f.Has("loose.nsp"));
+        CHECK(InstallKindOf("a.nsp", "nsp") == InstallKind::Game && InstallKindOf("Games/a.xcz", "xcz") == InstallKind::Game);
+        CHECK(InstallKindOf("a.txt", "") == InstallKind::Refuse && InstallKindOf("Games/a.txt", "") == InstallKind::Ignore);
+    }
+
+    // a folder dragged from Windows to an install folder: it is made first (with SendObjectInfo or
+    // SendObjectPropList and the Association format), then each file is sent with it as its
+    // parent; the games go to the queue one after another, also from a folder inside it, the rest
+    // is taken without an error, and a busy queue makes the computer wait
+    {
+        FakeCable c5;
+        auto folders = std::make_shared<Folders>();
+        Responder r5(c5, {folders}, "NXDock");
+        CHECK(Ask(r5, c5, OpOpenSession, {1}).code == RespOk);
+        const uint32_t id = StorageId(0);
+        // the folder, with SendObjectInfo
+        a = Ask(r5, c5, OpSendObjectInfo, {id, 0xFFFFFFFF}, {Container(2, OpSendObjectInfo, {}, InfoOf("Games", FormatAssociation, 0))});
+        CHECK(a.code == RespOk && a.params.size() == 3);
+        const uint32_t games = a.params.size() == 3 ? a.params[2] : 0;
+        CHECK(Names(r5, c5, id, 0xFFFFFFFF) == std::vector<std::string>{"Games"});
+        const auto info = Ask(r5, c5, OpGetObjectInfo, {games});
+        CHECK(info.code == RespOk && ReadName(info.data) == "Games" && info.data.size() > 6 && info.data[4] == 0x01 && info.data[5] == 0x30);
+        // a folder inside it, with SendObjectPropList
+        a = Ask(r5, c5, OpSendObjectPropList, {id, games, FormatAssociation, 0, 0},
+                {Container(2, OpSendObjectPropList, {}, NameProps("More").Bytes())});
+        CHECK(a.code == RespOk && a.params.size() >= 3);
+        const uint32_t more = a.params.size() >= 3 ? a.params[2] : 0;
+        // the first game, with SendObjectInfo
+        CHECK(Ask(r5, c5, OpSendObjectInfo, {id, games}, {Container(2, OpSendObjectInfo, {}, InfoOf("one.nsp", FormatUndefined, 300))}).code == RespOk);
+        CHECK(Ask(r5, c5, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(300, 1))}).code == RespOk);
+        // a text next to it: taken and dropped, never queued
+        CHECK(Ask(r5, c5, OpSendObjectPropList, {id, games, FormatUndefined, 0, 12},
+                  {Container(2, OpSendObjectPropList, {}, NameProps("readme.txt").Bytes())}).code == RespOk);
+        CHECK(Ask(r5, c5, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(12, 't'))}).code == RespOk);
+        // the second game, in the folder inside, while the queue is still busy with the first:
+        // the computer is told to wait, and its next try goes
+        folders->busy = true;
+        CHECK(Ask(r5, c5, OpSendObjectPropList, {id, more, FormatUndefined, 0, 400},
+                  {Container(2, OpSendObjectPropList, {}, NameProps("two.xcz").Bytes())}).code == RespDeviceBusy);
+        folders->busy = false;
+        CHECK(Ask(r5, c5, OpSendObjectPropList, {id, more, FormatUndefined, 0, 400},
+                  {Container(2, OpSendObjectPropList, {}, NameProps("two.xcz").Bytes())}).code == RespOk);
+        CHECK(Ask(r5, c5, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(400, 2))}).code == RespOk);
+        CHECK(folders->queued == (std::vector<std::string>{"Games/one.nsp", "Games/More/two.xcz"}));
+        CHECK(folders->dropped == std::vector<std::string>{"Games/readme.txt"});
+        // all stays listed for the session, by level
+        CHECK(Names(r5, c5, id, games) == (std::vector<std::string>{"More", "one.nsp", "readme.txt"}));
+        CHECK(Names(r5, c5, id, more) == std::vector<std::string>{"two.xcz"});
+        // what is not a game, loose in the install folder, is still refused
+        CHECK(Ask(r5, c5, OpSendObjectPropList, {id, 0xFFFFFFFF, FormatUndefined, 0, 5},
+                  {Container(2, OpSendObjectPropList, {}, NameProps("loose.txt").Bytes())}).code == RespAccessDenied);
+        // the folder deleted, with all in it
+        CHECK(Ask(r5, c5, OpDeleteObject, {games}).code == RespOk);
+        CHECK(Names(r5, c5, id, 0xFFFFFFFF).empty());
     }
 
     // the command is waited for without a limit; the data of a file inside it may time out (a copy
