@@ -12,6 +12,7 @@
 #include "fileops.hpp"
 #include "i18n_more.hpp"
 #include "log.hpp"
+#include "mtp_pipe.hpp"
 #include "stream_head.hpp"
 #include "ui/progress_box.hpp"
 
@@ -32,68 +33,6 @@
 
 namespace nxdock {
 namespace {
-
-// The bytes of the file arriving, from the MTP thread to the install queue. Writes wait while
-// the install is behind; a failed install breaks it and the computer is told the copy failed.
-class Pipe {
-public:
-    static constexpr size_t kMax = 16 * 1024 * 1024;
-
-    bool Push(const void* data, size_t size) {
-        std::unique_lock lock(m_mutex);
-        m_cv.wait(lock, [&] { return m_broken || m_queued < kMax; });
-        if (m_broken) return false;
-        const auto* p = static_cast<const unsigned char*>(data);
-        m_chunks.emplace_back(p, p + size);
-        m_queued += size;
-        m_received += size;
-        m_cv.notify_all();
-        return true;
-    }
-    // 0 bytes at the end of the file, or when broken (a cancel)
-    size_t Pop(void* out, size_t size) {
-        std::unique_lock lock(m_mutex);
-        m_cv.wait(lock, [&] { return m_broken || m_closed || !m_chunks.empty(); });
-        if (m_broken || m_chunks.empty()) return 0;
-        auto& front = m_chunks.front();
-        const size_t n = std::min(size, front.size() - m_front_used);
-        std::memcpy(out, front.data() + m_front_used, n);
-        m_front_used += n;
-        if (m_front_used == front.size()) {
-            m_chunks.pop_front();
-            m_front_used = 0;
-        }
-        m_queued -= n;
-        m_cv.notify_all();
-        return n;
-    }
-    void Close() {
-        std::lock_guard lock(m_mutex);
-        m_closed = true;
-        m_cv.notify_all();
-    }
-    void Break() {
-        std::lock_guard lock(m_mutex);
-        m_broken = true;
-        m_cv.notify_all();
-    }
-    bool Broken() {
-        std::lock_guard lock(m_mutex);
-        return m_broken;
-    }
-    u64 Received() {
-        std::lock_guard lock(m_mutex);
-        return m_received;
-    }
-
-private:
-    std::mutex m_mutex;
-    std::condition_variable m_cv;
-    std::deque<std::vector<unsigned char>> m_chunks;
-    size_t m_front_used = 0, m_queued = 0;
-    u64 m_received = 0;
-    bool m_closed = false, m_broken = false;
-};
 
 // A stream source over the pipe (the core reads it once, in order, and may skip forward).
 class PipeSource final : public sphaira::yati::source::Base {
@@ -307,6 +246,11 @@ private:
             }
             if (ok) m_pipe->Close();
             else m_pipe->Break();
+            // how long the cable was not read because the install was behind: a computer may give
+            // up a copy whose device stops answering for a few seconds
+            const auto w = m_pipe->Waited();
+            log_write("[MTP] the copy waited for the install %llu times, %llu ms in all, %llu ms at most\n",
+                      (unsigned long long)w.count, (unsigned long long)w.total_ms, (unsigned long long)w.longest_ms);
             std::lock_guard lock(g_mutex);
             if (g_pipe == m_pipe) {
                 g_pipe.reset();
