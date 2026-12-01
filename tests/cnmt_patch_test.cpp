@@ -93,6 +93,31 @@ int main() {
     CHECK(!PatchCnmt(section, l, missing, new_id, new_hash, new_size, Hash, master));
     std::vector<uint8_t> junk(section.size(), 0);
     CHECK(!PatchCnmt(junk, l, old_id, new_id, new_hash, new_size, Hash, master));
+    {
+        // a game (type 0x80): its system goes up to the one asked for, never down, and the hash
+        // table matches again; an update keeps its extended header as it is
+        uint8_t* cn = section.data() + 0x258;
+        const uint32_t old_sys = 5u << 26, want = 12u << 26;
+        std::memcpy(cn + 0x28, &old_sys, 4);
+        cn[0x0C] = 0x80;
+        CHECK(PatchCnmt(section, l, new_id, new_id, new_hash, new_size, Hash, master, want));
+        uint32_t sys = 0;
+        std::memcpy(&sys, cn + 0x28, 4);
+        CHECK(sys == want);
+        uint8_t h[32];
+        Hash(section.data() + 0x200, 0x40, h);
+        CHECK(std::memcmp(h, section.data(), 32) == 0);
+        const uint32_t newer = 15u << 26;
+        std::memcpy(cn + 0x28, &newer, 4);
+        CHECK(PatchCnmt(section, l, new_id, new_id, new_hash, new_size, Hash, master, want));
+        std::memcpy(&sys, cn + 0x28, 4);
+        CHECK(sys == newer);
+        cn[0x0C] = 0x81;
+        std::memcpy(cn + 0x28, &old_sys, 4);
+        CHECK(PatchCnmt(section, l, new_id, new_id, new_hash, new_size, Hash, master, want));
+        std::memcpy(&sys, cn + 0x28, 4);
+        CHECK(sys == old_sys);
+    }
     if (failures) std::printf("%d failed\n", failures);
     else std::printf("cnmt_patch: all passed\n");
     return failures ? 1 : 0;

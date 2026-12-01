@@ -28,7 +28,7 @@ uint16_t Get16(const uint8_t* p) {
 } // namespace
 
 bool PatchCnmt(std::vector<uint8_t>& s, const CnmtLayers& l, const uint8_t old_id[16], const uint8_t new_id[16], const uint8_t new_hash[32],
-               uint64_t new_size, const HashFn& hash, uint8_t master[32]) {
+               uint64_t new_size, const HashFn& hash, uint8_t master[32], uint32_t min_system) {
     // offsets and sizes from the file are compared so that their sum cannot wrap
     if (l.block_size == 0 || l.pfs0_offset > s.size() || l.pfs0_size > s.size() - l.pfs0_offset ||
         l.hash_offset > s.size() || l.hash_size > s.size() - l.hash_offset) return false;
@@ -71,6 +71,13 @@ bool PatchCnmt(std::vector<uint8_t>& s, const CnmtLayers& l, const uint8_t old_i
         found = true;
     }
     if (!found) return false;
+    // the system it needs, for a game: its extended header holds it at 8 (an update and a DLC hold
+    // other things there)
+    if (min_system && cnmt[0x0C] == 0x80 && ext >= 0x10) {
+        uint32_t sys = 0;
+        std::memcpy(&sys, cnmt + 0x20 + 8, 4);
+        if (sys < min_system) std::memcpy(cnmt + 0x20 + 8, &min_system, 4);
+    }
     // the hash table again, and its master hash
     const uint64_t blocks = (l.pfs0_size + l.block_size - 1) / l.block_size;
     if (blocks * 32 > l.hash_size) return false;

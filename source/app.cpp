@@ -136,6 +136,8 @@ bool App::Init() {
     perf::Mark("rumble");
     m_queue = std::make_unique<InstallQueue>();
     m_queue->SetOptions(m_prefs.connections, m_prefs.download_test);
+    // a merge cut between deleting the records of its game and pushing them: pushed again
+    RecoverRecords();
     // the files of an SD card check cut half way the last time (NXDock closed, the console off)
     // would hold nearly all the card: they go now, not only when the check is opened again
     SdChecker::CleanLeftovers();

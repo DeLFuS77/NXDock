@@ -24,7 +24,10 @@ using HashFn = std::function<void(const uint8_t* data, size_t size, uint8_t out[
 
 // Changes the record of old_id in the .cnmt of the section; false when there is none, or the
 // section is not as expected. `master` gets the new master hash.
+// With `min_system`, the CNMT of a game (an Application) asks for that version of the system at
+// least: the LZ4 layer of Compress games needs 12.0.0, so a console below it says the system must
+// be updated instead of failing the game.
 bool PatchCnmt(std::vector<uint8_t>& section, const CnmtLayers& layers, const uint8_t old_id[16], const uint8_t new_id[16],
-               const uint8_t new_hash[32], uint64_t new_size, const HashFn& hash, uint8_t master[32]);
+               const uint8_t new_hash[32], uint64_t new_size, const HashFn& hash, uint8_t master[32], uint32_t min_system = 0);
 
 } // namespace nxdock

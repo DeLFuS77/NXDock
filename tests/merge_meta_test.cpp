@@ -99,6 +99,15 @@ int main() {
     CHECK(Get32(merged.extended.data() + 8) == (14u << 26));             // the higher firmware
     CHECK(Get32(merged.extended.data() + 0xC) == 0);                     // no required version
     CHECK(Get32(merged.header.data() + 0x18) == 0x40000000);
+    // an update that does not bring the legal information again: the base's stays in the game
+    {
+        mergemeta::Cnmt u3 = upd, m3;
+        u3.contents = {Make(1, 40, 1ull << 30), Make(3, 50, 950000), Make(4, 60, 11000000)};
+        CHECK(mergemeta::MergedCnmt(base, u3, program, m3));
+        bool legal = false;
+        for (const auto& c : m3.contents) legal |= c.type == 5 && c.id == base.contents[2].id;
+        CHECK(legal && m3.contents.size() == 4);
+    }
     // an old firmware raised to the LZ4 layer's
     {
         mergemeta::Cnmt u2 = upd, m2;

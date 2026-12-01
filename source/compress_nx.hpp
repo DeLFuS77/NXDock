@@ -39,6 +39,7 @@
 namespace nxdock {
 
 constexpr const char* kCompressedList = "sdmc:/switch/NXDock/compressed.txt";
+constexpr const char* kPendingRecords = "sdmc:/switch/NXDock/records-pending.txt";
 constexpr double kCompressWorth = 0.10; // offered from 10 % saved
 
 struct GameEstimate {
@@ -77,6 +78,9 @@ bool CanMergeAgain(unsigned long long app);
 // Undo of a merged game: its recipe, what was kept of its base and its mark go, so the original
 // installed again is not merged by itself, and can be merged anew.
 void ForgetMerged(unsigned long long app);
+// At start: the records of a game whose merge was cut between deleting and pushing them are pushed
+// again (B19). Nothing when there is none.
+void RecoverRecords();
 
 // Held while games are written again (Compress games) and while the queue installs or removes:
 // the two never change the contents and records of the console at the same time.

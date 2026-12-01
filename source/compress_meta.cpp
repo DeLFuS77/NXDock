@@ -99,6 +99,39 @@ std::vector<CompressedGame> LoadCompressed(const std::string& path) {
     return out;
 }
 
+bool SavePendingRecords(const std::string& path, unsigned long long app, const std::vector<PendingRecord>& records) {
+    FILE* f = std::fopen(path.c_str(), "w");
+    if (!f) return false;
+    bool ok = std::fprintf(f, "%016llX %zu\n", app, records.size()) > 0;
+    for (const auto& r : records) {
+        ok = ok && std::fprintf(f, "%016llX %u %u %u\n", r.id, r.version, unsigned(r.type), unsigned(r.storage)) > 0;
+    }
+    return std::fclose(f) == 0 && ok;
+}
+
+bool LoadPendingRecords(const std::string& path, unsigned long long& app, std::vector<PendingRecord>& records) {
+    records.clear();
+    FILE* f = std::fopen(path.c_str(), "r");
+    if (!f) return false;
+    char line[128];
+    size_t count = 0;
+    bool ok = std::fgets(line, sizeof(line), f) && std::sscanf(line, "%llx %zu", &app, &count) == 2 && count > 0 && count <= 64;
+    while (ok && records.size() < count && std::fgets(line, sizeof(line), f)) {
+        PendingRecord r;
+        unsigned type = 0, storage = 0;
+        if (std::sscanf(line, "%llx %u %u %u", &r.id, &r.version, &type, &storage) != 4 || type > 0xFF || storage > 0xFF) {
+            ok = false;
+            break;
+        }
+        r.type = (unsigned char)type;
+        r.storage = (unsigned char)storage;
+        records.push_back(r);
+    }
+    std::fclose(f);
+    // whole, or nothing is pushed from it
+    return ok && records.size() == count;
+}
+
 bool SaveCompressed(const std::string& path, const std::vector<CompressedGame>& games) {
     if (games.empty()) {
         std::remove(path.c_str());

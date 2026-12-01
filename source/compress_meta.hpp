@@ -22,6 +22,18 @@ struct CompressedGame {
 std::vector<CompressedGame> LoadCompressed(const std::string& path);
 bool SaveCompressed(const std::string& path, const std::vector<CompressedGame>& games);
 
+// The records of the HOME menu of a game being merged: ns has no way to change them but to delete
+// them all and push the new ones, so they are written down first. A cut between the two (the
+// console off) leaves the game installed without its icon; at the next start what was written
+// down is pushed (B19). Tested on the computer.
+struct PendingRecord {
+    unsigned long long id = 0;
+    unsigned version = 0;
+    unsigned char type = 0, storage = 0;
+};
+bool SavePendingRecords(const std::string& path, unsigned long long app, const std::vector<PendingRecord>& records);
+bool LoadPendingRecords(const std::string& path, unsigned long long& app, std::vector<PendingRecord>& records);
+
 // Whether the console can start a game whose NCA header is no longer signed by Nintendo: the
 // patches of the file system ("sigpatches"). NXDock never installs them; it only looks for them.
 //  - atmosphere/kip_patches/fs_patches with .ips files (Atmosphère);

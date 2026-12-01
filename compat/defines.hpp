@@ -114,6 +114,7 @@ enum class NXDockResult : u32 {
     NczLz4Rebuild,         // an LZ4 block of an NCZSECT3 is not made again to its size
     UpdateStopsGame,       // an official update over a game compressed or optimized: it would not start
     UpdateInGame,          // an update an optimized game holds already
+    UpdateOlder,           // an update older than the one installed, without asking to go back to it
     Switch2Content,        // content for Switch 2 (the platform of its cnmt), which does not run here
     CableLost,             // the copy from the computer (MTP, USB) stopped before its end
 };
@@ -180,6 +181,7 @@ enum : Result {
     MAKE_NXDOCK_RESULT_ENUM(NczLz4Rebuild),
     MAKE_NXDOCK_RESULT_ENUM(UpdateStopsGame),
     MAKE_NXDOCK_RESULT_ENUM(UpdateInGame),
+    MAKE_NXDOCK_RESULT_ENUM(UpdateOlder),
     MAKE_NXDOCK_RESULT_ENUM(Switch2Content),
     MAKE_NXDOCK_RESULT_ENUM(CableLost),
 };
