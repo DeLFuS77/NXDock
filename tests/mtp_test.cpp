@@ -9,6 +9,7 @@
 // 4 GB on the SD card.
 #include "fileops.hpp"
 #include "mtp_proto.hpp"
+#include "mtp_session_files.hpp"
 #include "mtp_storage.hpp"
 
 #include <algorithm>
@@ -190,6 +191,52 @@ struct Behind : Storage {
     bool MakeDir(const std::string&) override { return false; }
     bool Remove(const std::string&, bool) override { return false; }
     bool Rename(const std::string&, const std::string&) override { return false; }
+};
+
+// An install folder as NXDock's: what is copied is not kept, but stays listed for the session.
+struct Kept : Storage {
+    SessionFiles files;
+    std::string Description() const override { return "Install"; }
+    void Space(uint64_t& t, uint64_t& f) override { t = f = 1ull << 40; }
+    bool List(const std::string& dir, std::vector<Entry>& out) override {
+        if (!dir.empty()) return false;
+        files.List(out);
+        return true;
+    }
+    bool Stat(const std::string& path, Entry& out) override {
+        std::vector<Entry> all;
+        files.List(all);
+        for (const auto& e : all) {
+            if (e.name == path) {
+                out = e;
+                return true;
+            }
+        }
+        return false;
+    }
+    std::unique_ptr<Source> Open(const std::string&) override { return nullptr; }
+    struct Drop : Sink {
+        Kept* k;
+        std::string name;
+        uint64_t size;
+        Drop(Kept* owner, std::string n, uint64_t s) : k(owner), name(std::move(n)), size(s) {}
+        bool Write(const void*, size_t) override { return true; }
+        bool Close(bool ok) override {
+            k->files.Add(name, size);
+            return ok;
+        }
+    };
+    std::unique_ptr<Sink> Create(const std::string& path, uint64_t size, bool& busy) override {
+        busy = false;
+        return std::make_unique<Drop>(this, path, size);
+    }
+    bool MakeDir(const std::string&) override { return false; }
+    bool Remove(const std::string& path, bool dir) override {
+        if (dir) return false;
+        files.Remove(path);
+        return true;
+    }
+    bool Rename(const std::string& from, const std::string& to) override { return files.Rename(from, to); }
 };
 
 static Writer NameProps(const std::string& name) {
@@ -608,6 +655,45 @@ int main(int argc, char** argv) {
             CHECK(into->got.size() == k.size);
             // the session goes on
             CHECK(Ask(r3, c3, OpGetStorageIDs, {}).code == RespOk);
+        }
+    }
+
+    // the list of files copied in a session
+    {
+        SessionFiles f;
+        f.Add("a.nsp", 10);
+        f.Add("b.xci", 20);
+        f.Add("a.nsp", 30); // copied again: one entry, the new size
+        std::vector<Entry> all;
+        f.List(all);
+        CHECK(all.size() == 2 && all[1].name == "a.nsp" && all[1].size == 30);
+        all.clear();
+        f.List(all, "b.xci");
+        CHECK(all.size() == 1 && all[0].name == "a.nsp");
+        CHECK(!f.Rename("a.nsp", "b.xci") && f.Rename("a.nsp", "c.nsp") && f.Has("c.nsp") && !f.Has("a.nsp"));
+        CHECK(f.Remove("c.nsp") && !f.Remove("c.nsp"));
+        f.Clear();
+        CHECK(!f.Has("b.xci"));
+    }
+
+    // a file copied to an install folder can still be looked at, deleted and copied again in the
+    // same session (Windows replaces a file this way when it is copied again)
+    {
+        FakeCable c4;
+        auto kept = std::make_shared<Kept>();
+        Responder r4(c4, {kept}, "NXDock");
+        CHECK(Ask(r4, c4, OpOpenSession, {1}).code == RespOk);
+        const uint32_t id = StorageId(0);
+        for (int round = 0; round < 2; round++) {
+            a = Ask(r4, c4, OpSendObjectPropList, {id, 0xFFFFFFFF, 0x3000, 0, 100}, {Container(2, OpSendObjectPropList, {}, NameProps("again.nsp").Bytes())});
+            CHECK(a.code == RespOk && a.params.size() >= 3);
+            const uint32_t h = a.params.size() >= 3 ? a.params[2] : 0;
+            CHECK(Ask(r4, c4, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(100, 1))}).code == RespOk);
+            const auto info = Ask(r4, c4, OpGetObjectInfo, {h});
+            CHECK(info.code == RespOk && ReadName(info.data) == "again.nsp");
+            CHECK(Ask(r4, c4, OpGetObjectPropList, {h, 0, 0xFFFFFFFF, 0, 0}).code == RespOk);
+            CHECK(Ask(r4, c4, OpDeleteObject, {h}).code == RespOk);
+            CHECK(Ask(r4, c4, OpGetObjectInfo, {h}).code == RespInvalidObjectHandle);
         }
     }
 

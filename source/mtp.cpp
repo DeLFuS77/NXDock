@@ -13,6 +13,7 @@
 #include "i18n_more.hpp"
 #include "log.hpp"
 #include "mtp_pipe.hpp"
+#include "mtp_session_files.hpp"
 #include "stream_head.hpp"
 #include "ui/progress_box.hpp"
 
@@ -149,7 +150,8 @@ void MtpAllowNand(bool on) {
 
 namespace {
 
-// An install folder: a game file dropped there goes to the install queue as it arrives.
+// An install folder: a game file dropped there goes to the install queue as it arrives. The files
+// copied in this session stay listed until it ends, as the computer expects to find them.
 class InstallStorage final : public mtp::Storage {
 public:
     InstallStorage(std::string description, bool nand) : m_description(std::move(description)), m_nand(nand) {}
@@ -170,7 +172,10 @@ public:
         if (!dir.empty()) return false;
         std::lock_guard lock(g_mutex);
         // the file arriving now shows while it arrives
-        if (g_pipe && !g_view.file.empty()) out.push_back({g_view.file, false, g_view.size, 0});
+        const bool arriving = g_pipe && !g_view.file.empty();
+        if (arriving) out.push_back({g_view.file, false, g_view.size, 0});
+        // and the ones copied before in this session, already installed or failed
+        m_files.List(out, arriving ? g_view.file : std::string());
         return true;
     }
     bool Stat(const std::string& path, mtp::Entry& out) override {
@@ -215,17 +220,36 @@ public:
         job.color_key = path;
         // the install starts with the first bytes of the file, not when the computer announces it:
         // a computer may announce a file again, or reconnect, before it sends it (#6)
-        return std::make_unique<PipeSink>(pipe, std::move(job));
+        return std::make_unique<PipeSink>(this, pipe, std::move(job));
     }
     bool MakeDir(const std::string&) override { return false; }
-    bool Remove(const std::string&, bool) override { return false; }
-    bool Rename(const std::string&, const std::string&) override { return false; }
+    // A file copied before is only taken off the list (it was installed, or failed, and is kept
+    // nowhere): the computer can then copy it again in its place. The one arriving stays.
+    bool Remove(const std::string& path, bool dir) override {
+        if (dir) return false;
+        std::lock_guard lock(g_mutex);
+        if (g_pipe && g_view.file == path) return false;
+        m_files.Remove(path);
+        return true;
+    }
+    bool Rename(const std::string& from, const std::string& to) override {
+        if (to.find('/') != std::string::npos) return false;
+        std::lock_guard lock(g_mutex);
+        if (g_pipe && (g_view.file == from || g_view.file == to)) return false;
+        return m_files.Rename(from, to);
+    }
+    // a new session with a computer: it starts with the folder empty
+    void ClearSession() {
+        std::lock_guard lock(g_mutex);
+        m_files.Clear();
+    }
 
 private:
     // the data of the file, into the pipe the install reads
     class PipeSink final : public mtp::Sink {
     public:
-        PipeSink(std::shared_ptr<Pipe> pipe, InstallJob job) : m_pipe(std::move(pipe)), m_job(std::move(job)) {}
+        PipeSink(InstallStorage* owner, std::shared_ptr<Pipe> pipe, InstallJob job)
+            : m_owner(owner), m_pipe(std::move(pipe)), m_job(std::move(job)), m_name(m_job.game), m_size(m_job.size) {}
         ~PipeSink() override {
             if (m_pipe) Close(false);
         }
@@ -271,6 +295,8 @@ private:
                 g_view.file.clear();
             }
             m_pipe.reset();
+            // it stays listed for the rest of the session
+            m_owner->m_files.Add(m_name, m_size);
             return ok;
         }
 
@@ -286,13 +312,17 @@ private:
             m_pipe.reset();
         }
 
+        InstallStorage* m_owner;
         std::shared_ptr<Pipe> m_pipe;
         InstallJob m_job;
+        std::string m_name;
+        uint64_t m_size;
         bool m_queued = false, m_started = false;
     };
 
     std::string m_description;
     bool m_nand;
+    mtp::SessionFiles m_files; // under g_mutex
 };
 
 std::thread g_thread;
@@ -319,9 +349,11 @@ bool MtpStart(std::function<bool(InstallJob)> enqueue, std::function<bool()> que
     }
     g_usb = &usb;
     const More& m = TrM();
+    auto install_sd = std::make_shared<InstallStorage>(m.mtp_install_sd, false);
+    auto install_nand = std::make_shared<InstallStorage>(m.mtp_install_nand, true);
     std::vector<std::shared_ptr<mtp::Storage>> storages = {
-        std::make_shared<InstallStorage>(m.mtp_install_sd, false),
-        std::make_shared<InstallStorage>(m.mtp_install_nand, true),
+        install_sd,
+        install_nand,
         // a file over 4 GB on a FAT32 card is kept in parts, as the file list copies it (19)
         std::make_shared<mtp::FolderStorage>("sdmc:/", m.mtp_sd_card,
                                              [](const std::string& path, uint64_t size) { return fileops::OpenOut(path, size, true); }),
@@ -332,9 +364,11 @@ bool MtpStart(std::function<bool(InstallJob)> enqueue, std::function<bool()> que
         std::lock_guard lock(g_mutex);
         g_view.running = true;
     }
-    g_thread = std::thread([storages] {
+    g_thread = std::thread([storages, install_sd, install_nand] {
         // a new session each time a computer connects, until stopped
         while (g_running && g_usb->WaitConnected()) {
+            install_sd->ClearSession();
+            install_nand->ClearSession();
             mtp::Responder responder(*g_usb, storages, "NXDock");
             responder.Run();
             log_write("[MTP] the session with the computer ended\n");
