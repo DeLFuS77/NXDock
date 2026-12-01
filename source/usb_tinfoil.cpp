@@ -136,6 +136,7 @@ bool TinfoilUsb::Start() {
     if (!m_buffer || !m_header || !m_request) return false;
     m_cancel = false;
     m_read_posted = m_write_posted = false;
+    m_out_of_step = false;
     m_dbi = m_dbi_asked = false;
     m_quiet_polls = 0;
     m_started = R_SUCCEEDED(usbCommsInitialize());
@@ -169,6 +170,7 @@ void TinfoilUsb::ListenLoop() {
                 std::lock_guard lock(m_mutex);
                 m_dbi = m_dbi_asked = false;
                 m_quiet_polls = 0;
+                m_out_of_step = false;
             }
             svcSleepThread(200'000'000ull);
         }
@@ -198,6 +200,7 @@ void TinfoilUsb::Stop() {
         m_started = false;
     }
     m_read_posted = m_write_posted = false;
+    m_out_of_step = false;
     m_dbi = m_dbi_asked = false;
     m_quiet_polls = 0;
     std::free(m_buffer);
@@ -297,7 +300,7 @@ void TinfoilUsb::AskDbiList() {
 
 bool TinfoilUsb::PollList(std::vector<std::string>& names) {
     std::lock_guard lock(m_mutex);
-    if (!Connected()) return false;
+    if (!Connected() || m_out_of_step) return false;
     m_cancel = false;
     if (!m_dbi_asked && ++m_quiet_polls >= kPollsBeforeDbi) AskDbiList();
     unsigned char header[16];
@@ -326,7 +329,12 @@ bool TinfoilUsb::PollList(std::vector<std::string>& names) {
 
 Result TinfoilUsb::ReadRange(const std::string& name, u64 offset, u64 size, void* out) {
     std::lock_guard lock(m_mutex);
-    return m_dbi ? ReadRangeDbi(name, offset, size, out) : ReadRangeTinfoil(name, offset, size, out);
+    // after a range that stopped half way the computer's answers are one behind: the cable has to
+    // start over (Tinfoil and DBI send the list again then)
+    R_UNLESS(!m_out_of_step, Result_CableLost);
+    const Result rc = m_dbi ? ReadRangeDbi(name, offset, size, out) : ReadRangeTinfoil(name, offset, size, out);
+    if (R_FAILED(rc)) m_out_of_step = true;
+    return rc;
 }
 
 Result TinfoilUsb::ReadRangeTinfoil(const std::string& name, u64 offset, u64 size, void* out) {
