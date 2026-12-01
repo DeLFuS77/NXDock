@@ -15,12 +15,7 @@ namespace {
 std::string Fitted(NVGcontext* vg, float size, std::string text, float w) {
     if (ui::TextWidth(vg, size, text.c_str()) <= w) return text;
     const std::string dots = "\xE2\x80\xA6";
-    while (!text.empty() && ui::TextWidth(vg, size, (text + dots).c_str()) > w) {
-        size_t cut = text.size() - 1;
-        while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) cut--;
-        text.erase(cut);
-    }
-    return text + dots;
+    return ui::LongestFitting(text, [&](const std::string& s) { return ui::TextWidth(vg, size, (s + dots).c_str()) <= w; }) + dots;
 }
 } // namespace
 

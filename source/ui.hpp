@@ -4,6 +4,7 @@
 
 #include <switch.h>
 #include <nanovg.h>
+#include <functional>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -42,6 +43,10 @@ struct HitRect {
 float Text(NVGcontext* vg, float x, float y, float size, NVGcolor color, const char* str,
            int align = NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 float TextWidth(NVGcontext* vg, float size, const char* str);
+// The longest start of `text`, cut on a whole UTF-8 character, for which `fits` holds (true of a
+// shorter start whenever it is of a longer one): found by halving, a few measures of the text
+// instead of one for every character taken off.
+std::string LongestFitting(const std::string& text, const std::function<bool(const std::string&)>& fits);
 // A title: the console's font has one weight, so it is drawn twice, half a pixel apart, to stand
 // out from the text around it (11A). The sizes of the interface: 13 · 15 · 17 · 22 · 30 · 36.
 float Title(NVGcontext* vg, float x, float y, float size, NVGcolor color, const char* str,

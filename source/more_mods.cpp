@@ -48,6 +48,7 @@ void App::OpenMods() {
     m_mods_game = -1;
     m_mods_pick = 0;
     m_mods_from_detail = false;
+    m_mods_has_cheats.clear();
     m_more = MoreScreen::Mods;
 }
 
@@ -137,7 +138,9 @@ void App::DrawMods(NVGcontext* vg) {
             const auto& a = v.apps[size_t(rows[size_t(first + r)])];
             const float y = 130 + r * 52;
             AddHit(40, y, kWidth - 80, 46, HitKind::PickRow, first + r);
-            const bool cheats = Exists(ContentsDir(a.app_id) + "/cheats");
+            auto known = m_mods_has_cheats.find(a.app_id);
+            if (known == m_mods_has_cheats.end()) known = m_mods_has_cheats.emplace(a.app_id, Exists(ContentsDir(a.app_id) + "/cheats")).first;
+            const bool cheats = known->second;
             ui::Text(vg, 60, y + 23, 16, t.text, a.name.c_str());
             if (cheats) ui::Text(vg, kWidth - 60, y + 23, 14, t.work, m.t_mods, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         }

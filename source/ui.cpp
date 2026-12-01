@@ -34,6 +34,21 @@ float TextWidth(NVGcontext* vg, float size, const char* str) {
     return nvgTextBounds(vg, 0, 0, str, nullptr, nullptr);
 }
 
+std::string LongestFitting(const std::string& text, const std::function<bool(const std::string&)>& fits) {
+    std::vector<size_t> cuts; // where a character starts, and the end
+    for (size_t i = 0; i < text.size(); i++) {
+        if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80) cuts.push_back(i);
+    }
+    cuts.push_back(text.size());
+    size_t lo = 0, hi = cuts.size() - 1; // cuts[lo] is taken to fit (the empty start)
+    while (lo < hi) {
+        const size_t mid = (lo + hi + 1) / 2;
+        if (fits(text.substr(0, cuts[mid]))) lo = mid;
+        else hi = mid - 1;
+    }
+    return text.substr(0, cuts[lo]);
+}
+
 float Title(NVGcontext* vg, float x, float y, float size, NVGcolor color, const char* str, int align) {
     Text(vg, x, y, size, color, str, align);
     return Text(vg, x + (size >= 24 ? 0.7f : 0.5f), y, size, color, str, align);

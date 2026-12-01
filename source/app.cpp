@@ -1431,9 +1431,8 @@ void App::DrawSaver(NVGcontext* vg) {
             return std::string(text);
         };
         std::string shown = with(line);
-        while (line.size() > 1 && ui::TextWidth(vg, 15, shown.c_str()) > room) {
-            line.pop_back();
-            while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80) line.pop_back();
+        if (ui::TextWidth(vg, 15, shown.c_str()) > room) {
+            line = ui::LongestFitting(line, [&](const std::string& s) { return ui::TextWidth(vg, 15, with(s + "\xE2\x80\xA6").c_str()) <= room; });
             shown = with(line + "\xE2\x80\xA6");
         }
         ui::Text(vg, kWidth / 2, 328, 15, faint, shown.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);

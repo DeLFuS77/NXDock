@@ -76,6 +76,17 @@ std::vector<LibrarySave> App::VaultCopies() {
     return out;
 }
 
+const std::vector<Vault::SdCopy>& App::SdCopiesInFocus(unsigned long long app_id) {
+    if (app_id != m_sd_copies_app || m_vault_kind != m_sd_copies_kind || m_vault_finished != m_sd_copies_done || m_time - m_sd_copies_at > 2) {
+        m_sd_copies = Vault::SdCopies(app_id, m_vault_kind);
+        m_sd_copies_app = app_id;
+        m_sd_copies_kind = m_vault_kind;
+        m_sd_copies_done = m_vault_finished;
+        m_sd_copies_at = m_time;
+    }
+    return m_sd_copies;
+}
+
 std::vector<App::VaultRow> App::VaultRows() {
     std::vector<VaultRow> rows;
     for (const auto& l : VaultCopies()) {
@@ -84,7 +95,7 @@ std::vector<App::VaultRow> App::VaultRows() {
         rows.push_back(r);
     }
     if (m_vault_focus < int(m_vault_saves.size())) {
-        for (const auto& c : Vault::SdCopies(m_vault_saves[size_t(m_vault_focus)].app_id, m_vault_kind)) {
+        for (const auto& c : SdCopiesInFocus(m_vault_saves[size_t(m_vault_focus)].app_id)) {
             // a user's copies of this user only
             if (m_vault_kind == 0 && !m_vault_users.empty() && !c.who.empty() && c.who != m_vault_users[size_t(m_vault_user)].name) continue;
             VaultRow r;
