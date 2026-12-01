@@ -355,10 +355,13 @@ struct Yati {
     Result RemoveInstalledNcas(const CnmtCollection& cnmt);
     // NXDock: the updates a game already at the version of an update (optimized) leaves behind.
     Result RemoveMergedUpdates(const CnmtCollection& cnmt);
-    Result RegisterNcasAndPushRecord(const CnmtCollection& cnmt, u32 latest_version_num);
-    // NXDock: before the download, and undoing a commit that did not finish.
+    // NXDock: the new version is put in place first (its NCAs and its meta, committed), then the old
+    // one goes, then the record: a failure on the way never leaves the game with neither.
+    Result RegisterNcas(const CnmtCollection& cnmt, bool& had_key);
+    Result PushRecord(const CnmtCollection& cnmt, u32 latest_version_num);
+    // NXDock: before the download, and undoing a register that did not finish.
     Result CheckBeforeInstall(std::span<const CnmtCollection> cnmts, std::span<const char> skip, bool check_space = true);
-    void UndoRegister(const CnmtCollection& cnmt);
+    void UndoRegister(const CnmtCollection& cnmt, bool remove_meta);
 
 
 // private:
@@ -1460,6 +1463,10 @@ Result Yati::CopyFromOther(std::span<TikCollection> tickets, NcaCollection& nca,
     std::vector<u8> buf(4 * 1024 * 1024);
     Sha256Context sha{};
     sha256ContextCreate(std::addressof(sha));
+    // an NCA of a game card image is kept with its distribution type set to system (InstallNca):
+    // it is the NCA as shipped when hashed with that byte put back
+    Sha256Context shipped{};
+    bool card{};
     for (s64 off = 0; off < size;) {
         R_TRY(pbox->ShouldExitResult());
         const s64 n = std::min<s64>(s64(buf.size()), size - off);
@@ -1467,6 +1474,18 @@ Result Yati::CopyFromOther(std::span<TikCollection> tickets, NcaCollection& nca,
         if (off == 0) {
             std::memcpy(std::addressof(nca.header), buf.data(), sizeof(nca.header));
             crypto::cryptoAes128Xts(std::addressof(nca.header), std::addressof(nca.header), keys.header_key, 0, 0x200, sizeof(nca.header), false);
+            if (nca.header.distribution_type == nca::DistributionType_System) {
+                card = true;
+                auto as_card = nca.header;
+                as_card.distribution_type = nca::DistributionType_GameCard;
+                u8 enc[sizeof(nca::Header)];
+                crypto::cryptoAes128Xts(std::addressof(as_card), enc, keys.header_key, 0, 0x200, sizeof(enc), true);
+                sha256ContextCreate(std::addressof(shipped));
+                sha256ContextUpdate(std::addressof(shipped), enc, sizeof(enc));
+                sha256ContextUpdate(std::addressof(shipped), buf.data() + sizeof(enc), size_t(n) - sizeof(enc));
+            }
+        } else if (card) {
+            sha256ContextUpdate(std::addressof(shipped), buf.data(), n);
         }
         sha256ContextUpdate(std::addressof(sha), buf.data(), n);
         R_TRY(ncmContentStorageWritePlaceHolder(std::addressof(cs), std::addressof(nca.placeholder_id), off, buf.data(), n));
@@ -1474,6 +1493,9 @@ Result Yati::CopyFromOther(std::span<TikCollection> tickets, NcaCollection& nca,
         pbox->UpdateTransfer(off, size);
     }
     sha256ContextGetHash(std::addressof(sha), nca.hash);
+    if (std::memcmp(std::addressof(nca.content_id), nca.hash, sizeof(nca.content_id)) && card) {
+        sha256ContextGetHash(std::addressof(shipped), nca.hash);
+    }
     R_UNLESS(!std::memcmp(std::addressof(nca.content_id), nca.hash, sizeof(nca.content_id)), Result_YatiInvalidNcaSha256);
     R_TRY(HasRequiredTicket(nca.header, tickets));
     pbox->NcaChecked();
@@ -1903,10 +1925,18 @@ Result Yati::RemoveInstalledNcas(const CnmtCollection& cnmt) {
         id_max = UINT64_MAX;
     }
 
+    // NXDock: this runs once the new version is registered. Its own key on the storage it went to
+    // and its NCAs there are what stays.
+    const auto in_new = [&](const NcmContentId& id) {
+        if (!std::memcmp(&cnmt.content_id, &id, sizeof(id))) return true;
+        return std::ranges::any_of(cnmt.infos, [&](const auto& e) { return !std::memcmp(&e.info.content_id, &id, sizeof(id)); });
+    };
+
     log_write("listing keys\n");
     for (size_t i = 0; i < std::size(NCM_STORAGE_IDS); i++) {
         auto& cs = ncm_cs[i];
         auto& db = ncm_db[i];
+        const bool new_storage = NCM_STORAGE_IDS[i] == storage_id;
 
         std::vector<NcmContentMetaKey> keys(1);
         R_TRY(ncmContentMetaDatabaseList(std::addressof(db), std::addressof(db_list_total), std::addressof(db_list_count), keys.data(), keys.size(), static_cast<NcmContentMetaType>(cnmt.key.type), app_id, id_min, id_max, NcmContentInstallType_Full));
@@ -1918,8 +1948,14 @@ Result Yati::RemoveInstalledNcas(const CnmtCollection& cnmt) {
             }
         }
 
+        if (db_list_count < s32(keys.size())) keys.resize(size_t(std::max(db_list_count, 0)));
+
         for (const auto& key : keys) {
             log_write("found key: 0x%016lX type: %u version: %u\n", key.id, key.type, key.version);
+            if (new_storage && !std::memcmp(&key, &cnmt.key, sizeof(key))) {
+                log_write("the key just registered: kept\n");
+                continue;
+            }
             NcmContentMetaHeader header;
             u64 out_size;
             log_write("trying to get from db\n");
@@ -1933,6 +1969,12 @@ Result Yati::RemoveInstalledNcas(const CnmtCollection& cnmt) {
             R_UNLESS(content_info_out == infos.size(), Result_YatiNcmDbCorruptInfos);
             log_write("size matches\n");
 
+            // NXDock: the meta goes first, so a failure below leaves NCAs nobody points to (Space
+            // cleans them) and never a meta pointing to NCAs that are gone
+            log_write("trying to remove it\n");
+            R_TRY(ncmContentMetaDatabaseRemove(std::addressof(db), std::addressof(key)));
+            R_TRY(ncmContentMetaDatabaseCommit(std::addressof(db)));
+
             for (const auto& info : infos) {
                 const auto it = std::ranges::find_if(cnmt.ncas, [&info](auto& e){
                     return !std::memcmp(&e.content_id, &info.content_id, sizeof(e.content_id));
@@ -1942,13 +1984,15 @@ Result Yati::RemoveInstalledNcas(const CnmtCollection& cnmt) {
                 if ((it != cnmt.ncas.cend() && it->skipped) || (!std::memcmp(&cnmt.content_id, &info.content_id, sizeof(cnmt.content_id)) && cnmt.skipped)) {
                     continue;
                 }
+                // NXDock: nor one the new version uses on this storage
+                if (new_storage && in_new(info.content_id)) {
+                    continue;
+                }
 
-                R_TRY(ncm::Delete(std::addressof(cs), std::addressof(info.content_id)));
+                // NXDock: one already missing does not stop the rest
+                const Result drc = ncm::Delete(std::addressof(cs), std::addressof(info.content_id));
+                if (R_FAILED(drc)) log_write("[NXDock] an old NCA was not deleted: 0x%X\n", drc);
             }
-
-            log_write("trying to remove it\n");
-            R_TRY(ncmContentMetaDatabaseRemove(std::addressof(db), std::addressof(key)));
-            R_TRY(ncmContentMetaDatabaseCommit(std::addressof(db)));
             log_write("all done with this key\n\n");
         }
     }
@@ -2021,8 +2065,9 @@ Result Yati::RemoveMergedUpdates(const CnmtCollection& cnmt) {
     R_SUCCEED();
 }
 
-Result Yati::RegisterNcasAndPushRecord(const CnmtCollection& cnmt, u32 latest_version_num) {
-    const auto app_id = ncm::GetAppId(cnmt.key);
+Result Yati::RegisterNcas(const CnmtCollection& cnmt, bool& had_key) {
+    had_key = false;
+    R_TRY(ncmContentMetaDatabaseHas(std::addressof(db), std::addressof(had_key), std::addressof(cnmt.key)));
 
     // register all nca's
     if (!cnmt.skipped) {
@@ -2054,6 +2099,11 @@ Result Yati::RegisterNcasAndPushRecord(const CnmtCollection& cnmt, u32 latest_ve
     pbox->NewTransfer("Updating ncm database");
     R_TRY(ncmContentMetaDatabaseSet(std::addressof(db), std::addressof(cnmt.key), buf.buf.data(), buf.tell()));
     R_TRY(ncmContentMetaDatabaseCommit(std::addressof(db)));
+    R_SUCCEED();
+}
+
+Result Yati::PushRecord(const CnmtCollection& cnmt, u32 latest_version_num) {
+    const auto app_id = ncm::GetAppId(cnmt.key);
 
     // push record.
     ncm::ContentStorageRecord content_storage_record{};
@@ -2080,11 +2130,15 @@ Result Yati::RegisterNcasAndPushRecord(const CnmtCollection& cnmt, u32 latest_ve
         }
         removed_updates.clear();
     }
+    // NXDock: the launch version is a help to the console, not part of the game: a failure is
+    // written down and the install stays
     if (hosversionAtLeast(6,0,0)) {
-        R_TRY(avmInitialize());
-        ON_SCOPE_EXIT(avmExit());
-
-        R_TRY(avmPushLaunchVersion(app_id, latest_version_num));
+        Result arc = avmInitialize();
+        if (R_SUCCEEDED(arc)) {
+            arc = avmPushLaunchVersion(app_id, latest_version_num);
+            avmExit();
+        }
+        if (R_FAILED(arc)) log_write("[NXDock] the launch version was not pushed: 0x%X\n", arc);
     }
     log_write("pushed\n");
 
@@ -2158,8 +2212,8 @@ Result Yati::CheckBeforeInstall(std::span<const CnmtCollection> cnmts, std::span
     R_SUCCEED();
 }
 
-// NXDock: takes back what RegisterNcasAndPushRecord did when it stopped half way.
-void Yati::UndoRegister(const CnmtCollection& cnmt) {
+// NXDock: takes back what RegisterNcas did when it stopped half way.
+void Yati::UndoRegister(const CnmtCollection& cnmt, bool remove_meta) {
     log_write("[NXDock] undoing the register of %016lX\n", cnmt.key.id);
     for (const auto& nca : cnmt.ncas) {
         if (!nca.skipped && nca.type != NcmContentType_DeltaFragment) {
@@ -2175,8 +2229,9 @@ void Yati::UndoRegister(const CnmtCollection& cnmt) {
             ncm::Delete(std::addressof(cs), std::addressof(cnmt.content_id));
         }
     }
+    // a meta that was there before stays: it is the version installed before this one
     bool has_key{};
-    if (R_SUCCEEDED(ncmContentMetaDatabaseHas(std::addressof(db), std::addressof(has_key), std::addressof(cnmt.key))) && has_key) {
+    if (remove_meta && R_SUCCEEDED(ncmContentMetaDatabaseHas(std::addressof(db), std::addressof(has_key), std::addressof(cnmt.key))) && has_key) {
         ncmContentMetaDatabaseRemove(std::addressof(db), std::addressof(cnmt.key));
         ncmContentMetaDatabaseCommit(std::addressof(db));
     }
@@ -2301,19 +2356,28 @@ Result InstallInternal(ui::ProgressBox* pbox, source::Base* source, const contai
         if (skips[i]) {
             continue;
         }
-        auto rc = yati->RemoveInstalledNcas(cnmts[i]);
-        if (R_SUCCEEDED(rc)) {
-            rc = yati->RegisterNcasAndPushRecord(cnmts[i], latest[i]);
-        }
+        // NXDock: the new version first, whole and committed; only then the old one goes, and
+        // the record. What failed before the commit is taken back and the old version is still
+        // there; after it the new one is installed, and what was done stays done.
+        bool had_key{};
+        auto rc = yati->RegisterNcas(cnmts[i], had_key);
         if (R_FAILED(rc)) {
             log_write("[NXDock] register failed: 0x%X\n", rc);
-            yati->UndoRegister(cnmts[i]);
+            yati->UndoRegister(cnmts[i], !had_key);
+        } else {
+            done.push_back(i);
+            rc = yati->RemoveInstalledNcas(cnmts[i]);
+            if (R_SUCCEEDED(rc)) {
+                rc = yati->PushRecord(cnmts[i], latest[i]);
+            }
+            if (R_FAILED(rc)) log_write("[NXDock] the new version is in place, the rest failed: 0x%X\n", rc);
+        }
+        if (R_FAILED(rc)) {
             for (const auto j : done) {
-                yati->UndoRegister(cnmts[j]);
+                pbox->AddRegistered(cnmts[j].key);
             }
             return rc;
         }
-        done.push_back(i);
     }
     for (const auto i : done) {
         pbox->AddRegistered(cnmts[i].key);
@@ -2413,19 +2477,28 @@ Result InstallInternalStream(ui::ProgressBox* pbox, source::Base* source, contai
         if (skips[i]) {
             continue;
         }
-        auto rc = yati->RemoveInstalledNcas(cnmts[i]);
-        if (R_SUCCEEDED(rc)) {
-            rc = yati->RegisterNcasAndPushRecord(cnmts[i], latest[i]);
-        }
+        // NXDock: the new version first, whole and committed; only then the old one goes, and
+        // the record. What failed before the commit is taken back and the old version is still
+        // there; after it the new one is installed, and what was done stays done.
+        bool had_key{};
+        auto rc = yati->RegisterNcas(cnmts[i], had_key);
         if (R_FAILED(rc)) {
             log_write("[NXDock] register failed: 0x%X\n", rc);
-            yati->UndoRegister(cnmts[i]);
+            yati->UndoRegister(cnmts[i], !had_key);
+        } else {
+            done.push_back(i);
+            rc = yati->RemoveInstalledNcas(cnmts[i]);
+            if (R_SUCCEEDED(rc)) {
+                rc = yati->PushRecord(cnmts[i], latest[i]);
+            }
+            if (R_FAILED(rc)) log_write("[NXDock] the new version is in place, the rest failed: 0x%X\n", rc);
+        }
+        if (R_FAILED(rc)) {
             for (const auto j : done) {
-                yati->UndoRegister(cnmts[j]);
+                pbox->AddRegistered(cnmts[j].key);
             }
             return rc;
         }
-        done.push_back(i);
     }
     for (const auto i : done) {
         pbox->AddRegistered(cnmts[i].key);
