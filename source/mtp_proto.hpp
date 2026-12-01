@@ -154,6 +154,8 @@ private:
     bool SendStream(uint64_t size, const std::function<bool(uint64_t, void*, size_t)>& read);
     // drains a data phase the host sends to an operation that will fail
     bool Drain();
+    // reads and drops size bytes of a data phase
+    bool Skip(uint64_t size);
 
     Storage* StorageOf(uint32_t id);
     uint32_t HandleOf(uint32_t storage, uint32_t parent, const std::string& path, bool dir);

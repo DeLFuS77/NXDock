@@ -41,6 +41,8 @@ MtpView MtpSnapshot();
 void MtpAllowNand(bool on);
 // Called by the queue when an MTP job ends, to count it and free the next one.
 void MtpJobEnded(bool ok, const std::string& error);
+// Called by the queue when an MTP job waiting is taken off it: its file is let go.
+void MtpJobDropped();
 
 // The stream of the file arriving now, for the install queue (null when none).
 std::unique_ptr<sphaira::yati::source::Base> MtpStreamSource(sphaira::ui::ProgressBox* box);

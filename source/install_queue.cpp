@@ -255,24 +255,31 @@ bool InstallQueue::Add(InstallJob job) {
 }
 
 void InstallQueue::Remove(int id) {
-    std::lock_guard lock(m_mutex);
-    for (auto it = m_jobs.begin(); it != m_jobs.end(); ++it) {
-        if (it->id != id) {
-            continue;
-        }
-        if (it->state == InstallJob::State::Running) {
-            if (m_merging) {
-                // installed already: only the merge stops, the update stays installed
-                m_merge_stop = true;
-            } else if (m_box) {
-                m_box->RequestCancel();
+    bool mtp = false;
+    {
+        std::lock_guard lock(m_mutex);
+        for (auto it = m_jobs.begin(); it != m_jobs.end(); ++it) {
+            if (it->id != id) {
+                continue;
             }
-        } else {
-            m_jobs.erase(it);
-            m_jobs_rev++;
+            if (it->state == InstallJob::State::Running) {
+                if (m_merging) {
+                    // installed already: only the merge stops, the update stays installed
+                    m_merge_stop = true;
+                } else if (m_box) {
+                    m_box->RequestCancel();
+                }
+            } else {
+                mtp = it->origin == InstallJob::Origin::Mtp && it->state == InstallJob::State::Waiting;
+                m_jobs.erase(it);
+                m_jobs_rev++;
+            }
+            break;
         }
-        return;
     }
+    // the file the computer is sending for it is let go, out of the lock of the queue (MTP asks
+    // the queue whether it is busy while it holds its own)
+    if (mtp) MtpJobDropped();
 }
 
 namespace {

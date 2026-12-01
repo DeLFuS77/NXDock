@@ -168,6 +168,21 @@ void MtpJobEnded(bool ok, const std::string& error) {
         g_view.last_error = error;
     }
     if (g_pipe) g_pipe->Break(); // anything left of it is not wanted any more
+    // a job that ended before it took its file (it stopped before the install) leaves no file
+    // waiting for it: the next one the computer sends is not refused as busy
+    if (g_handed) {
+        g_handed->Break();
+        g_handed.reset();
+    }
+}
+
+void MtpJobDropped() {
+    std::lock_guard lock(g_mutex);
+    if (g_pipe) g_pipe->Break();
+    if (g_handed) {
+        g_handed->Break();
+        g_handed.reset();
+    }
 }
 
 void MtpAllowNand(bool on) {
@@ -369,8 +384,10 @@ void MtpStop() {
         if (g_pipe) g_pipe->Break();
         if (g_handed) g_handed->Break();
     }
-    g_usb->Stop();
+    // the thread ends first: the buffer of the port is freed only once nothing reads or writes it
+    g_usb->RequestStop();
     if (g_thread.joinable()) g_thread.join();
+    g_usb->Stop();
     MtpMoreStop();
     std::lock_guard lock(g_mutex);
     g_pipe.reset();
