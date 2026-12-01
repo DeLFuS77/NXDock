@@ -54,6 +54,14 @@ int main() {
         CHECK(sig.code == "2002-4058");
         CHECK(ExplainError(MAKERESULT(2, 4543), {}).title == sig.title);
     }
+    // the system closing the access to the SD card (2001-0123) has its own words, not "other"
+    for (g_lang = 0; g_lang < 11; g_lang++) {
+        const auto closed = ExplainError(0xF601, {});
+        CHECK(!closed.title.empty() && !closed.what.empty() && !closed.todo.empty());
+        CHECK(closed.code == "2001-0123");
+        CHECK(closed.title != ExplainError(MAKERESULT(123, 45), {}).title);
+        CHECK(closed.title != ExplainError(MAKERESULT(2, 1), {}).title);
+    }
     g_lang = 0;
     CHECK(ExplainError(0x1FB402, {}).what.find("sigpatches") != std::string::npos);
 

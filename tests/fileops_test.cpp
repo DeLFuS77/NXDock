@@ -7,9 +7,11 @@
 #include "file_source.hpp"
 #include "fileops.hpp"
 
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <sys/resource.h>
 #include <sys/stat.h>
 
 extern "C" void log_write(const char*, ...) {}
@@ -178,6 +180,59 @@ int main(int argc, char** argv) {
         CHECK(!DeleteAll({dir + "/dst/Renamed"}, p));
         CHECK(There(dir + "/dst/Renamed"));
         CHECK(!p.failed);
+    }
+
+    // the SD card closed by the system in the middle of a copy (2001-0123): opened again once,
+    // and the part written again from its start. Here a write that fails is one over the size a
+    // process may write, which the stand-in for the card lifts.
+    {
+        std::signal(SIGXFSZ, SIG_IGN);
+        std::string big(9u << 20, '\0');
+        for (size_t i = 0; i < big.size(); i++) big[i] = char(i * 7 + i / 4096);
+        Write(dir + "/closed.nsp", big);
+        mkdir((dir + "/sd").c_str(), 0777);
+        static int asked = 0;
+        static rlimit before{};
+        getrlimit(RLIMIT_FSIZE, &before);
+        rlimit low = before;
+        low.rlim_cur = 5u << 20;
+        setrlimit(RLIMIT_FSIZE, &low);
+        SetSdReopen([](const std::string&, const std::string&) {
+            asked++;
+            setrlimit(RLIMIT_FSIZE, &before);
+            return true;
+        });
+        Progress p;
+        CHECK(CopyAll({dir + "/closed.nsp"}, dir + "/sd", false, false, p));
+        CHECK(asked == 1);
+        CHECK(Read(dir + "/sd/closed.nsp") == big);
+        CHECK(p.bytes_done == big.size());
+
+        // the card that stays closed: asked once for the file, and nothing half written is left
+        asked = 0;
+        setrlimit(RLIMIT_FSIZE, &low);
+        SetSdReopen([](const std::string&, const std::string&) {
+            asked++;
+            return true;
+        });
+        Progress q;
+        CHECK(!CopyAll({dir + "/closed.nsp"}, dir + "/sd", false, false, q));
+        CHECK(asked == 1);
+        CHECK(!There(dir + "/sd/closed (2).nsp"));
+        setrlimit(RLIMIT_FSIZE, &before);
+
+        // nothing opened again: the copy fails at once
+        asked = 0;
+        setrlimit(RLIMIT_FSIZE, &low);
+        SetSdReopen([](const std::string&, const std::string&) {
+            asked++;
+            return false;
+        });
+        Progress r;
+        CHECK(!CopyAll({dir + "/closed.nsp"}, dir + "/sd", false, false, r));
+        CHECK(asked == 1);
+        setrlimit(RLIMIT_FSIZE, &before);
+        SetSdReopen(nullptr);
     }
 
     std::system(("rm -rf " + dir).c_str());
