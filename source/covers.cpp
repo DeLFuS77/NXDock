@@ -44,6 +44,12 @@ constexpr int kUploadsPerFrame = 3;
 constexpr size_t kMaxImages = 128;
 // covers waiting to be fetched: scrolling fast through a large library keeps only the newest
 constexpr size_t kMaxWanted = 48;
+// covers decoded and waiting for the GPU (~330 KB each): the readers of the SD card decode faster
+// than the frames upload, so scrolling fast kept piling them up; a screen of them at most (~16 MB),
+// past that the oldest go and are asked again if they are still on screen
+constexpr size_t kMaxDecoded = 48;
+// the largest picture decoded (16 MB of pixels): it is drawn at kMaxSide
+constexpr int kMaxDecodeSide = 2048;
 // every cover is cut to a square (it is drawn as one) and scaled to this side, whatever its size
 constexpr int kMaxSide = 288;
 // frames a slot must not have been drawn in before it takes another cover: the GPU may still be drawing it
@@ -56,7 +62,8 @@ constexpr int kMaxFailures = 6;
 // True when the bytes are a picture stb_image can read, of a size it is drawn at.
 bool Decodes(const std::vector<unsigned char>& bytes) {
     int w = 0, h = 0, comp = 0;
-    return !bytes.empty() && stbi_info_from_memory(bytes.data(), int(bytes.size()), &w, &h, &comp) && w > 0 && h > 0 && w <= 4096 && h <= 4096;
+    return !bytes.empty() && stbi_info_from_memory(bytes.data(), int(bytes.size()), &w, &h, &comp) && w > 0 && h > 0 && w <= kMaxDecodeSide &&
+           h <= kMaxDecodeSide;
 }
 
 // The file a cover is kept in: its address hashed, so any name of the app is a safe file name.
@@ -217,6 +224,13 @@ int Covers::Upload(NVGcontext* vg) {
         int slot = 0;
         {
             std::lock_guard lock(m_mutex);
+            // covers scrolled past while they waited are not uploaded: asked again if they come back
+            while (!m_decoded.empty()) {
+                const auto seen = m_seen.find(m_decoded.front().path);
+                if (seen != m_seen.end() && seen->second + kStaleFrames >= m_frame) break;
+                m_asked.erase(m_decoded.front().path);
+                m_decoded.pop_front();
+            }
             if (m_decoded.empty()) return done;
             if (!m_free.empty()) {
                 slot = m_free.back();
@@ -387,8 +401,8 @@ void Covers::Work(int net) {
         static const char* kOnCore[] = {"cover decode on core 0", "cover decode on core 1", "cover decode on core 2", "cover decode on core 3"};
         perf::Timer timer(kOnCore[svcGetCurrentProcessorNumber() & 3]);
 #endif
-        if (found && stbi_info_from_memory(bytes.data(), int(bytes.size()), &w, &h, &comp) && w > 0 && h > 0 && w <= 4096 &&
-            h <= 4096) {
+        if (found && stbi_info_from_memory(bytes.data(), int(bytes.size()), &w, &h, &comp) && w > 0 && h > 0 && w <= kMaxDecodeSide &&
+            h <= kMaxDecodeSide) {
             int channels = 0;
             unsigned char* pixels = stbi_load_from_memory(bytes.data(), int(bytes.size()), &w, &h, &channels, 4);
             if (pixels) {
@@ -446,6 +460,10 @@ void Covers::Work(int net) {
                 }
             }
             m_decoded.push_back(std::move(d));
+            while (m_decoded.size() > kMaxDecoded) {
+                m_asked.erase(m_decoded.front().path);
+                m_decoded.pop_front();
+            }
         }
     }
 }
