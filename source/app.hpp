@@ -1288,6 +1288,9 @@ private:
     void ActivateQuick(int row);
     void DrawQuick(NVGcontext* vg);
     int m_quick = -1, m_quick_focus = 0;
+    // the game of the quick menu: m_quick is its place in the view, which changes when the view is
+    // made again (an install ends, the catalog comes); found again by this key
+    std::string m_quick_key;
     double m_quick_at = -100;
     bool m_long_fired = false;
     // 19A: a cover tapped once shows a bubble that opens it

@@ -1877,7 +1877,8 @@ void Mark(u64 id, const NcmContentId& content, u64 saved) {
     auto marks = LoadCompressed(kCompressedList);
     std::erase_if(marks, [id](const CompressedGame& c) { return c.app_id == id; });
     marks.push_back({id, Hex(&content, sizeof(content)), saved, (long long)time(nullptr)});
-    SaveCompressed(kCompressedList, marks);
+    // without its mark an official update could be installed over it, and it would not start
+    if (!SaveCompressed(kCompressedList, marks)) log_write("[NXDock] %016llX: the mark of compressed could not be written\n", (unsigned long long)id);
 }
 
 // The DLC of a game that are worth it, compressed one after another, after the game itself (4A).
@@ -1974,18 +1975,22 @@ std::vector<CompressedGame> Compressor::Marks() {
     std::lock_guard lock(g_marks);
     auto marks = LoadCompressed(kCompressedList);
     if (marks.empty() || R_FAILED(ncmInitialize())) return marks;
-    // a mark stays while the program NXDock wrote is the one installed
+    // a mark goes only when another program is installed in place of the one NXDock wrote. A
+    // storage that did not open, or a game not found (a read that failed, or taken away for now),
+    // tells nothing: the mark is what keeps an official update from going over it.
     std::vector<CompressedGame> kept;
     for (const auto& m : marks) {
-        bool still = false;
+        bool other = false, ours = false;
         for (const auto sid : {NcmStorageId_SdCard, NcmStorageId_BuiltInUser}) {
             Storage s(sid);
             GameContents g;
             // a game, or a DLC of one (their IDs do not end in 000)
             const bool found = s.ok && ((m.app_id & 0xFFF) ? FindAddOn(s, m.app_id, g) : FindGame(s, m.app_id, g));
-            if (found && Hex(&g.program, sizeof(g.program)) == m.program) still = true;
+            if (!found) continue;
+            if (Hex(&g.program, sizeof(g.program)) == m.program) ours = true;
+            else other = true;
         }
-        if (still) kept.push_back(m);
+        if (ours || !other) kept.push_back(m);
     }
     ncmExit();
     if (kept.size() != marks.size()) SaveCompressed(kCompressedList, kept);
@@ -2201,7 +2206,7 @@ std::string MergeUpdate(unsigned long long app, const std::atomic<bool>& stop, c
             auto marks = LoadCompressed(kCompressedList);
             std::erase_if(marks, [app](const CompressedGame& c) { return c.app_id == app; });
             marks.push_back({app, Hex(&merged, sizeof(merged)), kept, (long long)time(nullptr)});
-            SaveCompressed(kCompressedList, marks);
+            if (!SaveCompressed(kCompressedList, marks)) log_write("[NXDock] %016llX: the mark of merged could not be written\n", (unsigned long long)app);
         }
         break;
     }

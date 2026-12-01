@@ -399,7 +399,9 @@ namespace {
 // The last catalog of the library, kept on the SD card: shown at once the next time, while the
 // library gives the new one. The first line is the address it came from.
 constexpr const char* kCatalogCache = "sdmc:/switch/NXDock/catalog-cache.json";
-constexpr size_t kCatalogMax = 128u * 1024 * 1024;
+// a catalog of 10 000 games is some 15 MB: 64 MB is room to spare, and its copies while it is read
+// (the answer, the tree of yyjson, the list) still fit beside an install as an applet
+constexpr size_t kCatalogMax = 64u * 1024 * 1024;
 
 bool ReadCatalogCache(const std::string& url, std::string& body) {
     FILE* f = std::fopen(kCatalogCache, "rb");

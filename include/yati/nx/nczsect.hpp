@@ -32,6 +32,10 @@ constexpr u64 LZ4_TABLE_ENTRY_SIZE = 17;
 // the most blocks a table may hold here: 16 bytes each in memory, 32 MiB at most (a game of
 // 64 KiB blocks would need 128 GiB of them)
 constexpr u64 LZ4_MAX_BLOCKS = 1ULL << 21;
+// the most bytes the packed table may take: its head, every entry of the most blocks, and room
+// for what zstd adds. Its size comes from the file and is read whole into memory, so it is checked
+// before anything is taken for it.
+constexpr u64 LZ4_MAX_TABLE = LZ4_TABLE_HEAD_SIZE + LZ4_MAX_BLOCKS * LZ4_TABLE_ENTRY_SIZE + (1ULL << 20);
 
 struct Lz4Block {
     u64 offset;

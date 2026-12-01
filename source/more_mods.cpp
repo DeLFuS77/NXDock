@@ -11,6 +11,7 @@
 
 #include "draw.hpp"
 #include "errors.hpp"
+#include "space_margin.hpp"
 #include "i18n_tools.hpp"
 #include "http.hpp"
 #include "i18n.hpp"
@@ -313,6 +314,14 @@ void App::UpdateMods(u64 down, u64 held) {
         if (!RemoveMod(p, m_mods_app, ContentsDir(m_mods_app), ModsStateDir())) fail(m.cm_failed_t, m.cm_failed_d, p.name);
         else NoticeOk(m.cm_removed);
     } else {
+        // the files of the package must fit, with the room every work leaves free: a large mod
+        // filled the card before it failed, and every other work failed meanwhile
+        long long free_bytes = -1, total_bytes = -1;
+        SdChecker::Space(free_bytes, total_bytes);
+        if (free_bytes >= 0 && p.bytes + RoomMargin(total_bytes) > (unsigned long long)free_bytes) {
+            fail(TrM().e_space_t, TrM().e_space_d, p.name + " \xC2\xB7 " + draw::Size(p.bytes));
+            return;
+        }
         std::string conflict;
         if (!InstallMod(p, m_mods_app, ContentsDir(m_mods_app), ModsStateDir(), conflict)) {
             if (!conflict.empty()) {

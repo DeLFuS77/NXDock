@@ -28,6 +28,9 @@ struct TextFile {
 TextFile ReadText(const std::string& path, size_t cap = kTextCap);
 // The same from bytes already read (`cut`: the bytes are the beginning of something longer).
 TextFile TextOf(const std::string& bytes, bool cut);
+// The most lines kept: each is a string of its own, so 4 MB of empty lines took some 300 MB with
+// the rows made of them. Past it the text is cut, as past the cap of bytes.
+inline constexpr size_t kMaxTextLines = 50000;
 
 // The characters of a UTF-8 text (not its bytes).
 size_t Utf8Length(const std::string& s);

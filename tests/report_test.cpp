@@ -147,7 +147,11 @@ int main(int argc, char** argv) {
     }
     CHECK(r.Entries().size() == 1 + want.size() && !r.Entries().empty() && r.Entries()[0].name == "info.txt");
     CHECK(got["info.txt"] == info);
-    CHECK(got["logs/install.log"] == install.substr(install.size() - report::kMaxLog));
+    {
+        // its last kMaxLog bytes, from the first whole line in them
+        const std::string tail = install.substr(install.size() - report::kMaxLog);
+        CHECK(got["logs/install.log"] == tail.substr(tail.find('\n') + 1));
+    }
     CHECK(got["logs/compress.log"] == compress && got["logs/history.tsv"] == history);
     const std::string newest = "01763400006_0100000000001000.log", oldest = "01763400002_0100000000001000.log";
     CHECK(got["crash_reports/" + newest] == crashes[newest].substr(0, report::kMaxCrash));
@@ -270,6 +274,30 @@ int main(int argc, char** argv) {
         for (const auto& [name, text] : in) {
             CHECK(text.find("Lighthouse") == std::string::npos && text.find("Lantern") == std::string::npos && text.find("Little Ox") == std::string::npos);
             CHECK(text.find("192.168") == std::string::npos && text.find("nas.lan") == std::string::npos);
+        }
+        {
+            // a log longer than kMaxLog cut in the middle of a line: that half line, without the
+            // start that tells what it is, never goes out
+            const std::string sd3 = root + "/sd3";
+            std::system(("mkdir -p " + sd3 + "/switch/NXDock").c_str());
+            const std::string half = "Pocket Lighthouse (Base game) nsp\n";
+            std::string big(size_t(report::kMaxLog) - half.size(), 'x');
+            big[0] = '\n';
+            Put(sd3 + "/switch/NXDock/big.log", "[NXDock] old line\n" + std::string(100, 'y') + "\nsdmc:/games/Pocket Lighthouse/" + big.substr(1) + half +
+                                                     "[    1.00] [NXDock] after it\n");
+            const std::string z3 = root + "/big.zip";
+            CHECK(report::WriteZip(z3, "info\n", report::Files(sd3)));
+            zip::Reader zr;
+            CHECK(zr.Open(z3));
+            for (const auto& e : zr.Entries()) {
+                std::string out;
+                zr.Extract(e, [&](const void* d, size_t n) {
+                    out.append(static_cast<const char*>(d), n);
+                    return true;
+                });
+                CHECK(out.find("Lighthouse") == std::string::npos);
+                if (e.name == "logs/big.log") CHECK(out == "[    1.00] [NXDock] after it\n");
+            }
         }
         FILE* kept = std::fopen((sd2 + "/switch/NXDock/install.log").c_str(), "rb");
         std::string card(ilog.size() + 10, '\0');

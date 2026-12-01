@@ -12,6 +12,8 @@
 namespace nxdock {
 
 ShopLoader::~ShopLoader() {
+    // closing NXDock does not wait for up to 32 indexes of a slow shop
+    m_stop = true;
     if (m_thread.joinable()) m_thread.join();
 }
 
@@ -63,9 +65,10 @@ void ShopLoader::Start(const ShopConfig& shop) {
             std::string body;
             // the user and password of the shop go only to the shop's own server
             const std::string send = http::SameOrigin(todo[i], shop.url) ? key : "";
-            const auto r = http::Receive(todo[i], send, 16ull * 1024 * 1024, [&body](const char* d, size_t n) {
-                return http::AppendCapped(body, d, n, 16u << 20);
-            });
+            if (m_stop) break;
+            const auto r = http::Receive(
+                todo[i], send, 16ull * 1024 * 1024, [this, &body](const char* d, size_t n) { return !m_stop && http::AppendCapped(body, d, n, 16u << 20); },
+                [this](uint64_t) { return !m_stop.load(); });
             if (r.status == 401 || r.status == 403) {
                 if (i == 0) error = ShopError::Auth;
                 continue;

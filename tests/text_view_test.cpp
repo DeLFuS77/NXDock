@@ -84,6 +84,13 @@ int main(int argc, char** argv) {
     Check(rows.size() == 2 && Utf8Length(rows[0].text) == 8 && Utf8Length(rows[1].text) == 2, "wrapped by characters, not bytes");
     Check(Utf8Length("a\xC3\xA9\xE3\x81\x82") == 3, "the length in characters");
 
+    {
+        // 4 MB of ends of line: a cap of lines, and the text said to be cut
+        const auto many = TextOf(std::string(4u << 20, '\n'), false);
+        Check(many.lines.size() == kMaxTextLines && many.cut, "4 MB of empty lines keep the cap of lines, and are cut");
+        const auto few = TextOf(std::string(kMaxTextLines - 1, '\n') + "last", false);
+        Check(few.lines.size() == kMaxTextLines && !few.cut && few.lines.back() == "last", "just under the cap: whole");
+    }
     if (failed) return 1;
     std::printf("text_view_test: ok\n");
     return 0;

@@ -59,6 +59,7 @@ public:
 
 private:
     std::thread m_thread;
+    std::atomic<bool> m_stop{false}; // closing: a download of an index ends at once
     std::mutex m_mutex;
     bool m_busy = false, m_done = false;
     ShopError m_error = ShopError::None;

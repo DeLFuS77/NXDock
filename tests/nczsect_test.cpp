@@ -343,6 +343,13 @@ int main(int argc, char** argv) {
         values[0] = (1 << 20) - 30;
         std::memcpy(footer, values, 16);
         Check(ncz::ParseLz4Footer(footer, 1 << 20, start) == Result_NczBadTable, "a table that ends past the footer is refused");
+        // a table said to start right after the header of a large NCZ: GBs to read into memory
+        values[0] = 0x4000;
+        std::memcpy(footer, values, 16);
+        Check(ncz::ParseLz4Footer(footer, 4ULL << 30, start) == Result_NczBadTable, "a table larger than any table is refused before it is read");
+        values[0] = (4ULL << 30) - 16 - (1 << 20);
+        std::memcpy(footer, values, 16);
+        Check(R_SUCCEEDED(ncz::ParseLz4Footer(footer, 4ULL << 30, start)) && start == values[0], "a table of 1 MiB at the end is read");
     }
 
     // the sections

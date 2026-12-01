@@ -1429,8 +1429,11 @@ void App::ConfirmCompressDialog() {
                 InstallJob job = JobFor(g, *base);
                 job.nand = g.installed.base_nand;
                 // a merged game is an Application of the version of its update: the original
-                // takes its place
-                if (merged) job.downgrade = true;
+                // takes its place; its recipe goes once the original is in (M8)
+                if (merged) {
+                    job.downgrade = true;
+                    job.forget_merged = true;
+                }
                 jobs.push_back(job);
                 if (merged) {
                     // the update it was merged with (the version it holds), or the newest
@@ -1454,8 +1457,6 @@ void App::ConfirmCompressDialog() {
                     }
                 }
                 AddJobs(jobs);
-                // the original comes back: it is not merged again by itself, and can be merged anew
-                if (merged) ForgetMerged(app);
                 return;
             }
             Notice(m.cz_undo_missing);

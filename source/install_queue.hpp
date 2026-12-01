@@ -50,6 +50,9 @@ struct InstallJob {
     std::vector<NcmContentId> repair; // a repair: these damaged parts go, and only what is missing comes
     u32 version = 0;          // an update: its version
     bool downgrade = false;   // an older update in place of the one installed (20A)
+    // the original of a merged game, back from the library: its recipe goes once this job is done
+    // (not before: a failed install leaves the merged game, which still needs it)
+    bool forget_merged = false;
     bool resumable = false;   // a journal is kept, to go on if the console goes off (23A)
     bool resumed = false;     // going on from the journal
     bool before_done = false; // the cheats and mods were looked at and the saves copied (#4)

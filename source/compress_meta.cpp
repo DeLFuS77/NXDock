@@ -82,6 +82,9 @@ bool AtmosphereEmbedsPatches() {
 std::vector<CompressedGame> LoadCompressed(const std::string& path) {
     std::vector<CompressedGame> out;
     FILE* f = std::fopen(path.c_str(), "r");
+    // the list being saved when the console went off: the old one deleted, the new one whole in
+    // .tmp (SaveCompressed writes it whole before it takes the place of the old)
+    if (!f) f = std::fopen((path + ".tmp").c_str(), "r");
     if (!f) return out;
     char line[256];
     while (std::fgets(line, sizeof(line), f)) {

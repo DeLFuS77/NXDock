@@ -91,6 +91,7 @@ Result ParseLz4Footer(const u8 footer[LZ4_FOOTER_SIZE], u64 ncz_size, u64& table
     const u64 start = Get64(footer);
     R_UNLESS(Get64(footer + 8) == LZ4_FOOTER_MAGIC, Result_NczBadTable);
     R_UNLESS(start >= NCZ_NORMAL_SIZE && start <= ncz_size - LZ4_FOOTER_SIZE - LZ4_TABLE_HEAD_SIZE, Result_NczBadTable);
+    R_UNLESS(ncz_size - LZ4_FOOTER_SIZE - start <= LZ4_MAX_TABLE, Result_NczBadTable);
     table_start = start;
     R_SUCCEED();
 }

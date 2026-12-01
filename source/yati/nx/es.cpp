@@ -214,7 +214,9 @@ Result GetPersonalisedTicketAndCertificate(const FsRightsId& rights_id, std::vec
             R_THROW(0x1);
         }
 
-        for (u32 i = 0; i < size - 0x400; i += 0x400) {
+        // NXDock: every entry of 0x400 the block holds, the last one too (it was left out: one
+        // ticket in 256 was never found), and no underflow for a block shorter than one entry
+        for (u64 i = 0; i + 0x400 <= size; i += 0x400) {
             SigType type;
             std::memcpy(&type, tik_buf.data() + i, sizeof(type));
 

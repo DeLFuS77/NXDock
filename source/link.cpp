@@ -368,6 +368,15 @@ void Link::JobPair() {
         m_view.state = State::Asking;
         m_view.code.clear();
     }
+    // an https library: the key of its certificate is read before anything is asked, so the code
+    // and the key it gives back travel on a connection pinned to it (they were asked first, and the
+    // pin read afterwards on another connection). Without it the pairing goes on as before.
+    if (target.url.rfind("https://", 0) == 0) {
+        std::string error;
+        const std::string pin = tls::ReadPin(target.url, error);
+        if (!pin.empty()) tls::SetSitePin(target.url, pin);
+        else log_write("[NXDock] pairing: the key of the certificate could not be read (%s)\n", error.c_str());
+    }
     const std::string body = "{\"console\":" + http::JsonQuote(ConsoleName()) + "}";
     const auto asked = http::PostJson(target.url + "/install/pair", body, "", 5000);
     if (m_cancel) {

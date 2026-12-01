@@ -54,6 +54,7 @@ private:
     View m_view;
     std::string m_nro_url, m_sums_url, m_sig_url;
     std::atomic<unsigned long long> m_done{0};
+    std::atomic<bool> m_stop{false};
 };
 
 } // namespace nxdock

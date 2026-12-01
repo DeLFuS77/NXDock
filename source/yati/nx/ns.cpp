@@ -92,6 +92,8 @@ Result SetLowestLaunchVersion(u64 id, std::span<const ncm::ContentStorageRecord>
 
     u32 new_version = 0;
     for (const auto& record : records) {
+        // NXDock: the game and its update only; a DLC counts in steps of its own
+        if (record.key.type != NcmContentMetaType_Application && record.key.type != NcmContentMetaType_Patch) continue;
         new_version = std::max(new_version, record.key.version);
     }
 
