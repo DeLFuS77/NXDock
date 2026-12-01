@@ -339,7 +339,10 @@ void Responder::Run() {
 bool Responder::Serve() {
     std::vector<uint8_t> payload;
     uint16_t type, code;
-    if (!ReadContainer(payload, type, code, m_tid)) return false;
+    m_usb.Waiting(true);
+    const bool read = ReadContainer(payload, type, code, m_tid);
+    m_usb.Waiting(false);
+    if (!read) return false;
     if (type != TypeCommand) return true; // a stray data phase: passed over
     m_last_code = code;
     uint32_t p[5] = {};

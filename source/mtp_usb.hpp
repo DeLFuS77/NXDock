@@ -28,11 +28,13 @@ public:
     bool Write(const void* buf, size_t size) override;
     bool WriteEnd() override;
     size_t PacketSize() const override { return m_packet; }
+    void Waiting(bool for_command) override { m_for_command = for_command; }
 
 private:
     bool Transfer(bool in, void* buf, size_t size, size_t* done);
     std::atomic<bool> m_started{false};
     std::atomic<bool> m_stop{false};
+    bool m_for_command = false;
     size_t m_packet = 512;
     unsigned char* m_buffer = nullptr;
 };

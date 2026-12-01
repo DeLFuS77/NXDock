@@ -24,6 +24,10 @@ struct Transport {
     // a transfer of no bytes, which ends a data phase that filled whole packets
     virtual bool WriteEnd() = 0;
     virtual size_t PacketSize() const = 0;
+    // true while the next command is waited for (the computer may be idle for as long as it
+    // likes); false inside a command, where a computer that stops sending or reading has gone
+    // (Explorer cancelled a copy) and a transfer that makes no progress may give up
+    virtual void Waiting(bool /*for_command*/) {}
 };
 
 struct Entry {
