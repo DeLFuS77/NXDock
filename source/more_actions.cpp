@@ -9,6 +9,8 @@
 // shortcuts are learnt from it. Deleting is always the first row and always asks first.
 #include "app.hpp"
 
+#include "atmos.hpp"
+#include "sdfile.hpp"
 #include "console_order.hpp"
 #include "file_match.hpp"
 #include "mtp.hpp"
@@ -36,7 +38,7 @@ constexpr float kActW = 470, kActRow = 56;
 enum : int { kButton, kRemovePicked, kRemoveMarked, kMarkAll, kUnmarkAll, kMissing, kShortcuts, kSize, kScreenOff, kShopRemove, kVersions, kClearHistory,
              kOrphans, kSort, kPlay, kCheck, kRepair, kInstallBase, kTicketsDelete, kTicketsOrphans, kInvert, kRandom, kViewWrap, kViewEnd,
              kViewTop, kViewClose, kUpdateShop, kUsb3, kCompress, kCompressAll, kCzGo, kCzFilter, kCzUnqueue, kSigpatchInfo, kSigpatchOff,
-             kSendReport, kHidden, kHomeBack, kSortBase = 100 };
+             kSendReport, kHidden, kHomeBack, kLanguage, kCheatsAllOn, kCheatsAllOff, kModsAllOff, kCheatFileOff, kQueueNext, kSortBase = 100 };
 
 // The pictures: 0 to 9 those of the menu of files (install, list, copy, cut, paste, cross, rename,
 // folder, i, bin); then a box ticked, an empty box, pause, play, the screen off, again, a shield,
@@ -233,6 +235,8 @@ const char* GlyphOf(u64 button) {
         case HidNpadButton_Y: return ui::glyph::Y;
         case HidNpadButton_ZR: return ui::glyph::ZR;
         case HidNpadButton_ZL: return ui::glyph::ZL;
+        case HidNpadButton_L: return ui::glyph::L;
+        case HidNpadButton_R: return ui::glyph::R;
         case HidNpadButton_B: return ui::glyph::B;
         default: return nullptr;
     }
@@ -257,6 +261,7 @@ App::ActScreen App::CurrentActScreen() {
         case Tab::More:
             if (m_more == MoreScreen::Shops) return ActScreen::Shops;
             if (m_more == MoreScreen::Viewer) return ActScreen::Viewer; // the text viewer (20A)
+            if (m_more == MoreScreen::Mods && m_mods_game >= 0) return ActScreen::Mods; // 4A of 01/12
             if (m_more == MoreScreen::Mtp || m_more == MoreScreen::Usb) return ActScreen::Arrival; // USB 3.0 there
             if (m_more == MoreScreen::Space && m_space) {
                 if (m_space_mode == 1 && m_pick_kind == 0) return ActScreen::SpacePick;
@@ -383,6 +388,12 @@ std::vector<App::ActRow> App::ActRows(ActScreen screen, std::string& title) {
                 rows.push_back({kRepair, m.ck_repair, block ? block : std::string{}, !block && bad, 0, false, kIconAgain});
             }
             if (CanCompress(*found)) rows.push_back({kCompress, m.cz_menu_row, {}, true, 0, false, kIconPress}); // 14/11
+            if (!orphan && !found->archived) {
+                // the language it opens in (1A of 01/12), with the one chosen at its right
+                ReadGameLocale(m_console_app);
+                const atmos::Language* l = atmos::LanguageByCode(m_locale_lang);
+                rows.push_back({kLanguage, tt.lg_row, l ? l->name : tt.lg_console, true, 0, false, kIconList});
+            }
             if (orphan) {
                 rows.push_back({kInstallBase, m.og_install, {}, LibraryBase(m_console_app), HidNpadButton_X, false, kIconInstall});
             } else if (LibraryGame(m_console_app)) {
@@ -418,6 +429,18 @@ std::vector<App::ActRow> App::ActRows(ActScreen screen, std::string& title) {
             const InstallJob& j = jobs[size_t(std::clamp(m_queue_focus, 0, int(jobs.size()) - 1))];
             title = j.game + (j.label.empty() ? "" : " \xC2\xB7 " + j.label);
             const bool running = j.state == InstallJob::State::Running;
+            if (j.state == InstallJob::State::Waiting) {
+                // its place among those waiting (8A of 01/12)
+                int place = 0, waiting = 0;
+                for (const auto& x : jobs) {
+                    if (x.state != InstallJob::State::Waiting) continue;
+                    if (x.id == j.id) place = waiting;
+                    waiting++;
+                }
+                rows.push_back({kQueueNext, tt.qo_next, {}, place > 0, 0, false, kIconTop});
+                rows.push_back({kButton, tt.qo_up, {}, place > 0, HidNpadButton_L, false, kIconTop});
+                rows.push_back({kButton, tt.qo_down, {}, place < waiting - 1, HidNpadButton_R, false, kIconEnd});
+            }
             rows.push_back({kButton, running ? s.cancel : s.remove, {}, true, HidNpadButton_X, true, kIconCross});
             if (j.state == InstallJob::State::Failed || j.state == InstallJob::State::Cancelled) {
                 rows.push_back({kButton, s.retry, {}, true, HidNpadButton_A, false, kIconAgain});
@@ -542,6 +565,26 @@ std::vector<App::ActRow> App::ActRows(ActScreen screen, std::string& title) {
             else rows.push_back({kButton, m.dc_switch, m_files_nand ? s.internal : s.sd_card, true, HidNpadButton_ZR, false, kIconCard});
             if (Usb3ChipKind() != kU3None) rows.push_back({kUsb3, tt.u3_row, Usb3RowText(), true, 0, Usb3ChipKind() == kU3Pending, kIconInfo});
             rows.push_back({kButton, m.stop_back, {}, true, HidNpadButton_B, false, kIconCross});
+            break;
+        }
+        case ActScreen::Mods: {
+            // all the cheats on or off, all the mods off, the file of cheats away (4A of 01/12)
+            title = m_mods_name;
+            const int on = int(std::count(m_cheat_on.begin(), m_cheat_on.end(), true));
+            const int n = int(m_cheat_names.size());
+            int mods_on = 0;
+            for (const auto& p : m_mods) mods_on += p.on;
+            std::string build;
+            {
+                std::lock_guard lock(m_cheats.mutex);
+                build = m_cheats.build;
+            }
+            const bool file = !build.empty() && sdfile::Exists(ContentsDir(m_mods_app) + "/cheats/" + build + ".txt");
+            rows.push_back({kCheatsAllOn, tt.ch_all_on, {}, n > 0 && (!file || on < n), 0, false, kIconTick});
+            rows.push_back({kCheatsAllOff, tt.ch_all_off, {}, file && on > 0, 0, false, kIconBox});
+            std::snprintf(text, sizeof(text), tt.ch_active_fmt, mods_on);
+            rows.push_back({kModsAllOff, tt.ch_mods_off, mods_on ? std::string(text) : std::string{}, mods_on > 0, 0, false, kIconMods});
+            rows.push_back({kCheatFileOff, tt.ch_file_off, {}, file, 0, true, kIconBin});
             break;
         }
         case ActScreen::Tickets: {
@@ -724,6 +767,59 @@ void App::ActDo(const ActRow& row) {
             m_console_list_at = m_time;
             break;
         case kSort: OpenActions(ActScreen::ConsoleSort); break;
+        case kLanguage: {
+            std::string name;
+            if (m_space) {
+                for (const auto& a : m_space->Snapshot().apps) {
+                    if (a.app_id == m_console_app) name = a.name;
+                }
+            }
+            OpenGameLanguage(m_console_app, name);
+            break;
+        }
+        case kCheatsAllOn:
+        case kCheatsAllOff: {
+            const std::vector<bool> on(m_cheat_names.size(), row.id == kCheatsAllOn);
+            if (SetCheats(on)) NoticeOk(row.id == kCheatsAllOn ? TrT().ch_all_on_done : TrT().ch_all_off_done);
+            else NoticeError(TrM().cm_failed_t);
+            break;
+        }
+        case kModsAllOff: {
+            int gone = 0;
+            for (const auto& p : m_mods) {
+                if (p.on && RemoveMod(p, m_mods_app, ContentsDir(m_mods_app), ModsStateDir())) gone++;
+            }
+            m_mods = ModPackages(ModsDir(), ModsStateDir(), m_mods_app);
+            AfterModsChanged();
+            char done[120];
+            std::snprintf(done, sizeof(done), TrT().ch_mods_done_fmt, gone);
+            NoticeOk(done);
+            break;
+        }
+        case kCheatFileOff: {
+            std::string build;
+            {
+                std::lock_guard lock(m_cheats.mutex);
+                build = m_cheats.build;
+            }
+            if (!build.empty()) std::remove((ContentsDir(m_mods_app) + "/cheats/" + build + ".txt").c_str());
+            m_cheat_on.assign(m_cheat_names.size(), false);
+            SharePref(m_mods_app, "cheats", "");
+            NoticeOk(TrM().cm_removed);
+            break;
+        }
+        case kQueueNext: {
+            const auto jobs = QueueAsShown(m_queue->Jobs());
+            if (jobs.empty()) break;
+            const InstallJob& j = jobs[size_t(std::clamp(m_queue_focus, 0, int(jobs.size()) - 1))];
+            if (m_queue->Move(j.id, 0)) {
+                char text[200];
+                std::snprintf(text, sizeof(text), TrT().qo_next_done_fmt, j.game.c_str());
+                NoticeOk(text);
+                FollowQueueMove(j.id);
+            }
+            break;
+        }
         case kPlay: PlayConsoleGame(false); break;
         case kCheck: CheckConsoleGame(); break;
         case kRepair: RepairConsoleGame(); break;

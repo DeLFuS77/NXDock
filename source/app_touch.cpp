@@ -503,12 +503,13 @@ bool App::Tap(float x, float y, u64& down) {
                 m_files_after = !m_files_after;
                 break;
             case HitKind::ModRow: {
-                const int side = it->index >= 100 ? 1 : 0, row = it->index >= 100 ? it->index - 100 : 0;
-                if (m_mods_side == side && m_mods_focus == row) {
+                const int side = it->index >= 100 ? 1 : 0, row = it->index >= 100 ? it->index - 100 : it->index;
+                int& focus = side == 1 ? m_mods_focus : m_cheat_focus; // a cheat, or a mod (4A of 01/12)
+                if (m_mods_side == side && focus == row) {
                     down |= HidNpadButton_A;
                 } else {
                     m_mods_side = side;
-                    m_mods_focus = row;
+                    focus = row;
                 }
                 break;
             }

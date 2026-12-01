@@ -254,6 +254,30 @@ bool InstallQueue::Add(InstallJob job) {
     return true;
 }
 
+bool InstallQueue::Move(int id, int where) {
+    std::lock_guard lock(m_mutex);
+    std::vector<size_t> waiting;
+    for (size_t i = 0; i < m_jobs.size(); i++) {
+        if (m_jobs[i].state == InstallJob::State::Waiting) waiting.push_back(i);
+    }
+    const auto at = std::find_if(waiting.begin(), waiting.end(), [&](size_t i) { return m_jobs[i].id == id; });
+    if (at == waiting.end()) return false;
+    const size_t pos = size_t(at - waiting.begin());
+    size_t to = pos;
+    if (where == 0) to = 0;
+    else if (where < 0 && pos > 0) to = pos - 1;
+    else if (where > 0 && pos + 1 < waiting.size()) to = pos + 1;
+    if (to == pos) return false;
+    // the job moves to the place of the other one, those between slide by one
+    InstallJob job = std::move(m_jobs[waiting[pos]]);
+    m_jobs.erase(m_jobs.begin() + std::ptrdiff_t(waiting[pos]));
+    // up: before the other one; down: after it, as the indexes after the job moved down by one
+    const size_t insert_at = waiting[to];
+    m_jobs.insert(m_jobs.begin() + std::ptrdiff_t(insert_at), std::move(job));
+    m_jobs_rev++;
+    return true;
+}
+
 void InstallQueue::Remove(int id) {
     bool mtp = false;
     {

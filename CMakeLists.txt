@@ -158,7 +158,9 @@ add_executable(nxdock
     source/app_remove.cpp
     source/app_report.cpp
     source/app_settings.cpp
+    source/app_study.cpp
     source/app_touch.cpp
+    source/atmos.cpp
     source/catalog.cpp
     source/config.cpp
     source/covers.cpp
@@ -198,6 +200,7 @@ add_executable(nxdock
     source/shop_load.cpp
     source/space.cpp
     source/sdcheck.cpp
+    source/sdfile.cpp
     source/queue_report.cpp
     source/resume.cpp
     source/romfs_lz4.cpp

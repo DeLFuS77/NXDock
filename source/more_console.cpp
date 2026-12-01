@@ -632,7 +632,11 @@ void App::DrawConsolePage(NVGcontext* vg, const Space::View& v) {
     } else {
         std::snprintf(text, sizeof(text), m.ic_meta_fmt, draw::Size(a.Bytes()).c_str(), WhereOf(a, s),
                       orphan ? m.og_sub : VersionText(GameVersion(a)).c_str());
-        ui::Text(vg, x0, hy, 15, t.muted, text);
+        const float mx = ui::Text(vg, x0, hy, 15, t.muted, text);
+        // the language it opens in, when one was chosen (1A of 01/12)
+        ReadGameLocale(a.app_id);
+        const std::string lang = GameLocaleTag();
+        if (!orphan && !lang.empty()) Tag(vg, mx + 14, hy, lang.c_str(), t.cyan);
     }
     if (!a.archived && !orphan && (a.play_minutes >= 0 || a.launches >= 0)) {
         // how long it was played, how many times it was opened and when last (3A)

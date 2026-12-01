@@ -151,6 +151,15 @@ App::Fill App::DialogInstallText(DialogContent& dc) {
                 dc.body += std::string("• ") + s.risk_online + "\n";
             }
             dc.note = s.risk_body;
+            if (m_safety->NintendoBlocked() == Safety::Answer::No) {
+                // it can be blocked from here (6A of 01/12); an Atmosphère that ignores hosts says so
+                dc.note += std::string("\n") + TrT().hb_risk_note;
+                if (AmsTooOldForFw23()) {
+                    char text[300];
+                    std::snprintf(text, sizeof(text), TrT().am_hosts_old_fmt, AmsVersionText().c_str(), FirmwareString(m_sysinfo.firmware).c_str());
+                    dc.warn = text;
+                }
+            }
             dc.primary = s.risk_go;
             break;
         }
@@ -636,6 +645,13 @@ App::Fill App::DialogMoreText(DialogContent& dc) {
                           WhenText(m_dialog.save.when).c_str());
             dc.body = text;
             dc.primary = m.restore_go;
+            if (m_dialog.game >= 0 && m_dialog.game < int(m_vault_saves.size()) && m_vault_saves[size_t(m_dialog.game)].none) {
+                // no save yet: it is made first (2A of 01/12)
+                const std::string who = m_vault_kind == 0 && !m_vault_users.empty() ? m_vault_users[size_t(m_vault_user)].name : TrT().sv_console_owner;
+                std::snprintf(text, sizeof(text), TrT().sv_make_body_fmt, game.c_str(), who.c_str());
+                dc.note = text;
+                dc.primary = TrT().sv_make_go;
+            }
             break;
         }
         case DialogKind::SpaceClean:

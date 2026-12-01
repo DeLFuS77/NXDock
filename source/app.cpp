@@ -192,6 +192,10 @@ bool App::Init() {
     m_push = std::make_unique<Push>();
     m_safety = std::make_unique<Safety>();
     m_sysinfo = ReadSystemInfo();
+    {
+        u64 self = 0;
+        if (R_SUCCEEDED(svcGetInfo(&self, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0))) m_self_app = self;
+    }
     perf::Mark("push, safety, system info");
     m_time = Now();
     m_last_input = m_time;
@@ -266,6 +270,8 @@ void App::Exit() {
     if (m_space_thread.joinable()) m_space_thread.join();
     // a report being sent ends first (its zip is deleted then)
     if (m_lib_report_thread.joinable()) m_lib_report_thread.join();
+    if (m_ntp_thread.joinable()) m_ntp_thread.join(); // the time asked ends within 3 seconds
+    if (m_prefs_thread.joinable()) m_prefs_thread.join();
     if (m_lbl) lblExit();
     // a check or a download of a new version is let go
     m_updater.reset();
@@ -676,6 +682,9 @@ bool App::Frame() {
     { perf::Timer t_("frame: FollowUsb"); FollowUsb(); }
     { perf::Timer t_("frame: FollowPush"); FollowPush(); }
     FollowReport(); // a report for the library sent: what became of it (4A)
+    FollowHostsCheck(); // Nintendo blocked: checked again (6A of 01/12)
+    FollowTimeSync();   // the time from the internet (12A of 01/12)
+    FollowPrefsRestore(); // a game installed: its language and cheats back from the library (P1, P2)
     { perf::Timer t_("frame: FollowQueueAsk"); FollowQueueAsk(); }
     { perf::Timer t_("frame: FollowQueueWeb"); FollowQueueWeb(); }
     { perf::Timer t_("frame: CheckSdSpace"); CheckSdSpace(); }

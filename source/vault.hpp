@@ -59,7 +59,10 @@ public:
         unsigned long long app_id = 0;
         unsigned long long size = 0;
         std::string name; // the game, from the console
+        bool none = false; // no save on the console yet, but a copy to make it from (2A of 01/12)
     };
+    // Whether the console has this save (2A of 01/12): without one, restoring makes it first.
+    static bool SaveExists(const unsigned char uid[16], unsigned long long app_id, int kind);
     enum class Stage { Idle, Reading, Copying, Sending, Receiving, Restoring };
     struct View {
         Stage stage = Stage::Idle;

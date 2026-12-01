@@ -49,6 +49,10 @@ const char* SettingHelp(int row) {
         case kRowHome: return tt.h_home;
         case kRowHomeRemove: return tt.h_home_remove;
         case kRowLicense: return tt.h_license;
+        case kRowHosts: return tt.hb_set_help;
+        case kRowCrash: return tt.cr_help;
+        case kRowNtp: return tt.nt_help;
+        case kRowHekate: return tt.hk_help;
         default: return nullptr;
     }
 }
@@ -209,6 +213,26 @@ void App::ActivateSetting(int row) {
             break;
         case kRowHome:
             AskHomeShortcut(false);
+            break;
+        case kRowHosts:
+            // blocked from here too, or the block taken away (6A of 01/12)
+            if (m_hosts_blocked) {
+                std::string file;
+                HostsBlocked(&file);
+                OpenDialog(DialogKind::HostsUnblock);
+                m_dialog.text = file;
+            } else {
+                BlockNintendo();
+            }
+            break;
+        case kRowCrash:
+            if (m_crash_count > 0) OpenCrashReports();
+            break;
+        case kRowNtp:
+            SyncTime();
+            break;
+        case kRowHekate:
+            if (m_hekate_ok) OpenDialog(DialogKind::Hekate);
             break;
         case kRowHomeRemove:
             AskHomeShortcut(true);
@@ -384,6 +408,7 @@ void App::DrawSettings(NVGcontext* vg) {
     const Link::View link = m_link.Snapshot();
     const Config current = m_link.CurrentConfig();
     const bool linked = current.Linked();
+    ReadStudyFacts(); // Nintendo blocked, hekate, the crash reports (01/12)
 
     // the rows in their groups (the recommended option A of the visual test of 11/11)
     std::string library = s.not_linked;
@@ -427,6 +452,7 @@ void App::DrawSettings(NVGcontext* vg) {
         {m.st_pick, picks[std::clamp(m_ui.pick, 0, 2)], true},
         {m.st_screen, screens[m_ui.screen_off_auto ? 2 : m_ui.saver ? 1 : 0], m_ui.saver || m_ui.screen_off_auto},
         {m.sg_row, yes(m_ui.sigpatch_notice), m_ui.sigpatch_notice},
+        {TrT().hb_set_row, m_hosts_blocked ? TrT().hb_set_on : TrT().hb_set_off, m_hosts_blocked},
         {m.sc_row, yes(m_ui.save_copy), m_ui.save_copy},
         {TrT().sv_auto_row, save_auto, m_ui.save_auto_days > 0},
         {m.st_finish, yes(m_ui.finish_effect), m_ui.finish_effect},
@@ -441,6 +467,9 @@ void App::DrawSettings(NVGcontext* vg) {
         {m.st_touch_rumble, yes(m_ui.touch_rumble), m_ui.touch_rumble},
         {s.wiz_row, s.wiz_repeat, true},
         {m.rp_row, "", false},
+        {TrT().cr_row, CrashCountText(), m_crash_count > 0},
+        {TrT().nt_row, m_ntp_result, false},
+        {TrT().hk_row, m_hekate_ok ? "" : TrT().hk_none, false},
         {TrT().lic_row, "", false},
         {TrT().up_row, self_update, self_newer},
         {TrT().up_notice_row, yes(m_ui.self_update_notice), m_ui.self_update_notice},
@@ -489,7 +518,7 @@ void App::DrawSettings(NVGcontext* vg) {
         const bool dim = ((i == kRowForget || i == kRowSpeed || i == kRowShare) && !linked) ||
                          (i == kRowHomeRemove && (!m_home.installed || m_home.running_from)) ||
                          (i == kRowHome && m_home.running_from) || (i == kRowSelfBack && !m_update_has_old) ||
-                         (i == kRowReport && !linked);
+                         (i == kRowReport && !linked) || (i == kRowHekate && !m_hekate_ok) || (i == kRowCrash && m_crash_count == 0);
         nvgGlobalAlpha(vg, dim ? 0.45f : 1.f);
         Panel(vg, t, x, y, w, rh, 14);
         if (i == m_setting) {

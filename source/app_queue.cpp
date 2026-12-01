@@ -718,6 +718,17 @@ void App::FollowQueue() {
     m_sd_checked = -100;
 }
 
+void App::FollowQueueMove(int id) {
+    // the rows are read again now, and the focus goes where the job went
+    m_seen_rev = ~0u;
+    SeeQueue();
+    const auto& rows = QueueRows();
+    for (int r = 0; r < int(rows.size()); r++) {
+        if (rows[size_t(r)].id == id) m_queue_focus = r;
+    }
+    m_queue_moved_at = m_time;
+}
+
 void App::SeeQueue() {
     if (!m_queue) return;
     if (m_queue->JobsIfChanged(m_seen_rev, m_seen_jobs)) m_seen_rows = QueueOrder(m_seen_jobs);
@@ -745,6 +756,11 @@ void App::UpdateQueue(u64 down, u64 held) {
     }
     if ((down & HidNpadButton_A) && (j.state == InstallJob::State::Failed || j.state == InstallJob::State::Cancelled)) {
         m_queue->Retry(j.id);
+    }
+    // L and R move a waiting job up and down among the others (8A of 01/12); the focus follows it
+    if (j.state == InstallJob::State::Waiting && (down & (HidNpadButton_L | HidNpadButton_R))) {
+        if (m_queue->Move(j.id, (down & HidNpadButton_L) ? -1 : 1)) FollowQueueMove(j.id);
+        return;
     }
     if (down & HidNpadButton_Y) {
         m_queue->Clear();
@@ -1029,6 +1045,10 @@ void App::DrawQueue(NVGcontext* vg) {
     std::vector<ui::Hint> hints;
     if (f.state == InstallJob::State::Failed || f.state == InstallJob::State::Cancelled) {
         hints.push_back({ui::glyph::A, s.retry, HidNpadButton_A});
+    }
+    if (f.state == InstallJob::State::Waiting && m_queue->Waiting() > 1) {
+        hints.push_back({ui::glyph::L, TrT().qo_up, HidNpadButton_L}); // 8A of 01/12
+        hints.push_back({ui::glyph::R, TrT().qo_down, HidNpadButton_R});
     }
     hints.push_back({ui::glyph::X, f.state == InstallJob::State::Running ? s.cancel : s.remove, HidNpadButton_X});
     // clearing, pausing and the screen off (11A) are in the menu of + (1A, 14/11)

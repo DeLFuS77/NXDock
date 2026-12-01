@@ -46,7 +46,7 @@ void App::DrawDialog(NVGcontext* vg) {
     DialogContent dc;
     dc.cancel_label = s.cancel;
     Fill fill = Fill::NotMine;
-    for (const auto text : {&App::DialogInstallText, &App::DialogConsoleText, &App::DialogMoreText, &App::DialogAppText}) {
+    for (const auto text : {&App::DialogInstallText, &App::DialogConsoleText, &App::DialogMoreText, &App::DialogAppText, &App::DialogStudyText}) {
         fill = (this->*text)(dc);
         if (fill != Fill::NotMine) break;
     }
@@ -352,7 +352,22 @@ void App::DrawDialog(NVGcontext* vg) {
         // a third choice, between the two: the internal memory (Where), the SD card instead (Nand),
         // leaving some out (DlcNeeds, Reinstall), discarding (Resume)
         const More& m = TrM();
+        std::string region;
+        if (m_dialog.kind == DialogKind::GameLanguage) {
+            // its region, cycled by X (1A of 01/12)
+            const Tools& tt = TrT();
+            const char* names[] = {tt.lg_r_console, tt.lg_r_jpn, tt.lg_r_usa, tt.lg_r_eur, tt.lg_r_aus, tt.lg_r_chn, tt.lg_r_kor, tt.lg_r_twn};
+            char text[96];
+            std::snprintf(text, sizeof(text), tt.lg_region_fmt, names[std::clamp(m_dialog.region, 0, 7)]);
+            region = text;
+        }
         const char* label = m_dialog.kind == DialogKind::ContentDetails ? TrT().cd_ticket_go
+                            : m_dialog.kind == DialogKind::GameLanguage ? region.c_str()
+                            : m_dialog.kind == DialogKind::Risk       ? TrT().hb_block_btn
+                            : m_dialog.kind == DialogKind::CrashReports
+                                ? (std::any_of(m_crash.begin(), m_crash.end(), [](const CrashReport& c) { return c.when > 0 && std::time(nullptr) - c.when > 30LL * 86400; })
+                                       ? TrT().cr_delete_old
+                                       : TrT().cr_delete_all)
                             : m_dialog.kind == DialogKind::PlayRandom ? m.rg_another
                             : m_dialog.kind == DialogKind::Where     ? s.internal
                             : m_dialog.kind == DialogKind::Nand      ? m.nand_sd_button
@@ -461,6 +476,7 @@ void App::UpdateDialog(u64 down, u64 held) {
             return;
         }
     }
+    StudyDialogInput(down, held);
     if (m_dialog.kind == DialogKind::Versions) {
         const Game& g = m_games[std::clamp(m_dialog.game, 0, int(m_games.size()) - 1)];
         const int n = int(VersionRows(g).size());
@@ -550,11 +566,34 @@ int App::DialogExtra(u64& mask) const {
         case DialogKind::Resume: mask = HidNpadButton_X; return 2;
         case DialogKind::ContentDetails: mask = HidNpadButton_X; return 2;
         case DialogKind::PlayRandom: mask = HidNpadButton_Y; return 2; // another one (21A)
+        case DialogKind::GameLanguage: mask = HidNpadButton_X; return 2; // the region (1A of 01/12)
+        case DialogKind::CrashReports: mask = HidNpadButton_X; return 2; // delete the old ones (10A of 01/12)
+        case DialogKind::Risk:
+            // Nintendo reachable: blocked from here (6A of 01/12)
+            if (m_safety && m_safety->NintendoBlocked() == Safety::Answer::No && !m_hosts_check) {
+                mask = HidNpadButton_Y;
+                return 2;
+            }
+            mask = 0;
+            return -1;
         default: mask = 0; return -1;
     }
 }
 
 void App::DialogExtraChosen() {
+    if (m_dialog.kind == DialogKind::GameLanguage) {
+        m_dialog.region = (m_dialog.region + 1) % 8; // the next region; the question stays
+        return;
+    }
+    if (m_dialog.kind == DialogKind::CrashReports) {
+        DeleteCrashReports();
+        return;
+    }
+    if (m_dialog.kind == DialogKind::Risk) {
+        BlockNintendo(); // the question stays: Install goes on once it is checked
+        m_dialog.focus = 1;
+        return;
+    }
     if (m_dialog.kind == DialogKind::PlayRandom) {
         m_dialog = Dialog{};
         RollRandom(); // the dice again
@@ -917,7 +956,9 @@ void App::ConfirmDialog() {
             m_history_version = ~0u;
             m_installed_focus = 0;
             break;
-        default: ConfirmToolDialog(); break;
+        default:
+            if (!ConfirmStudyDialog()) ConfirmToolDialog();
+            break;
     }
 }
 

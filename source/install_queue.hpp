@@ -135,6 +135,9 @@ public:
     // Takes a waiting job out, or cancels the one installing.
     void Remove(int id);
     void Clear(); // the finished ones
+    // A waiting job goes one place up (-1) or down (1) among those waiting, or first (0) (8A of
+    // 01/12). A game still goes before its update and DLC (NextToInstall). False when it cannot.
+    bool Move(int id, int where);
     // Puts a failed or cancelled job back in the queue.
     void Retry(int id);
     // Paused, the job installing finishes and the next waits (22A).

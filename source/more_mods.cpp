@@ -6,8 +6,12 @@
 // the mod packages of the SD card on the right, each with a switch.
 #include "app.hpp"
 
+#include "atmos.hpp"
+#include "sdfile.hpp"
+
 #include "draw.hpp"
 #include "errors.hpp"
+#include "i18n_tools.hpp"
 #include "http.hpp"
 #include "i18n.hpp"
 #include "i18n_more.hpp"
@@ -36,10 +40,6 @@ bool Exists(const std::string& p) {
     return stat(p.c_str(), &st) == 0;
 }
 
-void MakeDirs(const std::string& file) {
-    for (size_t i = file.find('/', file.find(":/") + 2); i != std::string::npos; i = file.find('/', i + 1)) {
-        mkdir(file.substr(0, i).c_str(), 0777);
-    }
 }
 
 } // namespace
@@ -108,6 +108,7 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
             for (auto& ch : m_cheats.build) ch = char(std::toupper((unsigned char)ch));
             m_cheats.text = text;
             m_cheats.found = true;
+            m_cheats.fresh = true; // the names and their switches are read on the interface's thread
         }
         yyjson_doc_free(doc);
     });
@@ -148,6 +149,7 @@ void App::DrawMods(NVGcontext* vg) {
         return;
     }
 
+    FollowCheats(); // the names and the switches of the cheats, once they arrive (4A of 01/12)
     ui::Text(vg, 48, 100, 22, t.text, m_mods_name.c_str());
     const float lx = 48, rx = 664, cw = 568;
     // the cheats
@@ -165,25 +167,44 @@ void App::DrawMods(NVGcontext* vg) {
         count = int(m_cheats.names.size());
     }
     const bool linked = m_link.CurrentConfig().Linked();
-    {
+    const Tools& tt = TrT();
+    if (!found) {
+        // not linked, still asking, or nothing for this version: as before, a line that says so
         const float y = 156;
         draw::Panel(vg, t, lx, y, cw, 64, 12);
         if (m_mods_side == 0) ui::Focus(vg, t, lx, y, cw, 64, 12, m_time);
         AddHit(lx, y, cw, 64, HitKind::ModRow, 0);
         ui::Text(vg, lx + 18, y + 22, 17, t.text, m.cm_cheats_lib);
-        char sub[160];
-        if (!linked) std::snprintf(sub, sizeof(sub), "%s", m.need_link);
-        else if (!done) std::snprintf(sub, sizeof(sub), "%s", m.cm_loading);
-        else if (!found) std::snprintf(sub, sizeof(sub), "%s", m.cm_no_cheats);
-        else std::snprintf(sub, sizeof(sub), m.cm_cheats_count_fmt, count);
+        const char* sub = !linked ? m.need_link : !done ? m.cm_loading : m.cm_no_cheats;
         ui::Text(vg, lx + 18, y + 44, 13, t.muted, sub);
-        if (found) draw::Toggle(vg, t, lx + cw - 72, y + 32, Exists(CheatFile(m_mods_app, build)), "cheats");
-        if (found) {
-            std::lock_guard lock(m_cheats.mutex);
-            for (int i = 0; i < int(m_cheats.names.size()) && i < 7; i++) {
-                ui::Text(vg, lx + 18, y + 90 + i * 24, 14, t.muted, ("• " + m_cheats.names[size_t(i)]).c_str());
-            }
+    } else {
+        // each cheat with its switch (4A of 01/12); the file goes in with the first one turned on
+        const bool file = Exists(CheatFile(m_mods_app, build));
+        const int n = int(m_cheat_names.size());
+        const float pitch = 60;
+        const int visible = 6;
+        m_cheat_focus = std::clamp(m_cheat_focus, 0, std::max(0, n - 1));
+        const int first = std::clamp(m_cheat_focus - visible + 1, 0, std::max(0, n - visible));
+        if (m_mods_side == 0) ListArea(lx, 156, cw, visible * pitch, pitch);
+        for (int r = first; r < n && r < first + visible; r++) {
+            const float y = 156 + (r - first) * pitch;
+            const float in = ui::EaseOut(ui::Appear(m_more_at + 0.04 * (r - first), 0.3f));
+            nvgSave(vg);
+            nvgTranslate(vg, (1 - in) * 24, 0);
+            nvgGlobalAlpha(vg, in);
+            draw::Panel(vg, t, lx, y, cw, 52, 10);
+            if (m_mods_side == 0 && r == m_cheat_focus) ui::Focus(vg, t, lx, y, cw, 52, 10, m_time);
+            AddHit(lx, y, cw, 52, HitKind::ModRow, r);
+            nvgSave(vg);
+            nvgScissor(vg, lx + 16, y, cw - 110, 52);
+            ui::Text(vg, lx + 18, y + 26, 16, t.text, m_cheat_names[size_t(r)].c_str());
+            nvgRestore(vg);
+            const bool on = file && r < int(m_cheat_on.size()) && m_cheat_on[size_t(r)];
+            draw::Toggle(vg, t, lx + cw - 72, y + 26, on, "cheat:" + m_cheat_names[size_t(r)]);
+            nvgRestore(vg);
         }
+        (void)count;
+        ui::Text(vg, lx, 156 + visible * pitch + 14, 13, t.muted, tt.ch_note);
     }
     // the mods
     draw::Section(vg, t, rx, 138, m.cm_mods_head);
@@ -203,8 +224,17 @@ void App::DrawMods(NVGcontext* vg) {
         nvgRestore(vg);
         draw::Toggle(vg, t, rx + cw - 72, y + 32, p.on, "mod:" + p.name);
     }
-    draw::Box(vg, lx, 600, kWidth - 96, 14, t.muted, m.cm_note);
-    std::vector<ui::Hint> hints = {{ui::glyph::A, m.cm_toggle, HidNpadButton_A}, {ui::glyph::B, s.back, HidNpadButton_B}};
+    if (AmsTooOldForFw23()) {
+        // romfs mods do nothing with this Atmosphère on firmware 23 (5A of 01/12)
+        char title[200];
+        std::snprintf(title, sizeof(title), tt.am_old_title_fmt, AmsVersionText().c_str(), FirmwareString(m_sysinfo.firmware).c_str());
+        draw::WarnLine(vg, t, lx, 560, kWidth - 96, title, tt.am_old_body, m_more_at);
+    } else {
+        draw::Box(vg, lx, 600, kWidth - 96, 14, t.muted, m.cm_note);
+    }
+    std::vector<ui::Hint> hints = {{ui::glyph::A, m.cm_toggle, HidNpadButton_A},
+                                   {ui::glyph::Plus, tt.fm_actions, HidNpadButton_Plus},
+                                   {ui::glyph::B, s.back, HidNpadButton_B}};
     ui::HintBar(vg, t, nullptr, hints, m_hint_rects);
 }
 
@@ -239,6 +269,9 @@ void App::UpdateMods(u64 down, u64 held) {
     if (m_mods_side == 1) {
         if (Repeat(down, held, HidNpadButton_AnyUp) && m_mods_focus > 0) m_mods_focus--;
         if (Repeat(down, held, HidNpadButton_AnyDown) && m_mods_focus < std::min(6, int(m_mods.size())) - 1) m_mods_focus++;
+    } else {
+        if (Repeat(down, held, HidNpadButton_AnyUp) && m_cheat_focus > 0) m_cheat_focus--;
+        if (Repeat(down, held, HidNpadButton_AnyDown) && m_cheat_focus < int(m_cheat_names.size()) - 1) m_cheat_focus++;
     }
     if (!(down & HidNpadButton_A)) return;
     const auto fail = [&](const char* title, const char* todo, const std::string& what) {
@@ -249,29 +282,25 @@ void App::UpdateMods(u64 down, u64 held) {
         m_dialog.text = m.t_mods;
     };
     if (m_mods_side == 0) {
-        std::string build, text;
+        // the cheat in focus on or off (4A of 01/12)
+        if (m_cheat_names.empty()) return;
+        const int r = std::clamp(m_cheat_focus, 0, int(m_cheat_names.size()) - 1);
+        std::vector<bool> on = m_cheat_on;
+        on.resize(m_cheat_names.size(), false);
+        std::string build;
         {
             std::lock_guard lock(m_cheats.mutex);
-            if (!m_cheats.found) return;
             build = m_cheats.build;
-            text = m_cheats.text;
         }
-        const std::string path = CheatFile(m_mods_app, build);
-        if (Exists(path)) {
-            std::remove(path.c_str());
-            NoticeOk(m.cm_removed);
+        const bool file = Exists(CheatFile(m_mods_app, build));
+        on[size_t(r)] = !(file && m_cheat_on.size() > size_t(r) && m_cheat_on[size_t(r)]);
+        if (!SetCheats(on)) {
+            fail(m.cm_failed_t, m.cm_failed_d, CheatFile(m_mods_app, build));
             return;
         }
-        MakeDirs(path);
-        FILE* f = std::fopen(path.c_str(), "wb");
-        const bool ok = f && std::fwrite(text.data(), 1, text.size(), f) == text.size();
-        if (f) std::fclose(f);
-        if (!ok) {
-            std::remove(path.c_str());
-            fail(m.cm_failed_t, m.cm_failed_d, path);
-            return;
-        }
-        NoticeOk(m.cm_put);
+        char text[200];
+        std::snprintf(text, sizeof(text), on[size_t(r)] ? TrT().ch_on_fmt : TrT().ch_off_fmt, m_cheat_names[size_t(r)].c_str());
+        NoticeOk(text);
         return;
     }
     if (m_mods_focus >= int(m_mods.size())) return;
@@ -294,6 +323,65 @@ void App::UpdateMods(u64 down, u64 held) {
         }
     }
     m_mods = ModPackages(ModsDir(), ModsStateDir(), m_mods_app);
+    AfterModsChanged();
+}
+
+
+// The names of the cheats of the library for this build, and which are on: from toggles.txt when
+// the file of cheats is there, all off when it is not (4A of 01/12).
+void App::FollowCheats() {
+    std::string text, build;
+    {
+        std::lock_guard lock(m_cheats.mutex);
+        if (!m_cheats.fresh) return;
+        m_cheats.fresh = false;
+        text = m_cheats.text;
+        build = m_cheats.build;
+    }
+    m_cheat_names = atmos::CheatNames(text);
+    std::string toggles;
+    const bool file = Exists(CheatFile(m_mods_app, build));
+    const bool has_toggles = sdfile::Read(ContentsDir(m_mods_app) + "/cheats/toggles.txt", toggles);
+    // without toggles.txt Atmosphère turns every cheat on (its default)
+    m_cheat_on = file ? atmos::ReadToggles(has_toggles ? toggles : std::string{}, m_cheat_names, true)
+                      : std::vector<bool>(m_cheat_names.size(), false);
+    m_cheat_focus = 0;
+}
+
+bool App::SetCheats(const std::vector<bool>& on) {
+    std::string build, text;
+    {
+        std::lock_guard lock(m_cheats.mutex);
+        if (!m_cheats.found) return false;
+        build = m_cheats.build;
+        text = m_cheats.text;
+    }
+    const std::string path = CheatFile(m_mods_app, build);
+    const bool any = std::find(on.begin(), on.end(), true) != on.end();
+    // the file of cheats goes in with the first one on
+    if (any && !Exists(path) && !sdfile::Write(path, text, false)) return false;
+    std::vector<std::pair<std::string, bool>> list;
+    std::string kept; // the names on, for the library (P2)
+    for (size_t i = 0; i < m_cheat_names.size(); i++) {
+        const bool v = i < on.size() && on[i];
+        list.push_back({m_cheat_names[i], v});
+        if (v) kept += (kept.empty() ? "" : "\n") + m_cheat_names[i];
+    }
+    if (!sdfile::Write(ContentsDir(m_mods_app) + "/cheats/toggles.txt", atmos::TogglesText(list), false)) return false;
+    m_cheat_on = on;
+    m_cheat_on.resize(m_cheat_names.size(), false);
+    SharePref(m_mods_app, "cheats", kept);
+    return true;
+}
+
+void App::AfterModsChanged() {
+    // Atmosphère makes romfs_metadata.bin again from what is there; one left from before can
+    // keep files that are gone
+    std::remove((ContentsDir(m_mods_app) + "/romfs_metadata.bin").c_str());
+    struct stat st{};
+    const bool bin = stat((ContentsDir(m_mods_app) + "/romfs.bin").c_str(), &st) == 0;
+    const bool dir = stat((ContentsDir(m_mods_app) + "/romfs").c_str(), &st) == 0;
+    if (bin && dir) Notice(TrT().ch_romfs_both);
 }
 
 } // namespace nxdock

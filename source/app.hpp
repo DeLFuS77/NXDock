@@ -286,6 +286,9 @@ private:
     // the vault of saves (6A, more_vault.cpp)
     void OpenVault();
     std::vector<LibrarySave> VaultCopies();
+    // the games installed without a save of this kind but with a copy, after those with one (2A of 01/12)
+    void AddSavesWithoutSave();
+    bool m_vault_listed_seen = false;
     void FollowVault();
     void DrawVault(NVGcontext* vg);
     void UpdateVault(u64 down, u64 held);
@@ -438,11 +441,19 @@ private:
         std::thread thread;
         std::mutex mutex;
         bool done = false, found = false;
+        bool fresh = false; // arrived, not yet read by the screen
         std::vector<std::string> names;
         std::string build, text;
     };
     Cheats m_cheats;
     std::vector<ModPackage> m_mods;
+    // each cheat with its switch (4A of 01/12)
+    void FollowCheats();
+    bool SetCheats(const std::vector<bool>& on);
+    void AfterModsChanged();
+    std::vector<std::string> m_cheat_names;
+    std::vector<bool> m_cheat_on;
+    int m_cheat_focus = 0;
     unsigned long long m_mods_app = 0;
     std::string m_mods_name;
     // the screen off while installing (11A, screen_off.cpp)
@@ -500,7 +511,7 @@ private:
     bool m_menu = false;
     // The menu of actions of + on every other screen (1A, 14/11): the same rows as its buttons, with
     // the button of each at its right (2A); - opens it too.
-    enum class ActScreen { None, Detail, ConsoleList, ConsoleGame, Session, History, Queue, Shops, SpacePick, Compress, ConsoleSort, Tickets, Viewer, Arrival };
+    enum class ActScreen { None, Detail, ConsoleList, ConsoleGame, Session, History, Queue, Shops, SpacePick, Compress, ConsoleSort, Tickets, Viewer, Arrival, Mods };
     struct ActRow {
         int id = 0;            // what it does (more_actions.cpp)
         std::string label, right;
@@ -559,6 +570,8 @@ private:
     // (SeeQueue, twice a frame: before the input and before drawing); QueueRows in the order of
     // the queue screen. They stay the same until the next SeeQueue.
     void SeeQueue();
+    void FollowQueueMove(int id); // a job moved (8A of 01/12): the focus goes with it
+    double m_queue_moved_at = -100;
     const std::vector<InstallJob>& QueueJobs() const { return m_seen_jobs; }
     const std::vector<InstallJob>& QueueRows() const { return m_seen_rows; }
     std::vector<InstallJob> m_seen_jobs, m_seen_rows;
@@ -940,7 +953,8 @@ private:
     enum class DialogKind { None, Nand, Undo, ClearHistory, HistoryInfo, UpdateAll, Verify, Push, Share, Where, Risk, PreCheck, MtpNand, VaultRestore, VaultError, SaveCopyAsk, ModsAsk, Versions, Downgrade, WebCancel, Resume, CompressGo, CompressUndo, CompressInfo, CompressDone, CompressStop, SpaceClean, SpaceArchive, SpaceMove, SpaceCard, SpaceDump, ShopRemove, ConsoleRemove, Reinstall, Preflight, DlcNeeds, QueueCancel, Quit, Forget, ResumeDiscard, HomeAdd, HomeRemove,
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
-                            Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove };
+                            Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove,
+                            GameLanguage, HostsUnblock, CrashReports, Hekate };
     struct Dialog {
         DialogKind kind = DialogKind::None;
         int focus = 0;                  // 0: Cancel (or Close), 1: the action
@@ -968,6 +982,8 @@ private:
         int extra_common = 0, extra_personal = 0; // ConsoleRemove: the tickets found
         std::vector<char> marks;         // UpdateHere: the jobs ticked (15A)
         bool report = false;             // VaultError: the error can be sent in a report (4A)
+        std::vector<int> langs;          // GameLanguage: -1 (as the console), then the languages of the game
+        int region = 0;                  // GameLanguage: 0 as the console, 1.. jpn usa eur aus chn kor twn
     };
     // "Send to console" and the inventory (only when the user said yes)
     std::unique_ptr<Push> m_push;
@@ -1034,6 +1050,61 @@ private:
     bool m_focus_hooked = false, m_focus_back = false;
     static void OnFocus(AppletHookType hook, void* param);
     std::string m_update_hint;
+    // The study of installers of 01/12 (app_study.cpp): the language a game opens in (1A), the
+    // Atmosphère too old for firmware 23 (5A), Nintendo blocked from the warning (6A).
+    void ReadGameLocale(unsigned long long app); // its config.ini, read once for the page open
+    std::string GameLocaleTag() const;           // "Opens in English", or empty
+    void OpenGameLanguage(unsigned long long app, const std::string& name);
+    bool WriteGameLocale(unsigned long long app, int language, int region);
+    unsigned long long m_locale_app = 0;
+    std::string m_locale_lang, m_locale_region;
+    bool HostsBlocked(std::string* file = nullptr);
+    void BlockNintendo();
+    void UnblockNintendo();
+    void FollowHostsCheck();
+    bool m_hosts_check = false;
+    bool AmsTooOldForFw23() const;
+    std::string AmsVersionText() const;
+    // what the library keeps of this console's games (the language, the cheats on): sent with the
+    // inventory when the user said yes, or kept until then (P1, P2)
+    void SharePref(unsigned long long app, const std::string& key, const std::string& value);
+    bool PrefsShared(); // linked, and the user said yes to sharing what is installed
+    void FollowPrefsRestore();
+    void RestorePrefs(const std::string& url, const std::string& key, unsigned long long app, unsigned version); // on its thread
+    unsigned m_prefs_seen = ~0u;
+    std::set<int> m_prefs_done; // the jobs whose game was looked at
+    std::vector<std::pair<unsigned long long, unsigned>> m_prefs_todo;
+    std::thread m_prefs_thread;
+    std::atomic<bool> m_prefs_busy{false};
+    // what Settings shows of them, read again every few seconds while it is open
+    void ReadStudyFacts();
+    double m_study_read_at = -100;
+    bool m_hosts_blocked = false, m_hekate_ok = false;
+    // the crash reports of Atmosphère (10A)
+    struct CrashReport {
+        std::string path, name;
+        long long when = 0;
+        unsigned long long app = 0, bytes = 0;
+        bool fatal = false;
+    };
+    std::vector<CrashReport> ReadCrashReports();
+    void OpenCrashReports();
+    void DeleteCrashReports();
+    std::string CrashCountText() const;
+    std::vector<CrashReport> m_crash;
+    int m_crash_count = 0;
+    // the time from the internet and hekate (12A)
+    void SyncTime();
+    void FollowTimeSync();
+    std::thread m_ntp_thread;
+    std::atomic<int> m_ntp_state{0}; // 0 nothing, 1 asking, 2 done, 3 no answer, 4 not allowed
+    long long m_ntp_secs = 0;
+    std::string m_ntp_result;
+    bool RebootToHekate();
+    unsigned long long m_self_app = 0; // the program NXDock runs as (its crash reports say NXDock)
+    Fill DialogStudyText(DialogContent& dc);
+    bool StudyDialogInput(u64 down, u64 held);
+    bool ConfirmStudyDialog(); // true: the question was one of these
     Dialog m_dialog;
     // A dialog of this kind, with nothing left of the one before.
     void OpenDialog(DialogKind kind) {

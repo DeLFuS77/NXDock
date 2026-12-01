@@ -36,6 +36,8 @@ public:
     // The same, read by `make` on the thread of Push when its turn comes (it asks the system for a
     // while). Only the newest asked for is sent.
     void SendInventory(std::function<std::string()> make);
+    // Anything else for the app, posted in its turn (the language and cheats of a game, 01/12).
+    void Post(const std::string& path, std::string json);
 
 private:
     void Run();
