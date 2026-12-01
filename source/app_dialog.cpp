@@ -729,14 +729,14 @@ void App::ConfirmDialog() {
                     if (NotOnHome(a)) apps.push_back(a.app_id);
                 }
             }
-            if ((m_queue && (m_queue->Busy() || m_queue->Undoing())) || !m_space || !m_space->StartRestoreHome(apps)) {
+            if ((m_queue && (m_queue->Busy() || m_queue->Undoing())) || CompressAtWork() || !m_space || !m_space->StartRestoreHome(apps)) {
                 Notice(TrM().cz_busy);
             }
             break;
         }
         case DialogKind::TicketsDelete:
             // they wait while something installs: an install writes tickets
-            if ((m_queue && (m_queue->Busy() || m_queue->Undoing())) || !m_space || !m_space->StartDeleteTickets(m_ticket_delete)) {
+            if ((m_queue && (m_queue->Busy() || m_queue->Undoing())) || CompressAtWork() || !m_space || !m_space->StartDeleteTickets(m_ticket_delete)) {
                 Notice(TrM().cz_busy);
             } else {
                 std::fill(m_ticket_marks.begin(), m_ticket_marks.end(), 0);

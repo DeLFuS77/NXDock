@@ -703,10 +703,10 @@ void App::SpaceDialogText(std::string& title, std::string& body, std::string& pr
 void App::ConfirmSpaceDialog() {
     if (!m_space) return;
     const Config c = m_link.CurrentConfig();
-    // cleaning, archiving or moving while the queue installs could take the placeholders and the
-    // contents of the install going on: they wait until it ends
-    if ((m_dialog.kind == DialogKind::SpaceClean || m_dialog.kind == DialogKind::SpaceArchive || m_dialog.kind == DialogKind::SpaceMove) && m_queue &&
-        m_queue->Busy()) {
+    // cleaning, archiving or moving while the queue installs, undoes or Compress games writes a game
+    // again could take the placeholders and the contents of that work: they wait until it ends
+    if ((m_dialog.kind == DialogKind::SpaceClean || m_dialog.kind == DialogKind::SpaceArchive || m_dialog.kind == DialogKind::SpaceMove) &&
+        ((m_queue && (m_queue->Busy() || m_queue->Undoing())) || CompressAtWork())) {
         Notice(TrM().cz_busy);
         return;
     }

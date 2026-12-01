@@ -791,6 +791,8 @@ bool Space::StartScan() {
 bool Space::StartClean() {
     if (Busy()) return false;
     Run(Task::Clean, [this]() -> std::string {
+        // never at the same time as an install, an undo or Compress games: they all write records
+        std::lock_guard titles(TitlesLock());
         const More& m = TrM();
         Result rc = ncmInitialize();
         if (R_FAILED(rc)) return Packed(m.e_storage_t, m.e_storage_d, rc);
@@ -874,6 +876,8 @@ bool Space::StartClean() {
 bool Space::StartArchive(std::vector<unsigned long long> apps) {
     if (Busy()) return false;
     Run(Task::Archive, [this, apps]() -> std::string {
+        // never at the same time as an install, an undo or Compress games: they all write records
+        std::lock_guard titles(TitlesLock());
         const More& m = TrM();
         Result rc = nsInitialize();
         if (R_FAILED(rc)) return Packed(m.e_storage_t, m.e_storage_d, rc);
@@ -989,6 +993,8 @@ bool Space::StartRemove(std::vector<std::pair<unsigned long long, std::vector<In
 bool Space::StartDeleteTickets(std::vector<TicketId> tickets) {
     if (Busy() || tickets.empty()) return false;
     Run(Task::Tickets, [this, tickets]() -> std::string {
+        // never at the same time as an install, an undo or Compress games: they all write records
+        std::lock_guard titles(TitlesLock());
         Progress(0, tickets.size());
         int kept = 0;
         const int done = SaveAndDeleteTickets(tickets, &kept);
@@ -1003,6 +1009,8 @@ bool Space::StartDeleteTickets(std::vector<TicketId> tickets) {
 bool Space::StartRestoreHome(std::vector<unsigned long long> apps) {
     if (Busy() || apps.empty()) return false;
     Run(Task::Home, [this, apps]() -> std::string {
+        // never at the same time as an install, an undo or Compress games: they all write records
+        std::lock_guard titles(TitlesLock());
         const More& m = TrM();
         {
             std::lock_guard lock(m_mutex);
@@ -1080,6 +1088,8 @@ bool Space::StartRestoreHome(std::vector<unsigned long long> apps) {
 bool Space::StartMove(unsigned long long app, bool to_nand) {
     if (Busy()) return false;
     Run(Task::Move, [this, app, to_nand]() -> std::string {
+        // never at the same time as an install, an undo or Compress games: they all write records
+        std::lock_guard titles(TitlesLock());
         const More& m = TrM();
         const NcmStorageId from_id = to_nand ? NcmStorageId_SdCard : NcmStorageId_BuiltInUser;
         const NcmStorageId to_id = to_nand ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard;
