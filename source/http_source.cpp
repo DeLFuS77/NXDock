@@ -28,6 +28,7 @@ struct Transfer {
     s64 off = 0;
     long status = 0;
     s64 total = -1; // from Content-Range
+    s64 start = -1; // the first byte of the answer, from Content-Range
     bool refused = false;
     // when a piece is fetched: tell its reader as bytes arrive
     std::function<bool(size_t)> on_bytes;
@@ -43,7 +44,15 @@ size_t OnHeader(char* data, size_t size, size_t count, void* user) {
         const size_t sp = line.find(' ');
         t->status = sp == std::string::npos ? 0 : std::strtol(line.c_str() + sp + 1, nullptr, 10);
         t->total = -1;
+        t->start = -1;
     } else if (line.size() > 14 && strncasecmp(line.c_str(), "Content-Range:", 14) == 0) {
+        // "bytes start-end/total"
+        const size_t bytes = line.find("bytes");
+        if (bytes != std::string::npos) {
+            const char* p = line.c_str() + bytes + 5;
+            while (*p == ' ' || *p == '=') p++;
+            if (*p >= '0' && *p <= '9') t->start = std::strtoll(p, nullptr, 10);
+        }
         const size_t slash = line.find('/');
         if (slash != std::string::npos && line[slash + 1] != '*') {
             t->total = std::strtoll(line.c_str() + slash + 1, nullptr, 10);
@@ -58,6 +67,11 @@ size_t OnBody(char* data, size_t size, size_t count, void* user) {
     // a server that ignores Range sends the file from its start: never take that for the piece
     if (t->status != 206 && !(t->status == 200 && t->off == 0)) {
         t->refused = t->status == 200;
+        return 0;
+    }
+    // a part of another range (a proxy, a server that moves it): never taken for the one asked
+    if (t->status == 206 && t->start >= 0 && t->start != t->off) {
+        t->refused = true;
         return 0;
     }
     if (t->got + n > t->size || (t->stop && t->stop())) {

@@ -250,7 +250,10 @@ bool Spare::Open(ReadFn file, uint64_t size) {
         b.size = uint32_t(sizes);
         b.stored = uint32_t(sizes >> 32);
         b.type = p[24];
-        if (b.size == 0 || b.size > kSpareBlock || (b.type != 0 && b.type != 3) || b.at + b.stored > index_at ||
+        // a block kept as it is holds its size (or nothing: all zeros); one packed with LZ4 at
+        // most what LZ4 makes of it (a damaged .spare asked for GBs of memory to read one block)
+        const bool stored_ok = b.type == 0 ? (b.stored == b.size || b.stored == 0) : b.stored > 0 && b.stored <= nx_lz4_bound(b.size);
+        if (b.size == 0 || b.size > kSpareBlock || (b.type != 0 && b.type != 3) || !stored_ok || b.at + b.stored > index_at ||
             (i && b.phys < m_blocks.back().phys + m_blocks.back().size)) {
             return false;
         }

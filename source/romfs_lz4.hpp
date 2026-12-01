@@ -63,7 +63,8 @@ using StepFn = std::function<bool(uint64_t done)>;                              
 bool Pack(uint64_t virt_size, int level, uint32_t min_gain, const ReadFn& read, const WriteFn& write, const StepFn& step, Packed& out,
           unsigned threads = 1);
 
-// The table of the entries, as the FS reads it; its size is a whole number of nodes.
+// The table of the entries, as the FS reads it; its size is a whole number of nodes. Empty when
+// there are more sets than the first node can point to (2046: a game of some 40 to 85 GiB).
 std::vector<uint8_t> BuildTable(const std::vector<Entry>& entries, uint64_t virt_end);
 // And read back (for the checks): false when it is not a table of count entries.
 bool ParseTable(const uint8_t* table, size_t size, uint32_t count, std::vector<Entry>& out, uint64_t& virt_end);

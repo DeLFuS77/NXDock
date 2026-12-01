@@ -561,6 +561,9 @@ Result Yati::readFuncInternal(ThreadData* t) {
                 log_write("found ncz, total number of sections: %zu\n", header.total_sections);
                 t->ncz_sections.resize(header.total_sections);
                 R_TRY(t->Read(t->ncz_sections.data(), t->ncz_sections.size() * sizeof(ncz::Section), std::addressof(bytes_read)));
+                // NXDock: a file that ends inside its tables is damaged, said as such (the rest of
+                // the table was left as zeros and failed later, with a less clear error)
+                R_UNLESS(bytes_read == t->ncz_sections.size() * sizeof(ncz::Section), Result_YatiInvalidNcaReadSize);
                 // NXDock: NCZSECT2/3 move the counter of a section; the sections are placed as
                 // the library app places them.
                 R_TRY(ncz::PrepareSections(header.magic, t->ncz_sections));
@@ -571,6 +574,7 @@ Result Yati::readFuncInternal(ThreadData* t) {
 
                 // check for ncz block header.
                 R_TRY(t->Read(std::addressof(t->ncz_block_header), sizeof(t->ncz_block_header), std::addressof(bytes_read)));
+                R_UNLESS(bytes_read == sizeof(t->ncz_block_header), Result_YatiInvalidNcaReadSize);
                 // NXDock: the stream of an NCZSECT3 is one zstd stream, never in blocks.
                 R_UNLESS(t->ncz_block_header.magic != NCZ_BLOCK_MAGIC || header.magic != NCZ_SECTION3_MAGIC, Result_NczBadTable);
                 if (t->ncz_block_header.magic != NCZ_BLOCK_MAGIC) {
@@ -594,6 +598,7 @@ Result Yati::readFuncInternal(ThreadData* t) {
                     // read blocks (array of block sizes).
                     std::vector<ncz::Block> blocks(total_blocks);
                     R_TRY(t->Read(blocks.data(), blocks.size() * sizeof(ncz::Block), std::addressof(bytes_read)));
+                    R_UNLESS(bytes_read == blocks.size() * sizeof(ncz::Block), Result_YatiInvalidNcaReadSize);
 
                     // calculate offsets for each block.
                     // NXDock: a block is never larger than zstd may make its decompressed size,
@@ -1579,6 +1584,14 @@ Result Yati::InstallNcaInternal(std::span<TikCollection> tickets, NcaCollection&
             if (has) {
                 ncmContentStorageDeletePlaceHolder(std::addressof(cs), std::addressof(ph));
             }
+        } else {
+            // NXDock: in the journal, but its header could not be read back: the placeholder is
+            // not used, and goes now instead of staying until Space cleans it
+            const NcmPlaceHolderId none{};
+            bool has{};
+            if (std::memcmp(&ph, &none, sizeof(ph)) != 0 && R_SUCCEEDED(ncmContentStorageHasPlaceHolder(std::addressof(cs), std::addressof(has), std::addressof(ph))) && has) {
+                ncmContentStorageDeletePlaceHolder(std::addressof(cs), std::addressof(ph));
+            }
         }
     }
     if (config.skip_if_already_installed || config.ticket_only || config.repair) {
@@ -1628,10 +1641,19 @@ Result Yati::InstallNcaInternal(std::span<TikCollection> tickets, NcaCollection&
     R_TRY(threadStart(std::addressof(t_read)));
     ON_SCOPE_EXIT(threadWaitForExit(std::addressof(t_read)));
 
-    R_TRY(threadStart(std::addressof(t_decompress)));
+    // NXDock: a thread that does not start is told to the ones that did, as if it had ended:
+    // they wait for it in a loop and would wait until the user cancelled
+    if (const Result rc = threadStart(std::addressof(t_decompress)); R_FAILED(rc)) {
+        t_data.decompress_running = false;
+        t_data.write_running = false;
+        return rc;
+    }
     ON_SCOPE_EXIT(threadWaitForExit(std::addressof(t_decompress)));
 
-    R_TRY(threadStart(std::addressof(t_write)));
+    if (const Result rc = threadStart(std::addressof(t_write)); R_FAILED(rc)) {
+        t_data.write_running = false;
+        return rc;
+    }
     ON_SCOPE_EXIT(threadWaitForExit(std::addressof(t_write)));
 
     const auto waiter_progress = waiterForUEvent(t_data.GetProgressEvent());
@@ -1745,9 +1767,11 @@ Result Yati::InstallCnmtNca(std::span<TikCollection> tickets, CnmtCollection& cn
             continue;
         }
 
+        // NXDock: the file whose name starts with the content ID, not one that holds it anywhere:
+        // the ID it is installed under is read from its name (InstallNca)
         const auto str = utils::hexIdToStr(info.content_id);
         const auto it = std::ranges::find_if(collections, [&str](auto& e){
-            return e.name.find(str.str) != e.name.npos;
+            return e.name.rfind(str.str, 0) == 0;
         });
 
         R_UNLESS(it != collections.cend(), Result_YatiNcaNotFound);
@@ -2185,7 +2209,9 @@ Result Yati::CheckBeforeInstall(std::span<const CnmtCollection> cnmts, std::span
             if (resume.before) {
                 // a part checked before the console went off is on the card already (23A)
                 NcmPlaceHolderId ph{};
-                if (resume.before(packed.info.content_id, ph, nullptr, 0)) {
+                bool there = false; // still on the card: Space or another tool may have taken it
+                if (resume.before(packed.info.content_id, ph, nullptr, 0) &&
+                    R_SUCCEEDED(ncmContentStorageHasPlaceHolder(std::addressof(cs), std::addressof(there), std::addressof(ph))) && there) {
                     continue;
                 }
             }

@@ -766,6 +766,8 @@ bool Vault::StartDelete(const std::string& url, const std::string& key, const Us
                     Done(HttpError(r));
                     return;
                 }
+            } else {
+                std::remove(zip_path.c_str()); // a copy that failed half way is not left on the card
             }
         }
         if (R_FAILED(rc)) {

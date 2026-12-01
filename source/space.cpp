@@ -309,7 +309,9 @@ std::string SaveNsp(const std::string& folder, const std::string& name, NspMaker
     const More& m = TrM();
     for (size_t i = folder.find('/', folder.find(":/") + 2); i != std::string::npos; i = folder.find('/', i + 1)) mkdir(folder.substr(0, i).c_str(), 0777);
     mkdir(folder.c_str(), 0777);
-    const std::string path = fileops::Join(folder, fileops::FreeName(folder, name));
+    const std::string free_name = fileops::FreeName(folder, name);
+    if (free_name.empty()) return Packed(m.e_storage_t, m.e_storage_d);
+    const std::string path = fileops::Join(folder, free_name);
     if (where) *where = path;
     const u64 size = nsp.Size();
     const bool parts = fat32 && fileops::NeedsParts(size) && path.rfind("sdmc:", 0) != 0;
@@ -1270,7 +1272,12 @@ bool Space::StartMove(unsigned long long app, bool to_nand) {
                 nsx::DeleteApplicationRecord(app);
                 rc = nsx::PushApplicationRecord(app, records.data(), u32(records.size()));
                 // not pushed: the record as it was, so the game stays on the HOME menu
-                if (R_FAILED(rc)) nsx::PushApplicationRecord(app, const_cast<ncmx::ContentStorageRecord*>(before.data()), u32(before.size()));
+                if (R_FAILED(rc)) {
+                    const Result back = nsx::PushApplicationRecord(app, const_cast<ncmx::ContentStorageRecord*>(before.data()), u32(before.size()));
+                    // neither: the game is installed but not on the HOME menu; Space › Back to
+                    // HOME puts it there again
+                    if (R_FAILED(back)) log_write("[NXDock] move %016llX: the record could not be put back either (0x%X)\n", (unsigned long long)app, back);
+                }
             }
             nsExit();
         }

@@ -117,6 +117,18 @@ int main(int argc, char** argv) {
         CHECK(Read(dir + "/dst/a (2).txt") == "hello");
         CHECK(FreeName(dir + "/dst", "a.txt") == "a (3).txt");
         CHECK(FreeName(dir + "/dst", "src") == "src (2)");
+        {
+            // every name taken: none, never the one that is there
+            const std::string full = dir + "/full";
+            std::system(("mkdir -p " + full).c_str());
+            std::FILE* f = std::fopen((full + "/x.bin").c_str(), "w");
+            if (f) std::fclose(f);
+            for (int n = 2; n < 1000; n++) {
+                f = std::fopen((full + "/x (" + std::to_string(n) + ").bin").c_str(), "w");
+                if (f) std::fclose(f);
+            }
+            CHECK(FreeName(full, "x.bin").empty());
+        }
     }
     // a folder into itself is refused
     {

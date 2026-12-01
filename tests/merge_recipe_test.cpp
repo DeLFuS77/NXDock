@@ -143,6 +143,24 @@ int main() {
     bool same = whole.Read(0, all.data(), all.size());
     for (const auto& p : r.pieces) std::memcpy(all.data() + p.phys, base.data() + p.phys, size_t(p.size)); // what the RomFS held then
     CHECK(same && all == base);
+    // a block kept as it is whose stored size is not its size is refused (it read other blocks)
+    {
+        Bytes bad = spare_file;
+        uint64_t index_at = 0;
+        std::memcpy(&index_at, bad.data() + bad.size() - 16, 8);
+        uint8_t* first = bad.data() + index_at + 8;
+        uint32_t size = 0;
+        std::memcpy(&size, first + 16, 4);
+        const uint32_t stored = size - 1;
+        std::memcpy(first + 20, &stored, 4);
+        first[24] = 0;
+        recipe::Spare s3;
+        CHECK(!s3.Open([&](uint64_t o, uint8_t* b, size_t n) {
+            if (o + n > bad.size()) return false;
+            std::memcpy(b, bad.data() + o, n);
+            return true;
+        }, bad.size()));
+    }
     // a damaged spare is refused
     {
         Bytes bad = spare_file;

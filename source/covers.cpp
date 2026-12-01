@@ -212,6 +212,14 @@ int Covers::Upload(NVGcontext* vg) {
     {
         std::lock_guard lock(m_mutex);
         m_frame++;
+        // the covers seen once and not for a long while (about a minute), and not on the GPU nor
+        // asked: forgotten, so the map does not hold every cover of the library for the session
+        if (m_frame % 600 == 0) {
+            for (auto it = m_seen.begin(); it != m_seen.end();) {
+                const bool old = it->second + 3600 < m_frame && !m_images.count(it->first) && !m_asked.count(it->first);
+                it = old ? m_seen.erase(it) : std::next(it);
+            }
+        }
         // downloads of covers scrolled past are dropped
         for (size_t i = 0; i < size_t(kNetWorkers); i++) {
             const std::string& busy = m_net_path[i];
@@ -254,7 +262,13 @@ int Covers::Upload(NVGcontext* vg) {
         }
         if (slot < 0) {
             slot = nvgCreateImageRGBA(vg, kMaxSide, kMaxSide, 0, d.rgba.data());
-            if (!slot) return done;
+            if (!slot) {
+                // the GPU had no room for it now: asked again when it is on screen again, not
+                // left as the placeholder until NXDock is opened again
+                std::lock_guard lock(m_mutex);
+                m_asked.erase(d.path);
+                return done;
+            }
             m_slots.push_back(slot);
         } else {
             nvgUpdateImage(vg, slot, d.rgba.data());

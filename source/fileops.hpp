@@ -78,6 +78,7 @@ bool CopyAll(const std::vector<std::string>& paths, const std::string& folder, b
 bool Within(const std::string& inside, const std::string& folder);
 
 // A name free in `folder`: `name`, else "name (2).ext", "name (3).ext"…
+// (empty when "name (2)" up to "name (999)" are all taken)
 std::string FreeName(const std::string& folder, const std::string& name);
 
 // A new empty folder; false when it is there already or cannot be made.

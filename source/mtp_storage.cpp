@@ -44,9 +44,21 @@ public:
             return false;
         }
         if (std::rename(m_part.c_str(), m_path.c_str()) == 0) return true;
-        // the SD card does not rename over a file: take the old one away first
-        std::remove(m_path.c_str());
-        return std::rename(m_part.c_str(), m_path.c_str()) == 0;
+        // the SD card does not rename over a file: the old one goes aside first, and is deleted
+        // only once the new one has its name; if that fails it comes back (never neither)
+        const std::string old = m_path + ".old";
+        std::remove(old.c_str());
+        if (std::rename(m_path.c_str(), old.c_str()) != 0) {
+            std::remove(m_part.c_str());
+            return false;
+        }
+        if (std::rename(m_part.c_str(), m_path.c_str()) != 0) {
+            std::rename(old.c_str(), m_path.c_str());
+            std::remove(m_part.c_str());
+            return false;
+        }
+        std::remove(old.c_str());
+        return true;
     }
 
 private:

@@ -376,10 +376,20 @@ InstallJob FromResume(const ResumeJob& r, const std::string& key, const std::str
 
 std::vector<InstallJob> ResumeJobs(const ResumeState& state, const std::string& key) {
     const std::string library = Config::Load().url;
+    // only jobs that can be journaled come back (from the library or a file): a damaged journal
+    // that still passed its check could give another origin, with no source to read, and the job
+    // was then taken as done with nothing installed
+    const auto journaled = [](const InstallJob& j) { return j.origin == InstallJob::Origin::Library || j.origin == InstallJob::Origin::File; };
     std::vector<InstallJob> jobs;
-    jobs.push_back(FromResume(state.job, key, library));
-    jobs.back().resumed = true;
-    for (const auto& w : state.waiting) jobs.push_back(FromResume(w, key, library));
+    InstallJob first = FromResume(state.job, key, library);
+    if (journaled(first)) {
+        first.resumed = true;
+        jobs.push_back(std::move(first));
+    }
+    for (const auto& w : state.waiting) {
+        InstallJob j = FromResume(w, key, library);
+        if (journaled(j)) jobs.push_back(std::move(j));
+    }
     return jobs;
 }
 
@@ -900,7 +910,18 @@ void InstallQueue::RunJob(InstallJob& job) {
             DeletePlaceholders(ResumeTakeCut(journal));
             tries = ResumeTries(journal.job) + 1;
         } else {
+            // NXDock: a job going on from the journal may wait behind its game, which goes first:
+            // the parts it had checked stay in the journal for when its turn comes (they were
+            // dropped here, downloaded again, and their placeholders left behind)
+            ResumeState before;
+            bool resumed_waits = false;
+            {
+                std::lock_guard lock(m_mutex);
+                for (const auto& w : m_jobs) resumed_waits |= w.state == InstallJob::State::Waiting && w.resumed;
+            }
+            const bool kept = resumed_waits && LoadResume(kResumeDir, before);
             journal = ResumeState{};
+            if (kept) journal.parts = std::move(before.parts);
         }
         journal.job = ToResume(job);
         // how many times it started: one that stops again on its way is said so (#4)

@@ -229,6 +229,10 @@ bool Merger::Measure(const lz4pack::StepFn& step, std::string& error, const OutF
         return false;
     }
     m_table = lz4pack::BuildTable(m_packed.entries, m_romfs.Size());
+    if (m_table.empty()) {
+        error = "too many blocks for one table";
+        return false;
+    }
     hasher.Feed(m_table.data(), m_table.size());
     std::vector<uint8_t> data_hashes = hasher.Finish();
     m_in.hash(data_hashes.data(), data_hashes.size(), m_data_sum);
