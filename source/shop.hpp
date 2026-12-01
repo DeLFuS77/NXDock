@@ -19,6 +19,9 @@ struct ShopConfig {
     std::string name, url, user, pass; // the password is typed on the console and kept on the SD
     std::string pin; // https: the key of the shop's certificate, kept the first time it opens
     std::string away; // an address from outside home: tried when the first one does not answer (7A of 01/12)
+    // the key of the certificate of the address away from home: often another one (a proxy with
+    // its own certificate), so each address keeps its own
+    std::string away_pin;
 };
 
 std::vector<ShopConfig> LoadShops(const std::string& path);

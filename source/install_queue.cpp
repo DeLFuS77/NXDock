@@ -666,6 +666,7 @@ bool InstallQueue::StartVerify(u64 app_id) {
 InstallQueue::VerifyView InstallQueue::GetVerify() {
     std::lock_guard lock(m_mutex);
     VerifyView v;
+    v.app = m_verify_app;
     v.running = m_verify || m_verifying;
     v.done = m_verify_done;
     v.bytes_done = m_verify_progress.done;

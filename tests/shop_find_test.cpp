@@ -38,10 +38,11 @@ int main(int argc, char** argv) {
 
     // the address away from home, kept and read back; an old file without it reads as before
     const std::string path = std::string(argc > 1 ? argv[1] : "/tmp") + "/shops_find_test.ini";
-    std::vector<ShopConfig> shops = {{"Home", "http://192.168.1.20:8465/", "u", "p", "", "https://shop.example.net/"}, {"Old", "http://x/", "", "", "", ""}};
+    std::vector<ShopConfig> shops = {{"Home", "http://192.168.1.20:8465/", "u", "p", "pinA", "https://shop.example.net/", "pinB"}, {"Old", "http://x/", "", "", "", "", ""}};
     Check(SaveShops(path, shops), "saved");
     const auto back = LoadShops(path);
     Check(back.size() == 2 && back[0].away == "https://shop.example.net/" && back[1].away.empty(), "away read back");
+    Check(back.size() == 2 && back[0].pin == "pinA" && back[0].away_pin == "pinB" && back[1].away_pin.empty(), "each address keeps the key of its own certificate");
     FILE* old = std::fopen(path.c_str(), "wb");
     std::fputs("Old\thttp://x/\tu\tp\tpin\n", old);
     std::fclose(old);

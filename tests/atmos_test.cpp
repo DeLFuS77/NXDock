@@ -60,6 +60,9 @@ int main() {
     const auto names = CheatNames(cheats);
     Check(names.size() == 3 && names[0] == "Infinite money" && names[1] == "Infinite lives" && names[2] == "60 FPS", "names, not the master");
     Check(TogglesText({{"A", true}, {"B c", false}}) == "[A]\ntrue\n[B c]\nfalse\n", "toggles.txt as Atmosphère saves it");
+    Check(MergeToggles("[Mine]\nfalse\r\n[A]\ntrue\n", {{"A", false}, {"New", true}}) == "[Mine]\nfalse\n[A]\nfalse\n[New]\ntrue\n",
+          "toggles.txt merged: the user's own entries stay, ours set or added");
+    Check(MergeToggles("", {{"A", true}}) == "[A]\ntrue\n", "toggles.txt merged into nothing");
     const auto back = ReadToggles("[Infinite lives]\nfalse\n[Gone]\ntrue\n[60 FPS]\n  ON \n", names, true);
     Check(back.size() == 3 && back[0] && !back[1] && back[2], "read back; one not named keeps the fallback");
     Check(ReadToggles("", names, false) == std::vector<bool>(3, false), "nothing: all the fallback");

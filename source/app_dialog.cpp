@@ -948,7 +948,9 @@ void App::ConfirmDialog() {
             break;
         case DialogKind::Verify: {
             std::vector<InstallJob> repairs;
-            if (RepairJobs(m_queue->GetVerify(), repairs)) {
+            const auto v = m_queue->GetVerify();
+            const bool mine = m_dialog.game >= 0 && m_dialog.game < int(m_games.size()) && v.app == m_games[size_t(m_dialog.game)].title_id;
+            if (mine && RepairJobs(v, repairs)) {
                 AddJobs(std::move(repairs));
             }
             break;

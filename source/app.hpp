@@ -452,6 +452,7 @@ private:
     int m_shop_focus = 0, m_shop_opening = -1;
     bool m_shop_active = false;   // the library shows a shop
     std::string m_shop_name, m_shop_key, m_shop_url;
+    std::string m_shop_loaded_url; // the address its list came from, kept with m_shop_cache
     // the shops of the network when one is added, and the address away from home (7A of 01/12)
     void OpenShopFind();
     void AddShopFound(int entry); // -1 or past the found: typed
@@ -1199,11 +1200,19 @@ private:
     std::set<unsigned long long> m_prep_off, m_prep_restore;
     std::set<std::string> m_prep_restored;
     unsigned long long m_prep_restoring = 0;
+    // how each restore of a save went: the count of ends of the vault when it started, and the
+    // games with a save put back or with one that failed (only then is it said)
+    int m_prep_finished = -1;
+    std::set<unsigned long long> m_prep_ok, m_prep_bad;
     // P6: the mods of the library, brought to the SD card when Cheats and mods opens a game
     void FetchLibraryMods(unsigned long long app);
     void FollowLibraryMods();
     std::thread m_mods_fetch;
     std::atomic<bool> m_mods_fetched{false};
+    // asks the download of the mods of the library to stop: it is waited for on the thread of the
+    // screen when another game is opened and when NXDock closes
+    std::atomic<bool> m_mods_cancel{false};
+    unsigned long long m_mods_fetch_app = 0;
     std::atomic<int> m_mods_got{0};
     unsigned long long m_self_app = 0; // the program NXDock runs as (its crash reports say NXDock)
     Fill DialogStudyText(DialogContent& dc);

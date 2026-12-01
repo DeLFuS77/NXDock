@@ -117,13 +117,14 @@ void App::PostVerifyAll() {
     std::string bad;
     int count = 0;
     for (const auto& [app, v] : m_vall_views) {
+        const bool failed = R_FAILED(v.rc); // not finished (an error, or stopped): not called sound
         std::string parts;
         for (const auto& c : v.result) {
             if (c.bad.empty()) continue;
             InstalledApp::Content ct{c.key.id, c.key.version, c.key.type, c.nand, 0, 0};
             parts += (parts.empty() ? "" : ",") + http::JsonQuote(ContentLabel(ct, app));
         }
-        if (parts.empty()) continue;
+        if (parts.empty() && !failed) continue;
         count++;
         const Game* g = LibraryGame(app);
         std::string name = g ? g->name : Tid(app);
@@ -132,7 +133,8 @@ void App::PostVerifyAll() {
                 if (a.app_id == app && !a.name.empty()) name = a.name;
             }
         }
-        bad += std::string(bad.empty() ? "" : ",") + "{\"titleId\":\"" + Tid(app) + "\",\"name\":" + http::JsonQuote(name) + ",\"parts\":[" + parts + "]}";
+        bad += std::string(bad.empty() ? "" : ",") + "{\"titleId\":\"" + Tid(app) + "\",\"name\":" + http::JsonQuote(name) + ",\"parts\":[" + parts + "]" +
+               (failed ? ",\"failed\":true" : "") + "}";
     }
     m_vall_bad = count;
     char head[96];
@@ -150,7 +152,7 @@ void App::FollowVerifyAll() {
             return;
         }
         const auto v = m_queue->GetVerify();
-        if (!v.done) return;
+        if (!v.done || v.app != m_repair_after) return;
         const unsigned long long app = m_repair_after;
         m_repair_after = 0;
         m_repair_started = false;
@@ -174,7 +176,7 @@ void App::FollowVerifyAll() {
         return;
     }
     const auto v = m_queue->GetVerify();
-    if (!v.done) return;
+    if (!v.done || v.app != m_vall_apps[m_vall_at]) return;
     m_vall_views[m_vall_apps[m_vall_at]] = v;
     m_vall_at++;
     m_vall_started = false;
@@ -464,6 +466,13 @@ void App::FollowPrepareRestore() {
     if (m_prep_restore.empty() || !m_queue || !m_vault || m_vault->Busy()) return;
     const Config c = m_link.CurrentConfig();
     if (!c.Linked()) return;
+    // the restore started last, once the vault has ended it: its error says how it went
+    if (m_prep_restoring) {
+        const auto v = m_vault->Snapshot();
+        if (v.finished == m_prep_finished) return;
+        (v.error.empty() ? m_prep_ok : m_prep_bad).insert(m_prep_restoring);
+        m_prep_restoring = 0;
+    }
     const auto installed = m_queue->Installed();
     const auto jobs = QueueJobs();
     for (const unsigned long long app : std::vector<unsigned long long>(m_prep_restore.begin(), m_prep_restore.end())) {
@@ -489,15 +498,27 @@ void App::FollowPrepareRestore() {
             }
             m_prep_restored.insert(key);
             if (!best) continue;
-            m_vault->StartRestore(c.url, c.key, u, app, *best, TrT().pr_tile, 0);
+            m_prep_finished = m_vault->Snapshot().finished;
+            if (!m_vault->StartRestore(c.url, c.key, u, app, *best, TrT().pr_tile, 0)) {
+                m_prep_bad.insert(app);
+                continue;
+            }
             m_prep_restoring = app;
             return; // one at a time: the next when this one ends
         }
         m_prep_restore.erase(app);
-        char text[200];
+        // said only for what was done: a save put back, or one that failed (the vault has why)
         const Game* g = LibraryGame(app);
-        std::snprintf(text, sizeof(text), TrT().pr_restored_fmt, g ? g->name.c_str() : Tid(app).c_str());
-        NoticeOk(text);
+        const std::string name = g ? g->name : Tid(app);
+        if (m_prep_bad.count(app)) {
+            Notice((std::string(TrM().v_restore_failed) + " \xC2\xB7 " + name).c_str());
+        } else if (m_prep_ok.count(app)) {
+            char text[200];
+            std::snprintf(text, sizeof(text), TrT().pr_restored_fmt, name.c_str());
+            NoticeOk(text);
+        }
+        m_prep_ok.erase(app);
+        m_prep_bad.erase(app);
     }
 }
 
@@ -506,7 +527,13 @@ void App::FollowPrepareRestore() {
 void App::FetchLibraryMods(unsigned long long app) {
     const Config c = m_link.CurrentConfig();
     if (!c.Linked()) return;
+    // the same game still downloading: it goes on; another one's download stops first (a zip of
+    // GBs would hold the screen until it ended)
+    if (m_mods_fetch.joinable() && !m_mods_fetched && m_mods_fetch_app == app) return;
+    m_mods_cancel = true;
     if (m_mods_fetch.joinable()) m_mods_fetch.join();
+    m_mods_cancel = false;
+    m_mods_fetch_app = app;
     m_mods_got = 0;
     m_mods_fetched = false;
     m_mods_fetch = std::thread([this, app, url = c.url, key = c.key] {
@@ -526,18 +553,29 @@ void App::FetchLibraryMods(unsigned long long app) {
                     // a plain name of a .zip, never a path
                     if (clean.find('/') != std::string::npos || clean.find('\\') != std::string::npos || clean.find("..") != std::string::npos) continue;
                     if (clean.size() < 5 || AsciiLower(clean.substr(clean.size() - 4)) != ".zip") continue;
+                    if (m_mods_cancel) break;
                     const std::string dest = ModsDir() + "/" + Tid(app) + "/" + clean;
+                    // what came from the library is marked in the state folder: a zip of the user's
+                    // own with that name is never replaced, and one already here is not fetched again
+                    const std::string mark = ModsStateDir() + "/" + Tid(app) + "/" + clean + ".library";
                     struct stat st{};
-                    if (stat(dest.c_str(), &st) == 0 && (unsigned long long)st.st_size == size) continue; // here already
+                    if (stat(dest.c_str(), &st) == 0) {
+                        if (size == 0 || (unsigned long long)st.st_size == size) continue; // here already
+                        if (stat(mark.c_str(), &st) != 0) continue;                         // the user's own
+                    }
                     sdfile::MakeDirsFor(dest);
                     const std::string tmp = dest + ".part";
                     FILE* f = std::fopen(tmp.c_str(), "wb");
                     if (!f) continue;
-                    const auto got_r = http::Receive(url + path, key, 4ull << 30, [f](const char* d, size_t k) { return std::fwrite(d, 1, k, f) == k; });
+                    const auto got_r = http::Receive(url + path, key, 4ull << 30,
+                                                     [this, f](const char* d, size_t k) { return !m_mods_cancel && std::fwrite(d, 1, k, f) == k; });
                     const bool closed = std::fclose(f) == 0;
-                    if (got_r.status == 200 && closed) {
+                    if (got_r.status == 200 && closed && !m_mods_cancel) {
                         std::remove(dest.c_str());
-                        if (std::rename(tmp.c_str(), dest.c_str()) == 0) got++;
+                        if (std::rename(tmp.c_str(), dest.c_str()) == 0) {
+                            got++;
+                            sdfile::Write(mark, "library\n", false);
+                        }
                     } else {
                         std::remove(tmp.c_str());
                     }
