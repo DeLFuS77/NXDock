@@ -12,6 +12,7 @@
 #include "fileops.hpp"
 #include "i18n_more.hpp"
 #include "log.hpp"
+#include "stream_head.hpp"
 #include "ui/progress_box.hpp"
 
 #include <algorithm>
@@ -101,9 +102,17 @@ public:
     bool IsStream() const override { return true; }
     void SignalCancel() override { m_pipe->Break(); }
     Result Read(void* buf, s64 off, s64 size, u64* bytes_read) override {
-        R_UNLESS(off >= m_offset, Result_StreamBadSeek);
         auto out = static_cast<unsigned char*>(buf);
         *bytes_read = 0;
+        // the start again (its kind was told from it, then the container reads it): from what is kept (#6)
+        if (size > 0 && off < m_offset) {
+            const size_t n = m_head.Serve(off, out, size_t(size));
+            out += n;
+            off += s64(n);
+            size -= s64(n);
+            *bytes_read += n;
+        }
+        R_UNLESS(size <= 0 || off >= m_offset, Result_StreamBadSeek);
         std::vector<unsigned char> skip;
         while (size > 0) {
             if (m_box && m_box->Cancelled()) {
@@ -115,9 +124,11 @@ public:
                 skip.resize(size_t(std::min<s64>(off - m_offset, 1024 * 1024)));
                 got = m_pipe->Pop(skip.data(), skip.size());
                 if (!got) R_THROW(Lost());
+                m_head.Keep(m_offset, skip.data(), got);
             } else {
                 got = m_pipe->Pop(out, size_t(size));
                 if (!got) R_THROW(Lost());
+                m_head.Keep(m_offset, out, got);
                 out += got;
                 off += s64(got);
                 size -= s64(got);
@@ -140,6 +151,7 @@ private:
     std::shared_ptr<Pipe> m_pipe;
     sphaira::ui::ProgressBox* m_box;
     s64 m_offset = 0;
+    StreamHead m_head; // the first 64 KB, to be read again
 };
 
 std::mutex g_mutex;
