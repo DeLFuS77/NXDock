@@ -34,22 +34,30 @@ struct Sink {
     std::string* body;
     size_t max;
     std::atomic<unsigned long long>* done;
+    const std::atomic<bool>* stop; // NXDock closing: the download ends at once
 };
+
+// Called by curl even while nothing comes, so a stop is seen on a silent network too.
+int OnProgress(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    const auto* sink = static_cast<const Sink*>(user);
+    return sink->stop && sink->stop->load() ? 1 : 0;
+}
 
 size_t OnBody(char* data, size_t size, size_t count, void* user) {
     auto* sink = static_cast<Sink*>(user);
     const size_t n = size * count;
+    if (sink->stop && sink->stop->load()) return 0;
     if (!http::AppendCapped(*sink->body, data, n, sink->max)) return 0; // too large: stopped
     if (sink->done) *sink->done = sink->body->size();
     return n;
 }
 
 // A GET that follows GitHub's redirects to its downloads. Gives the HTTP status, 0 without answer.
-long Fetch(const std::string& url, std::string& body, size_t max, std::atomic<unsigned long long>* done = nullptr) {
+long Fetch(const std::string& url, std::string& body, size_t max, const std::atomic<bool>& stop, std::atomic<unsigned long long>* done = nullptr) {
     body.clear();
     CURL* curl = curl_easy_init();
     if (!curl) return 0;
-    Sink sink{&body, max, done};
+    Sink sink{&body, max, done, &stop};
     curl_slist* headers = curl_slist_append(nullptr, "Accept: application/vnd.github+json");
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
@@ -66,6 +74,9 @@ long Fetch(const std::string& url, std::string& body, size_t max, std::atomic<un
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 8000L);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, OnProgress);
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &sink);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     long status = 0;
     if (curl_easy_perform(curl) == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
@@ -91,7 +102,11 @@ bool Exists(const std::string& path) {
 
 } // namespace
 
-Updater::~Updater() { Join(); }
+Updater::~Updater() {
+    // closing NXDock does not wait for a download of up to 64 MB to end
+    m_stop = true;
+    Join();
+}
 
 void Updater::Join() {
     if (m_thread.joinable()) m_thread.join();
@@ -186,7 +201,7 @@ void Updater::Check() {
     m_thread = std::thread([this] {
         std::string body;
         const bool beta = version::IsBeta(NXDOCK_VERSION);
-        const long status = Fetch(beta ? kLast : kLatest, body, 1024 * 1024);
+        const long status = Fetch(beta ? kLast : kLatest, body, 1024 * 1024, m_stop);
         if (status == 0) return Set(Stage::Failed, Error::Network);
         if (status != 200) return Set(Stage::Failed, Error::NoRelease); // none published yet (or the repository is private)
         yyjson_doc* doc = yyjson_read(body.data(), body.size(), 0);
@@ -261,13 +276,13 @@ void Updater::Install(const std::string& target) {
         const auto keys = minisig::ParseKeys(NXDOCK_RELEASE_KEYS);
         if (keys.empty()) return Set(Stage::Failed, Error::NoKeys);
         std::string sums, sig, nro;
-        if (Fetch(sums_url, sums, 64 * 1024) != 200 || Fetch(sig_url, sig, 8 * 1024) != 200) return Set(Stage::Failed, Error::Network);
+        if (Fetch(sums_url, sums, 64 * 1024, m_stop) != 200 || Fetch(sig_url, sig, 8 * 1024, m_stop) != 200) return Set(Stage::Failed, Error::Network);
         // the checksums signed with a key of the project, for this very version
         std::string comment;
         if (!minisig::Verify(sums, sig, keys, comment) || comment != "NXDock " + version) return Set(Stage::Failed, Error::Signature);
         const std::string want = SumOf(sums, "NXDock.nro");
         if (want.empty()) return Set(Stage::Failed, Error::Signature);
-        if (Fetch(nro_url, nro, 64u << 20, &m_done) != 200) return Set(Stage::Failed, Error::Network);
+        if (Fetch(nro_url, nro, 64u << 20, m_stop, &m_done) != 200) return Set(Stage::Failed, Error::Network);
         unsigned char sum[32];
         mbedtls_sha256(reinterpret_cast<const unsigned char*>(nro.data()), nro.size(), sum, 0);
         if (Hex(sum, sizeof(sum)) != want) return Set(Stage::Failed, Error::Sum);

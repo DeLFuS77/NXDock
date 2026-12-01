@@ -290,6 +290,17 @@ void App::Exit() {
         if (m_fwork_thread.joinable()) m_fwork_thread.join();
         m_fwork.reset();
     }
+    // the works that run on threads of their own end before the services they use go (they were
+    // destroyed with App, after the network, the graphics and ncm were closed)
+    if (m_compress) m_compress->Stop();
+    m_compress.reset();
+    if (m_sdcheck) m_sdcheck->Stop();
+    m_sdcheck.reset();
+    m_shop_loader.reset();
+    m_vault.reset();
+    m_space.reset();
+    m_versions.reset();
+    if (m_cheats.thread.joinable()) m_cheats.thread.join();
     // what arrives from the computer stops first, so a job reading it ends
     MtpStop();
     UsbLink().Cancel();
