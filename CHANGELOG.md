@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.3
+
+Third release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
+
+### Fixes
+
+- Installing over MTP no longer fails with error 2506-0002 when it starts (#6, thanks @gosseux).
+
 ## 1.0.0-rc.2
 
 Second release candidate for 1.0, with the rest of the review: the medium and low findings. These changes have not
