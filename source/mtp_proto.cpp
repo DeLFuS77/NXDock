@@ -241,6 +241,9 @@ bool Responder::Drain() {
         PutBack(h, sizeof(h));
         return true;
     }
+    // over 4 GB (0xFFFFFFFF) with no size announced: how much to skip is not known, and what
+    // follows would be read as commands; the session ends and a new one starts
+    if (Get32(h) == 0xFFFFFFFF) return false;
     return Skip(DataLength(Get32(h), 0));
 }
 
