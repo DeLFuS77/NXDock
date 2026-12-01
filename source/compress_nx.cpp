@@ -1225,8 +1225,15 @@ void MergeOne(Storage& s, u64 app, const keys::Keys& k, const Pair& p, const std
         if (db_ok && key.version != p.base.version) db_ok = R_SUCCEEDED(rc = ncmContentMetaDatabaseRemove(&s.db, &p.base));
         if (db_ok) db_ok = R_SUCCEEDED(rc = ncmContentMetaDatabaseSet(&s.db, &key, record.data(), record.size()));
         if (db_ok) db_ok = R_SUCCEEDED(rc = ncmContentMetaDatabaseCommit(&s.db));
+        // the records to push, written down before they are all deleted (B19)
+        if (db_ok) {
+            std::vector<PendingRecord> pending;
+            for (const auto& r : records) pending.push_back({r.key.id, r.key.version, r.key.type, r.storage_id});
+            if (!SavePendingRecords(kPendingRecords, app, pending)) log_write("[NXDock] merge %016llX: the records could not be written down first\n", (unsigned long long)app);
+        }
         if (db_ok) db_ok = R_SUCCEEDED(rc = ns::DeleteApplicationRecord(app));
         if (db_ok) db_ok = R_SUCCEEDED(rc = ns::PushApplicationRecord(app, records.data(), u32(records.size())));
+        std::remove(kPendingRecords);
         if (!db_ok) {
             put_back();
             ns::Exit();
@@ -2200,6 +2207,35 @@ bool Compressor::StartAnalysis(std::vector<unsigned long long> apps) {
 std::recursive_mutex& TitlesLock() {
     static std::recursive_mutex lock;
     return lock;
+}
+
+void RecoverRecords() {
+    unsigned long long app = 0;
+    std::vector<PendingRecord> pending;
+    if (!LoadPendingRecords(kPendingRecords, app, pending)) {
+        std::remove(kPendingRecords);
+        return;
+    }
+    if (R_FAILED(ns::Initialize())) return; // kept for the next start
+    std::vector<ncm::ContentStorageRecord> now;
+    const Result rc = ns::GetApplicationRecords(app, now);
+    if (R_SUCCEEDED(rc) && now.empty()) {
+        std::vector<ncm::ContentStorageRecord> records;
+        for (const auto& p : pending) {
+            ncm::ContentStorageRecord r{};
+            r.key.id = p.id;
+            r.key.version = p.version;
+            r.key.type = p.type;
+            r.key.install_type = NcmContentInstallType_Full;
+            r.storage_id = p.storage;
+            records.push_back(r);
+        }
+        const Result pushed = ns::PushApplicationRecord(app, records.data(), u32(records.size()));
+        log_write("[NXDock] %016llX: its records, cut half way the last time, pushed again (0x%X)\n", app, pushed);
+        if (R_SUCCEEDED(pushed)) ns::InvalidateApplicationControlCache(app);
+    }
+    ns::Exit();
+    if (R_SUCCEEDED(rc)) std::remove(kPendingRecords);
 }
 
 void ForgetMerged(unsigned long long app) {

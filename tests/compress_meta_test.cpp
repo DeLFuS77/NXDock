@@ -42,6 +42,22 @@ int main() {
         std::remove((path + ".tmp").c_str());
     }
     {
+        // the records of a game written down before a merge changes them, and read back whole
+        const std::string path = root + "/records.txt";
+        const std::vector<PendingRecord> recs = {{0x0100ABCD12340000ull, 196608, 0x80, 5}, {0x0100ABCD12341001ull, 65536, 0x82, 4}};
+        CHECK(SavePendingRecords(path, 0x0100ABCD12340000ull, recs));
+        unsigned long long app = 0;
+        std::vector<PendingRecord> back;
+        CHECK(LoadPendingRecords(path, app, back) && app == 0x0100ABCD12340000ull && back.size() == 2 && back[0].version == 196608 &&
+              back[1].type == 0x82 && back[1].storage == 4);
+        // cut while it was written: nothing is pushed from it
+        std::FILE* f = std::fopen(path.c_str(), "w");
+        std::fputs("0100ABCD12340000 2\n0100ABCD12340000 196608 128 5\n", f);
+        std::fclose(f);
+        CHECK(!LoadPendingRecords(path, app, back));
+        CHECK(!LoadPendingRecords(root + "/none.txt", app, back));
+    }
+    {
         // no patches, then each of the three ways
         const std::string sd = root + "/sd";
         std::system(("mkdir -p " + sd + "/atmosphere/kip_patches/fs_patches/empty " + sd + "/bootloader").c_str());
