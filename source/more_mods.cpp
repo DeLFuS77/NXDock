@@ -36,12 +36,6 @@ bool Exists(const std::string& p) {
     return stat(p.c_str(), &st) == 0;
 }
 
-void MakeDirs(const std::string& file) {
-    for (size_t i = file.find('/', file.find(":/") + 2); i != std::string::npos; i = file.find('/', i + 1)) {
-        mkdir(file.substr(0, i).c_str(), 0777);
-    }
-}
-
 } // namespace
 
 App::Cheats::~Cheats() {
