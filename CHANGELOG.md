@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0-beta.18
+
+These changes have not been tested in depth yet, so some bugs may remain.
+
+- Copying a game over MTP with a USB 3 cable no longer stays stuck on "Waiting for more files" (#6, thanks @gosseux).
+
 ## 0.9.0-beta.17
 
 These changes have not been tested in depth yet, so some bugs may remain.
