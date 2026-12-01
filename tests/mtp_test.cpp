@@ -27,9 +27,12 @@ struct FakeCable : Transport {
     std::deque<std::vector<uint8_t>> in;   // transfers from the computer
     std::vector<std::vector<uint8_t>> out; // transfers to it
     int ends = 0;
+    size_t packet = 512;
     bool Read(void* buf, size_t size, size_t* got) override {
         if (in.empty()) return false;
         auto& t = in.front();
+        // as the hardware: a read that is not whole packets fails when a full packet comes
+        if (size % packet && t.size() > size) return false;
         const size_t n = std::min(size, t.size());
         std::memcpy(buf, t.data(), n);
         *got = n;
@@ -46,7 +49,7 @@ struct FakeCable : Transport {
         ends++;
         return true;
     }
-    size_t PacketSize() const override { return 512; }
+    size_t PacketSize() const override { return packet; }
 };
 
 static uint32_t tid = 1;
@@ -330,6 +333,25 @@ int main(int argc, char** argv) {
         a = Ask(r, cable, OpSendObjectPropList, {inst_id, 0xFFFFFFFF, 0x3000, 0, 10}, {Container(2, OpSendObjectPropList, {}, props.Bytes())});
         CHECK(a.code == RespAccessDenied);
         Ask(r, cable, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(10, 1))});
+    }
+
+    // over USB 3 (1024-byte packets) the data of a file comes in one transfer with its header (#6)
+    {
+        cable.packet = 1024;
+        std::string data(3000, 'u');
+        for (size_t i = 0; i < data.size(); i++) data[i] = char('A' + i % 23);
+        Writer props;
+        props.U32(1);
+        props.U32(0);
+        props.U16(PropObjectFileName);
+        props.U16(0xFFFF);
+        props.Str("usb3.nsp");
+        a = Ask(r, cable, OpSendObjectPropList, {sd_id, games, 0x3000, 0, uint32_t(data.size())},
+                {Container(2, OpSendObjectPropList, {}, props.Bytes())});
+        CHECK(a.code == RespOk && a.params.size() == 4);
+        a = Ask(r, cable, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(data.begin(), data.end()))});
+        CHECK(a.code == RespOk && ReadFile(root + "/games/usb3.nsp") == data);
+        cable.packet = 512;
     }
 
     CHECK(Ask(r, cable, 0x9999, {}).code == RespNotSupported);
