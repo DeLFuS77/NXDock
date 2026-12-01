@@ -60,6 +60,11 @@ TextFile TextOf(const std::string& bytes, bool cut) {
     // a byte order mark at the start is not shown
     if (end >= 3 && (unsigned char)bytes[0] == 0xEF && (unsigned char)bytes[1] == 0xBB && (unsigned char)bytes[2] == 0xBF) i = 3;
     for (; i < end; i++) {
+        if (out.lines.size() >= kMaxTextLines) {
+            out.cut = true;
+            line.clear();
+            break;
+        }
         const unsigned char c = (unsigned char)bytes[i];
         if (c == '\r') {
             out.lines.push_back(line);
@@ -76,7 +81,7 @@ TextFile TextOf(const std::string& bytes, bool cut) {
             line += char(c);
         }
     }
-    if (!line.empty() || out.lines.empty()) out.lines.push_back(line);
+    if ((!line.empty() || out.lines.empty()) && out.lines.size() < kMaxTextLines) out.lines.push_back(line);
     return out;
 }
 
