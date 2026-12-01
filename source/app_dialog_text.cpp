@@ -666,6 +666,15 @@ App::Fill App::DialogMoreText(DialogContent& dc) {
                 dc.cancel_label = Tr().close;
             }
             break;
+        case DialogKind::CompressExperimental: {
+            // the first time in Compress games (2A): it is experimental, and it can be undone
+            const More& m = TrM();
+            dc.title = m.cz_exp_title;
+            dc.body = m.cz_exp_body;
+            dc.primary = m.cz_exp_go;
+            dc.cancel_label = Tr().not_now;
+            break;
+        }
         case DialogKind::CompressGo:
         case DialogKind::CompressStop:
         case DialogKind::CompressUndo:

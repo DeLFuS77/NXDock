@@ -76,6 +76,38 @@ inline void Section(NVGcontext* vg, const Theme& t, float x, float y, const char
     ui::Text(vg, x, y, 13, t.style == kStyleNXDock ? t.muted : t.work, up.c_str());
 }
 
+// The orange pill of something experimental (1A): a small flask and its word, at x, centred on cy.
+// It gives its width. Orange, never red: it is a notice, not an error.
+inline float ExperimentalPill(NVGcontext* vg, const Theme& t, float x, float cy, const char* label, float size = 13) {
+    const float h = size + 10, pad = 9, flask = size * 0.75f;
+    const float w = pad + flask + 6 + ui::TextWidth(vg, size, label) + pad;
+    NVGcolor fill = t.warn;
+    fill.a = t.dark ? 0.14f : 0.12f;
+    NVGcolor edge = t.warn;
+    edge.a = 0.7f;
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, cy - h / 2, w, h, h / 2);
+    nvgFillColor(vg, fill);
+    nvgFill(vg);
+    nvgStrokeColor(vg, edge);
+    nvgStrokeWidth(vg, 1.5f);
+    nvgStroke(vg);
+    // the flask: a neck and a wide bottom
+    const float fx = x + pad + flask / 2, s = flask / 2;
+    nvgBeginPath(vg);
+    nvgMoveTo(vg, fx - s * 0.32f, cy - s);
+    nvgLineTo(vg, fx - s * 0.32f, cy - s * 0.25f);
+    nvgLineTo(vg, fx - s, cy + s);
+    nvgLineTo(vg, fx + s, cy + s);
+    nvgLineTo(vg, fx + s * 0.32f, cy - s * 0.25f);
+    nvgLineTo(vg, fx + s * 0.32f, cy - s);
+    nvgClosePath(vg);
+    nvgFillColor(vg, t.warn);
+    nvgFill(vg);
+    ui::Text(vg, x + pad + flask + 6, cy, size, t.warn, label);
+    return w;
+}
+
 // A folder (orange) or a file (outline), small, for lists.
 inline void FolderIcon(NVGcontext* vg, const Theme& t, float x, float cy) {
     ui::FillRound(vg, x, cy - 6, 10, 4, 1.5f, t.orange);

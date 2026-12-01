@@ -508,6 +508,9 @@ void App::UpdateDialog(u64 down, u64 held) {
             return;
         } else if (m_dialog.kind == DialogKind::SaveCopyAsk || m_dialog.kind == DialogKind::ModsAsk) {
             m_queue->Answer(false);
+        } else if (m_dialog.kind == DialogKind::CompressExperimental) {
+            // not now: back where Compress games was opened from; asked again next time (2A)
+            LeaveCompress();
         } else if (m_dialog.kind == DialogKind::Usb3Reboot) {
             // later: the chip stays orange until the console reboots
             NoticeOk(m_usb3_written_on ? TrT().u3_toast : TrT().u3_toast_off);
@@ -648,6 +651,11 @@ void App::ConfirmDialog() {
             m_queue->Answer(true);
             break;
         case DialogKind::Usb3Reboot: RebootWhenIdle(); break; // waits for the queue
+        case DialogKind::CompressExperimental:
+            // read once: not asked again (2A); the pill stays on the tile and the title
+            m_ui.compress_warned = true;
+            m_ui.Save();
+            break;
         case DialogKind::Versions: {
             const Game& g = m_games[std::clamp(m_dialog.game, 0, int(m_games.size()) - 1)];
             const auto rows = VersionRows(g);
