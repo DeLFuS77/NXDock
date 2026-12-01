@@ -17,6 +17,7 @@ on:
     tags:
       - '[0-9]+.[0-9]+.[0-9]+'
       - '[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+'
   pull_request:
   workflow_dispatch:
 
@@ -167,6 +168,15 @@ jobs:
           > or on [Discord](https://discord.gg/acQVZSEBR): every report helps.
           EOF
               ;;
+            *-rc.*)
+              cat >> release-notes.md <<EOF
+
+          > [!NOTE]
+          > **This is a release candidate.** It is what the next version will be unless a bug is found. Please
+          > report anything that goes wrong on the [issues page](https://github.com/DeLFuS77/NXDock/issues/new/choose)
+          > or on [Discord](https://discord.gg/acQVZSEBR) before it comes out.
+          EOF
+              ;;
           esac
           cat >> release-notes.md <<EOF
 
@@ -201,6 +211,7 @@ jobs:
           title="NXDock ${GITHUB_REF_NAME}"
           case "${GITHUB_REF_NAME}" in
             *-beta.*) beta=(--prerelease); title="NXDock ${GITHUB_REF_NAME} (beta)" ;;
+            *-rc.*) beta=(--prerelease); title="NXDock ${GITHUB_REF_NAME} (release candidate)" ;;
           esac
           gh release create "${GITHUB_REF_NAME}" \
             --draft \

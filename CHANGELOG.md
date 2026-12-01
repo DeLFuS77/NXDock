@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.0.0-rc.1
+
+Release candidate for 1.0. Since beta.19 all of the code has been reviewed for bugs. If something fails, please open an
+issue with the report NXDock makes.
+
+### New
+
+- Language per game, cheats turned on one by one, and saves made when missing.
+- The library can ask to check every game, repair one, or get this console ready from another.
+- Shops found on the network, an address away from home with user and password, and installing compressed.
+- Dumps to the SD card or a USB disk.
+- A picture viewer in the file explorer.
+- A waiting job in the queue is moved up or down by holding it.
+- Merge a game alone, without its update.
+- Compress games is marked experimental.
+
+### Fixes
+
+- Install: the new version is registered before the old one goes, and games from XCI or a game card no longer show as
+  damaged when checked.
+- Compress games: the console reads the new game whole before the original is deleted, and the tasks of Space wait for
+  it.
+- Saves: an empty zip is refused, and a restore cut half way gets the save from before back.
+- Cheats: the user's own cheat file is kept.
+- MTP: a copy cancelled on the computer no longer leaves the session stuck.
+- The SD card closed by the system (error 2001-0123) is opened again once.
+- USB, the speed test, the SD card check and covers: several hangs and false warnings.
+- 2 % of each storage is kept free (between 64 MB and 1 GB).
+- Less memory when merging and compressing, installing over the network and over MTP.
+
 ## Unreleased
 
 - Compress games: a game whose first section starts before 0x4000 (some tools put it at 0xC00) comes out with its
