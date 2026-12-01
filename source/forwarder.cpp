@@ -744,23 +744,40 @@ Result Install() {
     MetaOut meta;
     ncas.emplace_back(create_meta_nca(tid, k, ncas, meta));
 
-    // a shortcut made before goes first, so nothing of it is left behind
-    nsDeleteApplicationEntity(tid);
-
     {
         NcmContentStorage cs;
         R_TRY(ncmOpenContentStorage(&cs, NcmStorageId_SdCard));
         ON_SCOPE_EXIT(ncmContentStorageClose(&cs));
+        // the new contents written first, in placeholders: a card without room fails here, with
+        // the shortcut made before still there (it was taken away first, and none was left)
+        std::vector<std::pair<NcmContentId, NcmPlaceHolderId>> written;
+        const auto drop = [&] {
+            for (auto& w : written) ncmContentStorageDeletePlaceHolder(&cs, &w.second);
+        };
         for (const auto& n : ncas) {
             NcmContentId content_id;
             NcmPlaceHolderId placeholder_id;
             std::memcpy(&content_id, n.hash, sizeof(content_id));
-            R_TRY(ncmContentStorageGeneratePlaceHolderId(&cs, &placeholder_id));
-            ncmContentStorageDeletePlaceHolder(&cs, &placeholder_id);
-            R_TRY(ncmContentStorageCreatePlaceHolder(&cs, &content_id, &placeholder_id, n.data.size()));
-            R_TRY(ncmContentStorageWritePlaceHolder(&cs, &placeholder_id, 0, n.data.data(), n.data.size()));
-            ncmContentStorageDelete(&cs, &content_id);
-            R_TRY(ncmContentStorageRegister(&cs, &content_id, &placeholder_id));
+            Result rc = ncmContentStorageGeneratePlaceHolderId(&cs, &placeholder_id);
+            if (R_SUCCEEDED(rc)) {
+                ncmContentStorageDeletePlaceHolder(&cs, &placeholder_id);
+                rc = ncmContentStorageCreatePlaceHolder(&cs, &content_id, &placeholder_id, n.data.size());
+            }
+            if (R_SUCCEEDED(rc)) {
+                written.push_back({content_id, placeholder_id});
+                rc = ncmContentStorageWritePlaceHolder(&cs, &placeholder_id, 0, n.data.data(), n.data.size());
+            }
+            if (R_FAILED(rc)) {
+                drop();
+                return rc;
+            }
+        }
+        // then the shortcut made before goes, so nothing of it is left behind, and the new one
+        // takes its place
+        nsDeleteApplicationEntity(tid);
+        for (auto& w : written) {
+            ncmContentStorageDelete(&cs, &w.first);
+            R_TRY(ncmContentStorageRegister(&cs, &w.first, &w.second));
         }
     }
     {

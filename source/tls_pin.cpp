@@ -4,9 +4,17 @@
 #include "http.hpp"
 
 #include <curl/curl.h>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
+#include <vector>
+
+#ifdef __SWITCH__
+#include <switch.h>
+#include <sys/stat.h>
+#endif
 
 namespace nxdock::tls {
 namespace {
@@ -106,6 +114,47 @@ size_t Discard(char*, size_t size, size_t n, void*) {
 
 std::string g_pin_origin;
 std::map<std::string, std::string> g_sites; // origin → pin of a shop
+std::set<std::string> g_authority;          // origins an authority must vouch for
+
+// The authorities the console trusts, written once as a PEM file for curl, which takes them only
+// from a file (curl 7.69). Empty when they could not be read: such a connection then fails.
+std::string AuthorityFile() {
+#ifdef __SWITCH__
+    static std::once_flag once;
+    static std::string path;
+    std::call_once(once, [] {
+        if (R_FAILED(sslInitialize(1))) return;
+        u32 ids[1] = {u32(SslCaCertificateId_All)};
+        u32 size = 0, count = 0;
+        std::vector<u8> buf;
+        if (R_SUCCEEDED(sslGetCertificateBufSize(ids, 1, &size)) && size > 0) {
+            buf.resize(size);
+            if (R_FAILED(sslGetCertificates(buf.data(), size, ids, 1, &count))) count = 0;
+        }
+        sslExit();
+        std::string pem;
+        const auto* infos = reinterpret_cast<const SslBuiltInCertificateInfo*>(buf.data());
+        for (u32 i = 0; i < count && (i + 1) * sizeof(SslBuiltInCertificateInfo) <= buf.size(); i++) {
+            const auto& c = infos[i];
+            if (c.status != SslTrustedCertStatus_EnabledTrusted || !c.cert_data || c.cert_size == 0 || c.cert_size > buf.size()) continue;
+            const std::string b64 = Base64Encode(c.cert_data, size_t(c.cert_size));
+            pem += "-----BEGIN CERTIFICATE-----\n";
+            for (size_t at = 0; at < b64.size(); at += 64) pem += b64.substr(at, 64) + "\n";
+            pem += "-----END CERTIFICATE-----\n";
+        }
+        if (pem.empty()) return;
+        mkdir("sdmc:/switch/NXDock/tmp", 0777);
+        const std::string file = "sdmc:/switch/NXDock/tmp/authorities.pem";
+        if (FILE* f = std::fopen(file.c_str(), "wb")) {
+            const bool ok = std::fwrite(pem.data(), 1, pem.size(), f) == pem.size();
+            if (std::fclose(f) == 0 && ok) path = file;
+        }
+    });
+    return path;
+#else
+    return {}; // on the computer: curl's own authorities
+#endif
+}
 
 void SetSitePin(const std::string& url, const std::string& pin) {
     const std::string origin = http::Origin(url);
@@ -113,6 +162,13 @@ void SetSitePin(const std::string& url, const std::string& pin) {
     std::lock_guard lock(g_mutex);
     if (pin.empty()) g_sites.erase(origin);
     else g_sites[origin] = pin;
+}
+
+void RequireAuthority(const std::string& url) {
+    const std::string origin = http::Origin(url);
+    if (origin.empty() || !IsHttps(url)) return;
+    std::lock_guard lock(g_mutex);
+    g_authority.insert(origin);
 }
 
 void SetPin(const std::string& pin, const std::string& url) {
@@ -135,6 +191,7 @@ void Apply(void* handle, const std::string& url) {
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
     std::string pin;
+    bool authority = false;
     {
         std::lock_guard lock(g_mutex);
         const std::string here = http::Origin(url);
@@ -144,9 +201,16 @@ void Apply(void* handle, const std::string& url) {
             const auto it = g_sites.find(here);
             if (it != g_sites.end()) pin = it->second;
         }
+        authority = pin.empty() && g_authority.count(here);
     }
     if (!pin.empty()) {
         curl_easy_setopt(curl, CURLOPT_PINNEDPUBLICKEY, pin.c_str()); // copied by curl
+    } else if (authority) {
+        // no pin of its own: an authority the console trusts must vouch for it
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+        const std::string file = AuthorityFile();
+        if (!file.empty()) curl_easy_setopt(curl, CURLOPT_CAINFO, file.c_str()); // copied by curl
     }
 }
 

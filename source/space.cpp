@@ -1443,6 +1443,20 @@ bool GameCardInserted() {
     return in;
 }
 
+unsigned GameCardHandle() {
+    unsigned value = 0;
+    FsDeviceOperator op;
+    if (R_SUCCEEDED(fsOpenDeviceOperator(&op))) {
+        bool in = false;
+        FsGameCardHandle handle{};
+        if (R_SUCCEEDED(fsDeviceOperatorIsGameCardInserted(&op, &in)) && in && R_SUCCEEDED(fsDeviceOperatorGetGameCardHandle(&op, &handle))) {
+            value = handle.value;
+        }
+        fsDeviceOperatorClose(&op);
+    }
+    return value;
+}
+
 unsigned long long GameCard::Bytes() const {
     unsigned long long all = 0;
     for (const auto& c : contents) all += c.bytes;

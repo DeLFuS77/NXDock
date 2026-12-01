@@ -933,6 +933,7 @@ private:
     std::future<GameCard> m_card_read;
     GameCard m_card;
     bool m_card_in = false, m_card_nand = false;
+    unsigned m_card_handle = 0; // of the card read: another one swapped in between two looks is read again
     double m_card_polled = -100, m_card_at = -100;
     std::vector<char> m_card_pick;
     bool m_card_matched = false; // marked as the console has it, once it was read
@@ -1208,6 +1209,17 @@ private:
     // P6: the mods of the library, brought to the SD card when Cheats and mods opens a game
     void FetchLibraryMods(unsigned long long app);
     void FollowLibraryMods();
+    // a mod put in place or taken away, on a thread of its own (a mod of GBs held the screen, and
+    // the HOME button, for minutes); its end is followed on every frame
+    struct ModWork {
+        std::thread thread;
+        std::atomic<bool> running{false}, done{false};
+        bool install = false, ok = false;
+        std::string conflict, name;
+        unsigned long long app = 0;
+    };
+    ModWork m_mod_work;
+    void FollowModWork();
     std::thread m_mods_fetch;
     std::atomic<bool> m_mods_fetched{false};
     // asks the download of the mods of the library to stop: it is waited for on the thread of the

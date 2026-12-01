@@ -313,11 +313,9 @@ void App::UpdateMods(u64 down, u64 held) {
         return;
     }
     if (m_mods_focus >= int(m_mods.size())) return;
-    const auto& p = m_mods[size_t(m_mods_focus)];
-    if (p.on) {
-        if (!RemoveMod(p, m_mods_app, ContentsDir(m_mods_app), ModsStateDir())) fail(m.cm_failed_t, m.cm_failed_d, p.name);
-        else NoticeOk(m.cm_removed);
-    } else {
+    if (m_mod_work.running) return; // one at a time
+    const ModPackage p = m_mods[size_t(m_mods_focus)];
+    if (!p.on) {
         // the files of the package must fit, with the room every work leaves free: a large mod
         // filled the card before it failed, and every other work failed meanwhile
         long long free_bytes = -1, total_bytes = -1;
@@ -326,21 +324,53 @@ void App::UpdateMods(u64 down, u64 held) {
             fail(TrM().e_space_t, TrM().e_space_d, p.name + " \xC2\xB7 " + draw::Size(p.bytes));
             return;
         }
-        std::string conflict;
-        if (!InstallMod(p, m_mods_app, ContentsDir(m_mods_app), ModsStateDir(), conflict)) {
-            if (!conflict.empty()) {
-                fail(m.cm_conflict_t, m.cm_conflict_d, conflict);
-            } else {
-                // what was written goes again
-                RemoveMod(p, m_mods_app, ContentsDir(m_mods_app), ModsStateDir());
-                fail(m.cm_failed_t, m.cm_failed_d, p.name);
-            }
-        } else {
-            NoticeOk(m.cm_put);
-        }
     }
-    m_mods = ModPackages(ModsDir(), ModsStateDir(), m_mods_app);
-    AfterModsChanged();
+    // on a thread: the screen keeps drawing and HOME answers while a large mod is written
+    if (m_mod_work.thread.joinable()) m_mod_work.thread.join();
+    m_mod_work.install = !p.on;
+    m_mod_work.ok = false;
+    m_mod_work.conflict.clear();
+    m_mod_work.name = p.name;
+    m_mod_work.app = m_mods_app;
+    m_mod_work.done = false;
+    m_mod_work.running = true;
+    NoticeBusy(p.name);
+    m_mod_work.thread = std::thread([this, p, app = m_mods_app] {
+        if (m_mod_work.install) {
+            std::string conflict;
+            m_mod_work.ok = InstallMod(p, app, ContentsDir(app), ModsStateDir(), conflict);
+            // what was written goes again
+            if (!m_mod_work.ok && conflict.empty()) RemoveMod(p, app, ContentsDir(app), ModsStateDir());
+            m_mod_work.conflict = conflict;
+        } else {
+            m_mod_work.ok = RemoveMod(p, app, ContentsDir(app), ModsStateDir());
+        }
+        m_mod_work.done = true;
+    });
+}
+
+void App::FollowModWork() {
+    if (!m_mod_work.running || !m_mod_work.done) return;
+    if (m_mod_work.thread.joinable()) m_mod_work.thread.join();
+    m_mod_work.running = false;
+    const More& m = TrM();
+    const auto fail = [&](const char* title, const char* todo, const std::string& what) {
+        ErrorText e{title, what, todo, {}};
+        OpenDialog(DialogKind::VaultError);
+        m_dialog.single = true;
+        m_dialog.from = PackError(e);
+        m_dialog.text = m.t_mods;
+    };
+    if (!m_mod_work.ok) {
+        if (!m_mod_work.conflict.empty()) fail(m.cm_conflict_t, m.cm_conflict_d, m_mod_work.conflict);
+        else fail(m.cm_failed_t, m.cm_failed_d, m_mod_work.name);
+    } else {
+        NoticeOk(m_mod_work.install ? m.cm_put : m.cm_removed);
+    }
+    if (m_mods_app == m_mod_work.app) {
+        m_mods = ModPackages(ModsDir(), ModsStateDir(), m_mods_app);
+        AfterModsChanged();
+    }
 }
 
 

@@ -4,6 +4,7 @@
 // The queue: the jobs added, what the web and the library app send, updates that would stop a game, its screen.
 #include "app_shared.hpp"
 #include "queue_mark.hpp"
+#include "tls_pin.hpp"
 
 namespace nxdock {
 
@@ -109,6 +110,9 @@ InstallJob App::JobFor(const Game& g, const CatalogFile& f) {
     job.url = whole ? f.url : c.url + f.url;
     // a key goes only to the server it belongs to: a file elsewhere comes without it
     if (m_shop_active) job.key = http::SameOrigin(job.url, m_shop_url) ? m_shop_key : "";
+    // a file of the shop on another https server: an authority the console trusts must vouch for
+    // that server (the shop's own is pinned; a CDN is not, its key changes)
+    if (m_shop_active && !http::SameOrigin(job.url, m_shop_url)) tls::RequireAuthority(job.url);
     else job.key = (whole ? http::SameOrigin(job.url, c.url) : path) ? c.key : "";
     job.format = f.format;
     job.kind = f.kind;

@@ -58,8 +58,12 @@ void App::FollowCard() {
     if ((m_tab != Tab::More && !card_jobs) || m_time - m_card_polled < 1.5) return;
     m_card_polled = m_time;
     const bool in = GameCardInserted();
-    if (in == m_card_in) return;
+    const unsigned handle = in ? GameCardHandle() : 0;
+    // the same state, and the same card: nothing to do (a card swapped for another in the 1.5 s
+    // between two looks has another handle, and is read again)
+    if (in == m_card_in && (!in || handle == m_card_handle)) return;
     m_card_in = in;
+    m_card_handle = handle;
     if (in) {
         if (!m_card_read.valid()) m_card_read = std::async(std::launch::async, [] { return ReadGameCard(); });
         return;

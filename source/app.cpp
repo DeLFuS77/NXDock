@@ -286,6 +286,8 @@ void App::Exit() {
     if (m_prep_thread.joinable()) m_prep_thread.join();
     m_mods_cancel = true; // a download of mods stops at once
     if (m_mods_fetch.joinable()) m_mods_fetch.join();
+    // a mod being put in place ends (what it wrote is written down, so it can be taken away)
+    if (m_mod_work.thread.joinable()) m_mod_work.thread.join();
     if (m_lbl) lblExit();
     // a check or a download of a new version is let go
     m_updater.reset();
@@ -721,6 +723,7 @@ bool App::Frame() {
     FollowVerifyAll();    // every game checked when the library asks (P5)
     FollowPrepareRestore(); // the saves of a console got ready, each after its game (P3)
     FollowLibraryMods();  // the mods of the library, arrived (P6)
+    FollowModWork();      // a mod put in place or taken away, ended
     { perf::Timer t_("frame: FollowQueueAsk"); FollowQueueAsk(); }
     { perf::Timer t_("frame: FollowQueueWeb"); FollowQueueWeb(); }
     { perf::Timer t_("frame: CheckSdSpace"); CheckSdSpace(); }
@@ -1088,7 +1091,13 @@ void App::FollowFinish() {
     const bool busy = m_queue->Busy();
     if (!busy && m_queue_was_busy) {
         // the queue has just ended: what this batch did
-        for (const auto& j : m_queue->Jobs()) {
+        const auto jobs_now = m_queue->Jobs();
+        // the jobs counted before that are no longer in the queue are forgotten (one id was kept
+        // for every job of the session)
+        std::erase_if(m_counted_jobs, [&jobs_now](int id) {
+            return std::none_of(jobs_now.begin(), jobs_now.end(), [id](const InstallJob& j) { return j.id == id; });
+        });
+        for (const auto& j : jobs_now) {
             const bool ended = j.state == InstallJob::State::Done || j.state == InstallJob::State::Failed;
             if (!ended || std::find(m_counted_jobs.begin(), m_counted_jobs.end(), j.id) != m_counted_jobs.end()) {
                 continue;

@@ -49,6 +49,9 @@ std::shared_ptr<InstalledNsp> OpenInstalledNsp(unsigned long long id, unsigned v
 // game, and the update and DLC it brings, with their sizes) and its name; and its secure
 // partition as an NSP made as it is read, to install from it. Null without a card.
 bool GameCardInserted();
+// The handle of the game card in: another with every card put in, 0 without one. A card taken out
+// and another put in between two looks is told apart by it.
+unsigned GameCardHandle();
 struct GameCard {
     bool ok = false;            // read
     unsigned long long app = 0; // its game

@@ -28,6 +28,12 @@ void Apply(void* curl, const std::string& url);
 // that origin then needs that key. An empty pin forgets it.
 void SetSitePin(const std::string& url, const std::string& pin);
 
+// An https origin with no pin of its own that a certificate authority must vouch for: the files of
+// a shop kept on another server (a CDN). Its key is not pinned (a CDN changes it when its
+// certificate is renewed); it is checked against the authorities the console itself trusts, and a
+// connection they do not vouch for is refused.
+void RequireAuthority(const std::string& url);
+
 // Reads the public key of the app at an https address and gives its pin; empty on failure.
 std::string ReadPin(const std::string& url, std::string& error);
 // The same for any https address (`target` is asked as it is).
