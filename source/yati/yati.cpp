@@ -47,6 +47,17 @@ constexpr NcmStorageId NCM_STORAGE_IDS[]{
 };
 
 constexpr u32 KEYGEN_LIMIT = 0x20;
+
+// NXDock: the NCZ block holding a compressed offset. Blocks are read in order, so it is nearly
+// always the one after the block before: tried first, then the whole list (it was searched from
+// the start for every block, which with blocks of 16 KiB in a large game is minutes of CPU).
+std::vector<ncz::BlockInfo>::const_iterator NextBlock(const std::vector<ncz::BlockInfo>& blocks, const ncz::BlockInfo* current, u64 off) {
+    if (current && current >= blocks.data() && current < blocks.data() + blocks.size()) {
+        const auto next = blocks.cbegin() + (current - blocks.data()) + 1;
+        if (next != blocks.cend() && next->InRange(off)) return next;
+    }
+    return std::ranges::find_if(blocks, [off](const auto& e) { return e.InRange(off); });
+}
 // NXDock: more NCZ blocks than this (32 GiB in blocks of 16 KiB) means a damaged table.
 constexpr u64 NCZ_MAX_BLOCKS = 1ULL << 21;
 
@@ -1082,9 +1093,7 @@ Result Yati::decompressFuncInternal(ThreadData* t) {
                 if (parallel) {
                     if (!ncz_block || !ncz_block->InRange(decompress_buf_off)) {
                         block_offset = 0;
-                        auto it = std::ranges::find_if(t->ncz_blocks, [decompress_buf_off](auto& e){
-                            return e.InRange(decompress_buf_off);
-                        });
+                        auto it = NextBlock(t->ncz_blocks, ncz_block, decompress_buf_off);
                         if (it == t->ncz_blocks.cend()) {
                             log_write("[NCZ] no block at compressed offset %lld (blocks %zu, first %llu, last %llu)\n",
                                       (long long)decompress_buf_off, t->ncz_blocks.size(),
@@ -1129,9 +1138,7 @@ Result Yati::decompressFuncInternal(ThreadData* t) {
                     if (!ncz_block || !ncz_block->InRange(decompress_buf_off)) {
                         block_offset = 0;
                         log_write("[NCZ] looking for new block: %zu\n", decompress_buf_off);
-                        auto it = std::ranges::find_if(t->ncz_blocks, [decompress_buf_off](auto& e){
-                            return e.InRange(decompress_buf_off);
-                        });
+                        auto it = NextBlock(t->ncz_blocks, ncz_block, decompress_buf_off);
 
                         R_UNLESS(it != t->ncz_blocks.cend(), Result_YatiNczBlockNotFound);
                         log_write("[NCZ] found new block: %zu off: %zd size: %zd\n", decompress_buf_off, it->offset, it->size);
