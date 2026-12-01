@@ -249,6 +249,18 @@ int main(int argc, char** argv) {
         CHECK(!BuildIvfc(hashes, tight, sha, levels, master));
     }
 
+    {
+        // more sets than the first node can point to: no table, never one with the starts of
+        // the sets written into the first set
+        const size_t most = (kNode - 0x10) / 8;
+        std::vector<Entry> many(most * kPerSet);
+        for (size_t i = 0; i < many.size(); i++) many[i].virt = uint64_t(i) * 0x10000;
+        CHECK(!BuildTable(many, many.size() * 0x10000ull).empty());
+        many.resize(most * kPerSet + 1);
+        many.back().virt = uint64_t(many.size() - 1) * 0x10000;
+        CHECK(BuildTable(many, many.size() * 0x10000ull).empty());
+    }
+
     if (failures) std::printf("%d failed\n", failures);
     else std::printf("romfs_lz4: all passed (%.1f%% of %llu MB stored)\n", 100.0 * double(p.table_offset) / double(size), (unsigned long long)(size >> 20));
     return failures ? 1 : 0;

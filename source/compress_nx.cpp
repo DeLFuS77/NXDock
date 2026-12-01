@@ -1413,6 +1413,12 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
     log_write("[NXDock] %016llX: %llu bytes held again stored once (%llu found away from where blocks are cut)\n",
               (unsigned long long)g.key.id, (unsigned long long)again_stats.blocks_again, (unsigned long long)again_stats.moved_again);
     const auto table = lz4pack::BuildTable(sizes.entries, virt);
+    if (table.empty()) {
+        drop_once();
+        log_write("[NXDock] %016llX: too many blocks for one table\n", (unsigned long long)g.key.id);
+        error = Packed(m.cz_unsupported_t, m.cz_unsupported_d);
+        return;
+    }
     const u64 stored = sizes.table_offset + table.size();
     hasher.Feed(table.data(), table.size());
     std::vector<u8> data_hashes = hasher.Finish();
@@ -2270,6 +2276,10 @@ bool Compressor::StartCompress(unsigned long long app, const std::string& name, 
                 error = Packed(m.cz_failed_t, m.cz_failed_d, rc);
                 return;
             }
+            // NXDock: memory that runs out on the way (a large table read from the game, a damaged
+            // spare) ends this game with an error instead of ending NXDock: the original is only
+            // deleted at the very end, so what was there stays
+            try {
             for (const auto sid : {NcmStorageId_SdCard, NcmStorageId_BuiltInUser}) {
                 Storage s(sid);
                 GameContents g;
@@ -2289,6 +2299,11 @@ bool Compressor::StartCompress(unsigned long long app, const std::string& name, 
                     std::lock_guard lock(m_mutex);
                     m_view.dlc = n;
                 });
+                return;
+            }
+            } catch (const std::bad_alloc&) {
+                log_write("[NXDock] %016llX: out of memory\n", (unsigned long long)app);
+                error = Packed(m.cz_failed_t, m.cz_failed_d, Result_OutOfMemory);
                 return;
             }
             log_write("[NXDock] %016llX: not found installed\n", (unsigned long long)app);

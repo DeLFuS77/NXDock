@@ -152,6 +152,9 @@ bool Pack(uint64_t virt_size, int level, uint32_t min_gain, const ReadFn& read, 
 
 std::vector<uint8_t> BuildTable(const std::vector<Entry>& entries, uint64_t virt_end) {
     const size_t sets = (entries.size() + kPerSet - 1) / kPerSet;
+    // the first node holds where every set starts, 8 bytes each after its 16 of head: past that,
+    // the starts were written into the first set (a table broken and taken as good)
+    if (sets > (kNode - 0x10) / 8) return {};
     std::vector<uint8_t> t((1 + sets) * kNode, 0);
     // the first node: how many sets, where the tree ends, and where each set starts
     Put32(t.data() + 0, 0);
