@@ -48,8 +48,10 @@ struct FakeCable : Transport {
         else t.erase(t.begin(), t.begin() + long(n));
         return true;
     }
+    int answers_before_zlp = 0; // answers written while a transfer of no bytes waited to be read
     bool Write(const void* buf, size_t size) override {
         const auto* p = static_cast<const uint8_t*>(buf);
+        if (size >= 12 && p[4] == 3 && !in.empty() && in.front().empty()) answers_before_zlp++;
         out.emplace_back(p, p + size);
         return true;
     }
@@ -577,6 +579,36 @@ int main(int argc, char** argv) {
         CHECK(Ask(r2, c2, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(data.begin(), data.end()))}).code == RespOk);
         CHECK(behind->got == data);
         CHECK(std::count(c2.sizes.begin(), c2.sizes.end(), size_t(2048)) == 3);
+    }
+
+    // data ending on a whole packet: its transfer of no bytes is read before the answer, over USB 2
+    // and USB 3, in one transfer with its header and in two; any other length reads nothing more
+    {
+        FakeCable c3;
+        auto into = std::make_shared<Behind>();
+        Responder r3(c3, {into}, "NXDock");
+        CHECK(Ask(r3, c3, OpOpenSession, {1}).code == RespOk);
+        const uint32_t id = StorageId(0);
+        struct Case {
+            size_t packet, size;
+            bool zlp;
+        };
+        const Case cases[] = {{512, 500, true}, {1024, 1012, true}, {1024, 2036, true}, {1024, 500, false}, {512, 1012, true}, {1024, 3000, false}};
+        for (const auto& k : cases) {
+            c3.packet = k.packet;
+            into->got.clear();
+            CHECK(Ask(r3, c3, OpSendObjectPropList, {id, 0xFFFFFFFF, 0x3000, 0, uint32_t(k.size)},
+                      {Container(2, OpSendObjectPropList, {}, NameProps("zlp.nsz").Bytes())}).code == RespOk);
+            std::vector<std::vector<uint8_t>> phase = {Container(2, OpSendObject, {}, std::vector<uint8_t>(k.size, 5))};
+            if (k.zlp) phase.push_back({});
+            c3.answers_before_zlp = 0;
+            CHECK(Ask(r3, c3, OpSendObject, {}, phase).code == RespOk);
+            CHECK(c3.answers_before_zlp == 0);
+            CHECK(c3.in.empty());
+            CHECK(into->got.size() == k.size);
+            // the session goes on
+            CHECK(Ask(r3, c3, OpGetStorageIDs, {}).code == RespOk);
+        }
     }
 
     // the command is waited for without a limit; the data of a file inside it may time out (a copy

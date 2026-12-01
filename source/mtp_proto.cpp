@@ -196,6 +196,7 @@ bool Responder::ReadExact(void* buf, size_t size) {
         m_left_pos = m_left_len = 0;
         if (!m_usb.Read(m_left.get(), want, &got)) return false;
         m_left_len = got; // a transfer of no bytes (the end of a data phase) is simply passed over
+        m_last_full = got == want;
     }
     return true;
 }
@@ -680,6 +681,7 @@ bool Responder::SendObject() {
                 m_pending = {};
                 return false;
             }
+            m_last_full = got == want;
             if (got == 0) continue;
         }
         const size_t keep = size_t(std::min<uint64_t>(got, room));
@@ -691,6 +693,18 @@ bool Responder::SendObject() {
     ok = m_pending.sink->Close(ok) && ok;
     m_pending.sink.reset();
     m_pending.valid = false;
+    // data that ended on a whole packet is closed by the computer with a transfer of no bytes: it
+    // is read before the answer, as a computer may not read the answer until that transfer is
+    // taken (the fork of libhaze Sphaira uses does the same). Over 4 GB (0xFFFFFFFF) the length
+    // is not in the header and the computer is left to it.
+    const size_t packet = std::max<size_t>(m_usb.PacketSize(), 1);
+    if (len != 0xFFFFFFFF && (12 + coming) % packet == 0 && m_last_full && !Left()) {
+        size_t got = 0;
+        if (!m_usb.Read(buf.data(), packet, &got)) return false;
+        m_last_full = got == packet;
+        // not the transfer of no bytes (a computer that does not send it): the next command
+        if (got) PutBack(buf.data(), got);
+    }
     return Respond(ok ? RespOk : RespIncompleteTransfer);
 }
 

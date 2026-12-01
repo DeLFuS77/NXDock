@@ -200,6 +200,9 @@ private:
     // bytes read too soon (the header of the next command) given back, in front of the rest
     void PutBack(const uint8_t* p, size_t n);
     size_t SlowRead() const; // a read while the receiver of a file is behind
+    // the last read from the cable got all it asked for: a transfer that ended on a whole packet
+    // still has its transfer of no bytes to come
+    bool m_last_full = false;
     bool m_session = false;
     uint32_t m_tid = 0;
     uint32_t m_next_handle = 1;
