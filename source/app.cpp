@@ -279,6 +279,7 @@ void App::Exit() {
     if (m_ntp_thread.joinable()) m_ntp_thread.join(); // the time asked ends within 3 seconds
     if (m_prefs_thread.joinable()) m_prefs_thread.join();
     if (m_prep_thread.joinable()) m_prep_thread.join();
+    m_mods_cancel = true; // a download of mods stops at once
     if (m_mods_fetch.joinable()) m_mods_fetch.join();
     if (m_lbl) lblExit();
     // a check or a download of a new version is let go

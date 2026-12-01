@@ -665,7 +665,8 @@ void App::DrawConsolePage(NVGcontext* vg, const Space::View& v) {
 
     // the check of this game, when one was asked for from its page (1A)
     const bool checked = m_console_check == a.app_id && m_queue;
-    const auto cv = checked ? m_queue->GetVerify() : InstallQueue::VerifyView{};
+    auto cv = checked ? m_queue->GetVerify() : InstallQueue::VerifyView{};
+    if (cv.app != a.app_id) cv = {}; // the check going on is another game's (the library's round)
     if (checked && cv.done && IsCancelled(cv.rc)) m_console_check = 0; // stopped: as before
     const float pitch = 56, panel_h = 84;
     const int visible = std::max(1, int((650 - top - (checked ? panel_h + 8 : 40)) / pitch));
@@ -932,7 +933,7 @@ void App::UpdateConsole(u64 down, u64 held) {
     for (const auto& a : v.apps) {
         if (a.app_id == m_console_app) found = &a;
     }
-    const bool checking = m_console_check == m_console_app && m_queue && m_queue->GetVerify().running;
+    const bool checking = m_console_check == m_console_app && m_queue && m_queue->GetVerify().running && m_queue->GetVerify().app == m_console_app;
     if (down & HidNpadButton_B) {
         if (checking) {
             m_queue->CancelVerify(); // stops the check; the page stays
@@ -951,7 +952,7 @@ void App::UpdateConsole(u64 down, u64 held) {
     bool repair = false;
     if (m_console_check == m_console_app && m_queue && !ConsoleRepairBlock(m_console_app)) {
         const auto cv = m_queue->GetVerify();
-        if (cv.done && R_SUCCEEDED(cv.rc)) {
+        if (cv.done && R_SUCCEEDED(cv.rc) && cv.app == m_console_app) {
             for (const auto& c : cv.result) repair = repair || !c.bad.empty();
         }
     }
@@ -1078,7 +1079,7 @@ void App::RepairConsoleGame() {
     if (!m_queue || m_console_check != m_console_app) return;
     const auto v = m_queue->GetVerify();
     const Game* g = LibraryGame(m_console_check);
-    if (!v.done || !g || ConsoleRepairBlock(m_console_check)) return;
+    if (!v.done || v.app != m_console_check || !g || ConsoleRepairBlock(m_console_check)) return;
     // only the damaged parts come from the library, as from the page of a game of the library
     std::vector<InstallJob> jobs;
     if (!RepairJobsFor(*g, v, jobs)) {

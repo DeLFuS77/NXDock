@@ -195,6 +195,9 @@ public:
 
     // Checks every part of a game on the queue's thread; false while something installs.
     struct VerifyView {
+        // the game checked: there is one check at a time, asked for by a page, a dialog or the
+        // library's round, and each of them reads only its own
+        u64 app = 0;
         bool running = false, done = false;
         u64 bytes_done = 0, bytes = 0;
         u32 parts_done = 0, parts = 0;

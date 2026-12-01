@@ -481,17 +481,23 @@ bool Covers::Thumb(const std::string& path, unsigned char* out) {
 bool DecodePicture(const std::string& path, int max_w, int max_h, std::vector<unsigned char>& rgba, int& w, int& h, int& src_w, int& src_h) {
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return false;
+    // a picture of more than 64 MB is not one to show here; the file is read in one go, into a
+    // buffer of its size (not one that grows by doubling)
     std::vector<unsigned char> bytes;
-    unsigned char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
-        bytes.insert(bytes.end(), buf, buf + n);
-        if (bytes.size() > (64u << 20)) break; // a picture of more than 64 MB is not one to show here
+    long size = -1;
+    if (std::fseek(f, 0, SEEK_END) == 0) size = std::ftell(f);
+    if (size <= 0 || size > long(64u << 20) || std::fseek(f, 0, SEEK_SET) != 0) {
+        std::fclose(f);
+        return false;
     }
+    bytes.resize(size_t(size));
+    const bool read = std::fread(bytes.data(), 1, bytes.size(), f) == bytes.size();
     std::fclose(f);
     int iw = 0, ih = 0, comp = 0;
-    if (bytes.empty() || bytes.size() > (64u << 20) || !stbi_info_from_memory(bytes.data(), int(bytes.size()), &iw, &ih, &comp)) return false;
-    if (iw <= 0 || ih <= 0 || iw > 16384 || ih > 16384) return false;
+    if (!read || !stbi_info_from_memory(bytes.data(), int(bytes.size()), &iw, &ih, &comp)) return false;
+    // at most 24 million pixels (96 MB once decoded, a photo of a phone): one of 16384 x 16384 took
+    // 1 GB with the buffers of the decoder, more than NXDock has as an applet
+    if (iw <= 0 || ih <= 0 || iw > 16384 || ih > 16384 || (long long)iw * ih > 24ll * 1000 * 1000) return false;
     int channels = 0;
     unsigned char* pixels = stbi_load_from_memory(bytes.data(), int(bytes.size()), &iw, &ih, &channels, 4);
     if (!pixels) return false;
