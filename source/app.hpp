@@ -439,6 +439,7 @@ private:
         std::thread thread;
         std::mutex mutex;
         bool done = false, found = false;
+        bool on = false; // the file of the game holds these cheats
         std::vector<std::string> names;
         std::string build, text;
     };

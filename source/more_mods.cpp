@@ -77,18 +77,20 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
         std::lock_guard lock(m_cheats.mutex);
         m_cheats.done = false;
         m_cheats.found = false;
+        m_cheats.on = false;
         m_cheats.names.clear();
         m_cheats.build.clear();
         m_cheats.text.clear();
     }
     const Config c = m_link.CurrentConfig();
     if (!c.Linked()) {
+        std::lock_guard lock(m_cheats.mutex);
         m_cheats.done = true;
         return;
     }
     const std::string url = c.url + "/install/cheats/" + Hex(app_id) + "?version=" + std::to_string(m_mods_version);
     const std::string key = c.key;
-    m_cheats.thread = std::thread([this, url, key] {
+    m_cheats.thread = std::thread([this, url, key, app_id] {
         const auto r = http::GetLarge(url, key, 10000, 4 * 1024 * 1024);
         std::lock_guard lock(m_cheats.mutex);
         m_cheats.done = true;
@@ -103,11 +105,13 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
         yyjson_arr_foreach(yyjson_obj_get(root, "names"), i, n, v) {
             if (yyjson_get_str(v)) m_cheats.names.push_back(yyjson_get_str(v));
         }
-        if (build && text && std::string(build).size() == 16) {
-            m_cheats.build = build;
-            for (auto& ch : m_cheats.build) ch = char(std::toupper((unsigned char)ch));
+        // the build ID becomes part of a path on the SD card: 16 hexadecimal digits or nothing
+        const std::string checked = build ? CheatBuild(build) : std::string();
+        if (!checked.empty() && text) {
+            m_cheats.build = checked;
             m_cheats.text = text;
             m_cheats.found = true;
+            m_cheats.on = CheatsOn(CheatFile(app_id, checked), m_cheats.text);
         }
         yyjson_doc_free(doc);
     });
@@ -154,14 +158,13 @@ void App::DrawMods(NVGcontext* vg) {
     char head[96];
     std::snprintf(head, sizeof(head), m.cm_cheats_head_fmt, VersionText(m_mods_version).c_str());
     draw::Section(vg, t, lx, 138, head);
-    bool found, done;
-    std::string build;
+    bool found, done, on;
     int count;
     {
         std::lock_guard lock(m_cheats.mutex);
         found = m_cheats.found;
         done = m_cheats.done;
-        build = m_cheats.build;
+        on = m_cheats.on;
         count = int(m_cheats.names.size());
     }
     const bool linked = m_link.CurrentConfig().Linked();
@@ -177,7 +180,7 @@ void App::DrawMods(NVGcontext* vg) {
         else if (!found) std::snprintf(sub, sizeof(sub), "%s", m.cm_no_cheats);
         else std::snprintf(sub, sizeof(sub), m.cm_cheats_count_fmt, count);
         ui::Text(vg, lx + 18, y + 44, 13, t.muted, sub);
-        if (found) draw::Toggle(vg, t, lx + cw - 72, y + 32, Exists(CheatFile(m_mods_app, build)), "cheats");
+        if (found) draw::Toggle(vg, t, lx + cw - 72, y + 32, on, "cheats");
         if (found) {
             std::lock_guard lock(m_cheats.mutex);
             for (int i = 0; i < int(m_cheats.names.size()) && i < 7; i++) {
@@ -250,28 +253,27 @@ void App::UpdateMods(u64 down, u64 held) {
     };
     if (m_mods_side == 0) {
         std::string build, text;
+        bool on;
         {
             std::lock_guard lock(m_cheats.mutex);
             if (!m_cheats.found) return;
             build = m_cheats.build;
             text = m_cheats.text;
+            on = m_cheats.on;
         }
+        // only the file NXDock put is taken away; one of the user's own is kept as .bak
+        // while ours is there, and comes back when ours goes
         const std::string path = CheatFile(m_mods_app, build);
-        if (Exists(path)) {
-            std::remove(path.c_str());
-            NoticeOk(m.cm_removed);
-            return;
-        }
-        MakeDirs(path);
-        FILE* f = std::fopen(path.c_str(), "wb");
-        const bool ok = f && std::fwrite(text.data(), 1, text.size(), f) == text.size();
-        if (f) std::fclose(f);
+        const bool ok = on ? TakeCheats(path) : PutCheats(path, text);
         if (!ok) {
-            std::remove(path.c_str());
             fail(m.cm_failed_t, m.cm_failed_d, path);
             return;
         }
-        NoticeOk(m.cm_put);
+        {
+            std::lock_guard lock(m_cheats.mutex);
+            m_cheats.on = !on;
+        }
+        NoticeOk(on ? m.cm_removed : m.cm_put);
         return;
     }
     if (m_mods_focus >= int(m_mods.size())) return;

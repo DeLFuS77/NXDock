@@ -164,6 +164,68 @@ std::string ContentsDir(unsigned long long title_id) {
     return "sdmc:/atmosphere/contents/" + Hex(title_id);
 }
 
+std::string CheatBuild(const std::string& build) {
+    if (!IsHex16(build)) return {};
+    return AsciiUpper(build);
+}
+
+namespace {
+
+bool FileExists(const std::string& p) {
+    struct stat st{};
+    return stat(p.c_str(), &st) == 0;
+}
+
+// The whole file, when it is no bigger than `max`.
+bool ReadSmall(const std::string& path, size_t max, std::string& out) {
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    out.clear();
+    char buf[4096];
+    size_t n;
+    bool ok = true;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
+        if (out.size() + n > max) { ok = false; break; }
+        out.append(buf, n);
+    }
+    std::fclose(f);
+    return ok;
+}
+
+} // namespace
+
+bool CheatsOn(const std::string& path, const std::string& text) {
+    std::string have;
+    return ReadSmall(path, text.size(), have) && have == text;
+}
+
+bool PutCheats(const std::string& path, const std::string& text) {
+    const std::string bak = path + ".bak";
+    bool moved = false;
+    if (FileExists(path)) {
+        if (CheatsOn(path, text)) return true;
+        // a file of the user's own: kept aside, unless an older one is already kept there
+        if (FileExists(bak) || std::rename(path.c_str(), bak.c_str()) != 0) return false;
+        moved = true;
+    }
+    MakeDirs(path);
+    FILE* f = std::fopen(path.c_str(), "wb");
+    bool ok = f && std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    if (f && std::fclose(f) != 0) ok = false;
+    if (!ok) {
+        std::remove(path.c_str());
+        if (moved) std::rename(bak.c_str(), path.c_str());
+    }
+    return ok;
+}
+
+bool TakeCheats(const std::string& path) {
+    if (FileExists(path) && std::remove(path.c_str()) != 0) return false;
+    const std::string bak = path + ".bak";
+    if (FileExists(bak)) return std::rename(bak.c_str(), path.c_str()) == 0;
+    return true;
+}
+
 std::string ModTarget(const std::string& entry, unsigned long long title_id) {
     if (!zip::SafeName(entry) || entry.back() == '/') return {};
     auto parts = Split(entry);

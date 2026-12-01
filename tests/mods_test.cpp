@@ -95,6 +95,25 @@ int main() {
     std::system(("mkdir -p " + contents + "/romfs/tex && echo mine > " + contents + "/romfs/tex/b.bin").c_str());
     if (hd) CHECK(!InstallMod(*hd, id, contents, state, conflict) && conflict == "romfs/tex/b.bin");
 
+    {
+        // the build ID of cheats from the library is a file name: 16 hex digits or nothing
+        CHECK(CheatBuild("0123456789abcdef") == "0123456789ABCDEF");
+        CHECK(CheatBuild("../../../../XXXX").empty());
+        CHECK(CheatBuild("0123456789ABCDEG").empty());
+        CHECK(CheatBuild("0123456789ABCDEF0").empty());
+        CHECK(CheatBuild("").empty());
+        // a file of the user's own is never deleted: it is kept aside while ours is there
+        std::system("rm -rf /tmp/mods_cheats && mkdir -p /tmp/mods_cheats");
+        const std::string f = "/tmp/mods_cheats/cheats/0123456789ABCDEF.txt";
+        CHECK(!CheatsOn(f, "[ours]"));
+        CHECK(PutCheats(f, "[ours]") && CheatsOn(f, "[ours]"));
+        CHECK(TakeCheats(f) && !Exists(f));
+        if (FILE* u = std::fopen(f.c_str(), "w")) { std::fputs("[mine]", u); std::fclose(u); }
+        CHECK(!CheatsOn(f, "[ours]"));
+        CHECK(PutCheats(f, "[ours]") && CheatsOn(f, "[ours]") && Exists(f + ".bak"));
+        CHECK(TakeCheats(f) && CheatsOn(f, "[mine]") && !Exists(f + ".bak"));
+        CHECK(!CheatsOn(f, "[mine]x")); // a longer text is not the same
+    }
     if (failures) {
         std::printf("mods_test: %d failures\n", failures);
         return 1;

@@ -50,6 +50,18 @@ struct ModsAtRisk {
 ModsAtRisk ModsAtRiskFor(const std::string& atmosphere, unsigned long long title_id, const std::string& old_build,
                          const std::string& new_build);
 
+// The build ID the library sends with its cheats, made a file name: exactly 16 hexadecimal
+// digits, in capitals. Anything else gives an empty string, so a reply like "../../../../XXXX"
+// never leaves the cheats folder.
+std::string CheatBuild(const std::string& build);
+
+// The cheats of the library in <build>.txt. They count as on only when the file holds the text
+// of the library: a file of the user's own with that name is not NXDock's. Putting ours moves
+// the user's aside to <file>.bak, and taking ours away puts it back; it is never deleted.
+bool CheatsOn(const std::string& path, const std::string& text);
+bool PutCheats(const std::string& path, const std::string& text);
+bool TakeCheats(const std::string& path);
+
 // sdmc:/switch/NXDock/mods and its state folder, and sdmc:/atmosphere/contents/<id>.
 std::string ModsDir();
 std::string ModsStateDir();
