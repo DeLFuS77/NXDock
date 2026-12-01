@@ -47,6 +47,14 @@ void Push::Answer(const std::string& id, bool accepted, const std::string& resul
     m_cv.notify_all();
 }
 
+void Push::Post(const std::string& path, std::string json) {
+    {
+        std::lock_guard lock(m_mutex);
+        m_posts.push_back({path, std::move(json)});
+    }
+    m_cv.notify_all();
+}
+
 void Push::SendInventory(std::string json) {
     {
         std::lock_guard lock(m_mutex);

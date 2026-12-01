@@ -70,6 +70,116 @@ FsSaveDataAttribute Attribute(const unsigned char uid[16], unsigned long long ap
     return attr;
 }
 
+// ---- a save made when there is none, and grown when a copy does not fit (2A, B5 of 01/12) ----
+
+// The save of a user, of the console or BCAT, by its id; 0 when the console has none.
+u64 SaveIdOf(const unsigned char uid[16], unsigned long long app_id, int kind) {
+    FsSaveDataInfoReader reader;
+    if (R_FAILED(fsOpenSaveDataInfoReader(&reader, FsSaveDataSpaceId_User))) return 0;
+    const u8 type = kind == 1 ? FsSaveDataType_Device : kind == 2 ? FsSaveDataType_Bcat : FsSaveDataType_Account;
+    u64 id = 0;
+    FsSaveDataInfo info[32];
+    while (!id) {
+        s64 n = 0;
+        if (R_FAILED(fsSaveDataInfoReaderRead(&reader, info, 32, &n)) || n == 0) break;
+        for (s64 i = 0; i < n && !id; i++) {
+            if (info[i].application_id != app_id || info[i].save_data_type != type) continue;
+            if (kind == 0 && std::memcmp(&info[i].uid, uid, 16) != 0) continue;
+            id = info[i].save_data_id;
+        }
+    }
+    fsSaveDataInfoReaderClose(&reader);
+    return id;
+}
+
+// What the game asks its saves to be made with, from its control data.
+bool SaveSizes(unsigned long long app_id, int kind, s64& size, s64& journal, u64& owner) {
+    if (R_FAILED(nsInitialize())) return false;
+    auto control = std::make_unique<NsApplicationControlData>();
+    u64 got = 0;
+    bool ok = false;
+    for (const auto source : {NsApplicationControlSource_CacheOnly, NsApplicationControlSource_Storage}) {
+        if (R_SUCCEEDED(nsGetApplicationControlData(source, app_id, control.get(), sizeof(*control), &got)) && got >= sizeof(control->nacp)) {
+            ok = true;
+            break;
+        }
+    }
+    nsExit();
+    if (!ok) return false;
+    const NacpStruct& n = control->nacp;
+    owner = n.save_data_owner_id ? n.save_data_owner_id : app_id;
+    if (kind == 1) {
+        size = s64(n.device_save_data_size);
+        journal = s64(n.device_save_data_journal_size);
+    } else if (kind == 2) {
+        size = s64(n.bcat_delivery_cache_storage_size);
+        journal = s64(n.bcat_delivery_cache_storage_size);
+        owner = 0x010000000000000CULL; // BCAT saves belong to bcat
+    } else {
+        size = s64(n.user_account_save_data_size);
+        journal = s64(n.user_account_save_data_journal_size);
+    }
+    return size > 0;
+}
+
+// Room for `need` bytes and a little more, in whole MiB (saves grow in blocks).
+s64 RoomFor(unsigned long long need, s64 at_least) {
+    const s64 mib = 1 << 20;
+    const s64 want = s64(need + need / 8) + mib;
+    return std::max(at_least, (want + mib - 1) / mib * mib);
+}
+
+// The save made empty, with the sizes the game asks for (larger when the copy needs it).
+Result MakeSave(const unsigned char uid[16], unsigned long long app_id, int kind, unsigned long long need) {
+    s64 size = 0, journal = 0;
+    u64 owner = 0;
+    R_UNLESS(SaveSizes(app_id, kind, size, journal, owner), Result_UnknownContainer);
+    if (u64(size) < need) size = RoomFor(need, size);
+    FsSaveDataAttribute attr = Attribute(uid, app_id, kind);
+    FsSaveDataCreationInfo info{};
+    info.save_data_size = size;
+    info.journal_size = journal;
+    info.available_size = 0x4000;
+    info.owner_id = owner;
+    info.save_data_space_id = FsSaveDataSpaceId_User;
+    FsSaveDataMetaInfo meta{};
+    if (kind != 2) {
+        // the thumbnail of the HOME menu's data management, as the system makes it
+        meta.size = 0x40060;
+        meta.type = FsSaveDataMetaType_Thumbnail;
+    }
+    const Result rc = fsCreateSaveDataFileSystem(&attr, &info, &meta);
+    log_write("[NXDock] save of %016llX made (kind %d, %lld bytes): 0x%X\n", app_id, kind, (long long)size, rc);
+    return rc;
+}
+
+// A save too small for a copy grows to hold it (only ever larger).
+Result GrowSave(const unsigned char uid[16], unsigned long long app_id, int kind, unsigned long long need) {
+    FsFileSystem fs;
+    const FsSaveDataAttribute attr = Attribute(uid, app_id, kind);
+    if (R_FAILED(fsOpenSaveDataFileSystem(&fs, FsSaveDataSpaceId_User, &attr))) R_SUCCEED(); // none: made elsewhere
+    s64 room = 0;
+    char root[FS_MAX_PATH] = "/";
+    const bool known = R_SUCCEEDED(fsFsGetTotalSpace(&fs, root, &room));
+    fsFsClose(&fs);
+    if (!known || need <= u64(room)) R_SUCCEED();
+    const u64 id = SaveIdOf(uid, app_id, kind);
+    R_UNLESS(id != 0, Result_NotEnoughSpace);
+    s64 size = 0, journal = 0;
+    u64 owner = 0;
+    if (!SaveSizes(app_id, kind, size, journal, owner)) journal = s64(need);
+    const s64 grown = RoomFor(need, room);
+    const Result rc = fsExtendSaveDataFileSystem(FsSaveDataSpaceId_User, id, grown, std::max<s64>(journal, grown / 4));
+    log_write("[NXDock] save of %016llX grown to %lld bytes: 0x%X\n", app_id, (long long)grown, rc);
+    return rc;
+}
+
+// The save made for a restore that then failed goes away again.
+void DropMadeSave(const unsigned char uid[16], unsigned long long app_id, int kind) {
+    const FsSaveDataAttribute attr = Attribute(uid, app_id, kind);
+    fsDeleteSaveDataFileSystemBySaveDataAttribute(FsSaveDataSpaceId_User, &attr);
+}
+
 // Every file and folder of a save, with its path from the root ("/").
 Result Walk(FsFileSystem* fs, const std::string& dir, std::vector<std::pair<std::string, s64>>& out) {
     FsDir d;
@@ -146,6 +256,8 @@ Result ZipToSave(const unsigned char uid[16], unsigned long long app_id, const s
         R_UNLESS(total <= kMaxSave, Result_NotEnoughSpace);
         if (!e.Folder()) R_UNLESS(r.Extract(e, [](const void*, size_t) { return true; }), Result_UnknownContainer);
     }
+    // a save too small for the copy grows first (B5 of 01/12)
+    R_TRY(GrowSave(uid, app_id, kind, total));
     FsFileSystem fs;
     const FsSaveDataAttribute attr = Attribute(uid, app_id, kind);
     R_TRY(fsOpenSaveDataFileSystem(&fs, FsSaveDataSpaceId_User, &attr));
@@ -459,6 +571,14 @@ std::string RestoreFromSd(const Vault::User& user, int kind, unsigned long long 
                           const std::function<void(unsigned long long, unsigned long long)>& restoring) {
     const More& m = TrM();
     std::string before;
+    if (!Vault::SaveExists(user.uid, app_id, kind)) {
+        // no save yet (2A of 01/12): made empty, the copy goes on it; if that fails it goes away
+        Result rc = MakeSave(user.uid, app_id, kind, 0);
+        if (R_FAILED(rc)) return VaultError(m.v_no_save, m.v_no_save_d, rc);
+        rc = ZipToSave(user.uid, app_id, zip, restoring, kind);
+        if (R_FAILED(rc)) DropMadeSave(user.uid, app_id, kind);
+        return R_SUCCEEDED(rc) ? std::string{} : VaultError(m.v_restore_failed, m.v_restore_failed_d, rc);
+    }
     Result rc = BackupToSd(user, kind, app_id, 0, before_note, false, copying, &before);
     if (R_FAILED(rc)) return VaultError(m.v_no_save, m.v_no_save_d, rc);
     rc = ZipToSave(user.uid, app_id, zip, restoring, kind);
@@ -681,6 +801,20 @@ bool Vault::StartRestore(const std::string& url, const std::string& key, const U
             Done(HttpError(r), true);
             return;
         }
+        // no save yet (2A of 01/12): made empty, the copy goes on it, nothing to keep from before
+        if (!SaveExists(user.uid, app_id, kind)) {
+            Result made = MakeSave(user.uid, app_id, kind, 0);
+            if (R_FAILED(made)) {
+                std::remove(in.c_str());
+                Done(VaultError(m.v_no_save, m.v_no_save_d, made), true);
+                return;
+            }
+            made = ZipToSave(user.uid, app_id, in, [this](u64 d, u64 t) { Progress(d, t, Stage::Restoring); }, kind);
+            std::remove(in.c_str());
+            if (R_FAILED(made)) DropMadeSave(user.uid, app_id, kind);
+            Done(R_SUCCEEDED(made) ? std::string{} : VaultError(m.v_restore_failed, m.v_restore_failed_d, made), true);
+            return;
+        }
         // 2. the save it replaces, to the library first
         Progress(0, 0, Stage::Copying);
         Result rc = SaveToZip(user.uid, app_id, before, [this](u64 d, u64 t) { Progress(d, t, Stage::Copying); }, kind);
@@ -705,6 +839,15 @@ bool Vault::StartRestore(const std::string& url, const std::string& key, const U
         std::remove(in.c_str());
         Done(R_SUCCEEDED(rc) ? std::string{} : RestoreFailed(user.uid, app_id, kind, before, rc), true);
     });
+    return true;
+}
+
+
+bool Vault::SaveExists(const unsigned char uid[16], unsigned long long app_id, int kind) {
+    FsFileSystem fs;
+    const FsSaveDataAttribute attr = Attribute(uid, app_id, kind);
+    if (R_FAILED(fsOpenSaveDataFileSystem(&fs, FsSaveDataSpaceId_User, &attr))) return false;
+    fsFsClose(&fs);
     return true;
 }
 

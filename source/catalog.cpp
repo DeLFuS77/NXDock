@@ -154,6 +154,7 @@ bool ParseCatalog(const std::string& json, std::vector<Game>& out) {
             file.name = Str(f, "name");
             file.dlc_name = Str(f, "dlcName");
             file.format = Str(f, "format");
+            file.storage = Str(f, "storage");
             file.url = Str(f, "url");
             const std::string kind = Str(f, "kind");
             file.kind = kind == "update" ? CatalogFile::Kind::Update : kind == "dlc" ? CatalogFile::Kind::Dlc : CatalogFile::Kind::Game;
@@ -218,6 +219,10 @@ bool ParsePush(const std::string& json, std::vector<PushItem>& out) {
             const u64 low = p.title_id & 0xFFF;
             p.title_id = ApplicationOf(p.title_id, low == 0 ? CatalogFile::Kind::Game : low == 0x800 ? CatalogFile::Kind::Update : CatalogFile::Kind::Dlc);
             out.push_back(std::move(p));
+        } else if (p.action == "verify-all" || p.action == "prepare") {
+            out.push_back(std::move(p)); // check every game (P5), get this console ready (P3) of 01/12
+        } else if (p.action == "repair") {
+            if (p.title_id) out.push_back(std::move(p));
         } else if (p.action == "install" && p.url.size() > 1 && p.url[0] == '/' && p.url[1] != '/') {
             // only a file of the app: a path on it, never another address
             out.push_back(std::move(p));

@@ -32,6 +32,9 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$src:/src" -w /src devkitpro/devkita64 sh
   /tmp/file_match_test
   g++ -std=c++20 -Wall -Wextra -O1 -Isource -o /tmp/text_view_test tests/text_view_test.cpp source/text_view.cpp
   /tmp/text_view_test /tmp
+  # what NXDock writes for Atmosphère: the language of a game, the cheats that start on, Nintendo blocked
+  g++ -std=c++20 -Wall -Wextra -O1 -Isource -o /tmp/atmos_test tests/atmos_test.cpp source/atmos.cpp
+  /tmp/atmos_test
   # USB 3.0 in system_settings.ini: added, replaced, uncommented, a section made, CRLF kept
   g++ -std=c++20 -Wall -Wextra -O1 -Isource -o /tmp/usb30_test tests/usb30_test.cpp source/usb30_ini.cpp
   /tmp/usb30_test
@@ -47,6 +50,9 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$src:/src" -w /src devkitpro/devkita64 sh
   cp /opt/devkitpro/portlibs/switch/include/zstd.h /opt/devkitpro/portlibs/switch/include/zstd_errors.h /tmp/zinc/
   g++ -std=c++20 -Wall -Wextra -O1 -Isource -I/tmp/zinc -Ibuild/_deps/yyjson-src/src -o /tmp/shop_test tests/shop_test.cpp source/shop.cpp /tmp/yyjson_v.o /usr/lib/x86_64-linux-gnu/libz.so.1 /usr/lib/x86_64-linux-gnu/libzstd.so.1
   /tmp/shop_test
+  # the shops that answer on the network, and the address away from home kept with a shop
+  g++ -std=c++20 -Wall -Wextra -O1 -Isource -I/tmp/zinc -Ibuild/_deps/yyjson-src/src -o /tmp/shop_find_test tests/shop_find_test.cpp source/shop_find.cpp source/shop.cpp /tmp/yyjson_v.o /usr/lib/x86_64-linux-gnu/libz.so.1 /usr/lib/x86_64-linux-gnu/libzstd.so.1
+  /tmp/shop_find_test /tmp
   # mod packages put and taken away
   g++ -std=c++20 -Wall -Wextra -O1 -Isource -I/tmp/zinc -o /tmp/mods_test tests/mods_test.cpp source/mods.cpp source/zip.cpp /usr/lib/x86_64-linux-gnu/libz.so.1
   /tmp/mods_test

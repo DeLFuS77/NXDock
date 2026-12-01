@@ -57,6 +57,7 @@ void App::OpenVault() {
         m_vault_saves.clear();
     } else {
         m_vault_saves = m_vault->Saves(m_vault_users.empty() ? Vault::User{} : m_vault_users[size_t(m_vault_user)], m_vault_kind);
+        AddSavesWithoutSave();
     }
     m_vault_focus = 0;
     m_vault_copy = 0;
@@ -163,6 +164,7 @@ void App::FollowSaveAuto() {
 }
 
 void App::DrawVault(NVGcontext* vg) {
+    if (m_vault && m_vault->Snapshot().listed != m_vault_listed_seen) AddSavesWithoutSave(); // 2A of 01/12
     const Theme& t = m_theme;
     const auto& s = Tr();
     const More& m = TrM();
@@ -225,7 +227,7 @@ void App::DrawVault(NVGcontext* vg) {
         nvgSave(vg);
         nvgScissor(vg, 88, y, kLeftW - 200, 58);
         ui::Text(vg, 88, y + 22, 16, t.text, sv.name.c_str());
-        ui::Text(vg, 88, y + 42, 13, t.muted, draw::Size(sv.size).c_str());
+        ui::Text(vg, 88, y + 42, 13, t.muted, sv.none ? TrT().sv_none : draw::Size(sv.size).c_str());
         nvgRestore(vg);
         int copies = 0;
         const std::string tid = TitleHex(sv.app_id);
@@ -357,7 +359,9 @@ void App::VaultMenuDo(int row) {
     if (row == 0) {
         // every save of this kind (and user), one after the other
         std::vector<Vault::Item> items;
-        for (const auto& sv : m_vault_saves) items.push_back({user, m_vault_kind, sv.app_id, version(sv.app_id)});
+        for (const auto& sv : m_vault_saves) {
+            if (!sv.none) items.push_back({user, m_vault_kind, sv.app_id, version(sv.app_id)});
+        }
         m_vault->StartBackupAll(url, c.key, std::move(items), TrT().sv_all_note, false);
         return;
     }
@@ -418,6 +422,7 @@ void App::UpdateVault(u64 down, u64 held) {
     if ((down & HidNpadButton_ZR) && m_vault_users.size() > 1 && m_vault_kind == 0) {
         m_vault_user = (m_vault_user + 1) % int(m_vault_users.size());
         m_vault_saves = m_vault->Saves(m_vault_users[size_t(m_vault_user)], m_vault_kind);
+        AddSavesWithoutSave();
         m_vault_focus = m_vault_copy = 0;
     }
     const Config c = m_link.CurrentConfig();
@@ -434,7 +439,7 @@ void App::UpdateVault(u64 down, u64 held) {
     }
     const auto& save = m_vault_saves[size_t(m_vault_focus)];
     const Vault::User user = m_vault_users.empty() ? Vault::User{} : m_vault_users[size_t(m_vault_user)];
-    if (down & HidNpadButton_X) {
+    if ((down & HidNpadButton_X) && !save.none) {
         std::string note;
         if (!AskNote(m.note_guide, note)) return;
         unsigned version = 0;
@@ -462,6 +467,48 @@ void App::UpdateVault(u64 down, u64 held) {
         }
         m_dialog.game = m_vault_focus;
     }
+}
+
+
+void App::AddSavesWithoutSave() {
+    if (!m_vault || !m_queue) return;
+    std::erase_if(m_vault_saves, [](const Vault::Save& s) { return s.none; });
+    const auto v = m_vault->Snapshot();
+    m_vault_listed_seen = v.listed;
+    const Vault::User user = m_vault_users.empty() ? Vault::User{} : m_vault_users[size_t(m_vault_user)];
+    std::vector<Vault::Save> extra;
+    for (const auto& [app, state] : m_queue->Installed()) {
+        if (!state.base) continue;
+        if (std::any_of(m_vault_saves.begin(), m_vault_saves.end(), [app = app](const Vault::Save& s) { return s.app_id == app; })) continue;
+        // a copy of the library, or of the SD card (of this user), for this game and kind
+        const std::string tid = TitleHex(app);
+        bool copy = std::any_of(v.library.begin(), v.library.end(), [&](const LibrarySave& l) { return l.title_id == tid && Vault::KindOf(l) == m_vault_kind; });
+        if (!copy) {
+            for (const auto& c : Vault::SdCopies(app, m_vault_kind)) {
+                if (m_vault_kind == 0 && !c.who.empty() && c.who != user.name) continue;
+                copy = true;
+                break;
+            }
+        }
+        if (!copy) continue;
+        Vault::Save s;
+        s.app_id = app;
+        s.none = true;
+        if (m_space) {
+            for (const auto& a : m_space->Snapshot().apps) {
+                if (a.app_id == app) s.name = a.name;
+            }
+        }
+        if (s.name.empty()) {
+            for (const auto& g : m_games) {
+                if ((g.title_id & ~0xFFFull) == app) s.name = g.name;
+            }
+        }
+        if (s.name.empty()) s.name = tid;
+        extra.push_back(s);
+    }
+    std::sort(extra.begin(), extra.end(), [](const Vault::Save& a, const Vault::Save& b) { return a.name < b.name; });
+    m_vault_saves.insert(m_vault_saves.end(), extra.begin(), extra.end());
 }
 
 } // namespace nxdock

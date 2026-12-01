@@ -58,9 +58,38 @@ bool App::EditShop(ShopConfig& shop, bool fresh) {
     std::string pass;
     // the password is typed again each time; empty keeps none
     if (!AskField(m.sh_guide_pass, "", true, pass)) return false;
+    // an address from outside home, optional (7A of 01/12): empty keeps none
+    std::string away = shop.away;
+    if (!AskField(TrT().sf_away_guide, away, false, away)) return false;
+    if (away == "http://" || away == "https://") away.clear();
     // saved again, the key of its certificate is read anew the next time it opens
-    shop = {name.empty() ? Host(url) : name, url, user, pass, ""};
+    shop = {name.empty() ? Host(url) : name, url, user, pass, "", away};
     return true;
+}
+
+void App::OpenShopFind() {
+    m_shop_finder = std::make_unique<ShopFinder>();
+    OpenDialog(DialogKind::ShopFind);
+    m_dialog.focus = 1;
+    m_dialog.entry = 0;
+}
+
+void App::AddShopFound(int entry) {
+    ShopConfig shop;
+    const auto found = m_shop_finder ? m_shop_finder->Found() : std::vector<FoundShop>{};
+    bool fresh = true;
+    if (entry >= 0 && entry < int(found.size())) {
+        // the address and the name it said; the rest is asked as always
+        shop.url = found[size_t(entry)].url;
+        shop.name = found[size_t(entry)].name;
+        fresh = false;
+    }
+    m_shop_finder.reset();
+    if (EditShop(shop, fresh)) {
+        m_shops.push_back(shop);
+        SaveShops(ShopsPath(), m_shops);
+        m_shop_focus = int(m_shops.size()) - 1;
+    }
 }
 
 void App::FollowShop() {
@@ -75,6 +104,16 @@ void App::FollowShop() {
         SaveShops(ShopsPath(), m_shops);
     }
     const More& m = TrM();
+    if (error == ShopError::Network && !m_shop_away_tried && m_shop_opening >= 0 && m_shop_opening < int(m_shops.size()) &&
+        !m_shops[size_t(m_shop_opening)].away.empty()) {
+        // the address at home did not answer: the one away from home, once (7A of 01/12)
+        m_shop_away_tried = true;
+        ShopConfig away = m_shops[size_t(m_shop_opening)];
+        away.url = away.away;
+        Notice(TrT().sf_using_away);
+        m_shop_loader->Start(away);
+        return;
+    }
     if (error != ShopError::None) {
         m_update_shop = -1; // nothing to look for updates in (15A)
         ErrorText e;
@@ -250,12 +289,7 @@ void App::UpdateShops(u64 down, u64 held) {
     }
     const bool on_add = m_shop_focus == int(m_shops.size());
     if ((down & HidNpadButton_X) || (on_add && (down & HidNpadButton_A))) {
-        ShopConfig shop;
-        if (EditShop(shop, true)) {
-            m_shops.push_back(shop);
-            SaveShops(ShopsPath(), m_shops);
-            m_shop_focus = int(m_shops.size()) - 1;
-        }
+        OpenShopFind(); // those of the network first, then typing (7A of 01/12)
         return;
     }
     if (on_add) return;
@@ -269,6 +303,7 @@ void App::UpdateShops(u64 down, u64 held) {
     }
     if ((down & HidNpadButton_A) && m_shop_loader && !m_shop_loader->Busy()) {
         m_shop_opening = m_shop_focus;
+        m_shop_away_tried = false;
         m_shop_loader->Start(m_shops[size_t(m_shop_focus)]);
     }
 }

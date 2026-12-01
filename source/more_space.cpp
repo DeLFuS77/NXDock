@@ -633,18 +633,11 @@ void App::UpdateSpace(u64 down, u64 held) {
         case 2: OpenPicker(1); break;
         case 3: OpenPlanner(); break;
         case 4:
+            // to the library, the SD card or a USB disk (11A of 01/12): no library needed
             if (!v.card) return;
-            if (!c.Linked()) {
-                Notice(m.need_link);
-                return;
-            }
             OpenDialog(DialogKind::SpaceCard);
             break;
         case 5:
-            if (!c.Linked()) {
-                Notice(m.need_link);
-                return;
-            }
             OpenPicker(2);
             break;
     }
@@ -700,6 +693,20 @@ void App::SpaceDialogText(std::string& title, std::string& body, std::string& pr
     }
 }
 
+Space::DumpTo App::DumpTarget() {
+    // the place chosen in the question (11A of 01/12); the library when none is chosen
+    const auto dests = DumpDests();
+    Space::DumpTo to;
+    if (dests.empty()) return to;
+    const auto& d = dests[size_t(std::clamp(m_dump_dest, 0, int(dests.size()) - 1))];
+    if (d.library) to.compress = m_dump_nsz;
+    else {
+        to.folder = d.folder;
+        to.fat32 = d.fat32;
+    }
+    return to;
+}
+
 void App::ConfirmSpaceDialog() {
     if (!m_space) return;
     const Config c = m_link.CurrentConfig();
@@ -726,12 +733,12 @@ void App::ConfirmSpaceDialog() {
             char name[64];
             std::snprintf(name, sizeof(name), "Game card %04d-%02d-%02d %02d%02d.nsp", lt ? lt->tm_year + 1900 : 2026, lt ? lt->tm_mon + 1 : 1,
                           lt ? lt->tm_mday : 1, lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0);
-            m_space->StartCardDump(c.url, c.key, name);
+            m_space->StartCardDump(c.url, c.key, name, DumpTarget());
             break;
         }
         case DialogKind::SpaceDump:
             m_space->StartDump(c.url, c.key, m_dialog.ids[0], unsigned(m_dialog.ids[1]), (unsigned char)m_dialog.ids[2], m_dialog.ids[3] != 0,
-                               m_dialog.from);
+                               m_dialog.from, DumpTarget());
             m_space_mode = 0;
             break;
         default: break;

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 DeLFuS77
 #include "shortcut_filter.hpp"
 #include "space.hpp"
+#include "fileops.hpp"
 #include "compress_nx.hpp"
 
 #include "defines.hpp"
@@ -254,7 +255,7 @@ std::string EncodeName(const std::string& s) {
 // Sends an NSP to the library in pieces of 32 MB; a piece that fails is sent again from where
 // the library says it has.
 std::string Upload(const std::string& url, const std::string& key, const std::string& name, NspMaker& nsp, std::atomic<bool>& cancel,
-                   const std::function<void(u64, u64)>& progress) {
+                   const std::function<void(u64, u64)>& progress, bool compress = false) {
     const More& m = TrM();
     const std::string base = url + "/install/upload/" + EncodeName(name);
     constexpr u64 kPiece = 32ull * 1024 * 1024;
@@ -268,7 +269,7 @@ std::string Upload(const std::string& url, const std::string& key, const std::st
         const bool last = have + n == nsp.Size();
         u64 sent = 0;
         bool read_ok = true;
-        const auto r = http::Send("PUT", base + "?offset=" + std::to_string(have) + (last ? "&done=1" : ""), key, n,
+        const auto r = http::Send("PUT", base + "?offset=" + std::to_string(have) + (last ? (compress ? "&done=1&compress=1" : "&done=1") : ""), key, n,
                                   [&](char* out, size_t max) -> long {
                                       const size_t k = size_t(std::min<u64>(max, n - sent));
                                       if (k && !nsp.Read(have + sent, out, k)) {
@@ -298,6 +299,72 @@ std::string Upload(const std::string& url, const std::string& key, const std::st
         if (have > nsp.Size()) have = 0;
         svcSleepThread(2'000'000'000ull);
     }
+}
+
+// A dump written to a folder of the SD card or of a USB disk (11A of 01/12): one file, made big on
+// the SD card when it needs (OpenOut), or a folder of parts 00, 01… on a FAT32 USB disk, which
+// NXDock and the other installers read as one file. A stop or a failure leaves nothing.
+std::string SaveNsp(const std::string& folder, const std::string& name, NspMaker& nsp, bool fat32, std::atomic<bool>& cancel,
+                    const std::function<void(u64, u64)>& progress, std::string* where) {
+    const More& m = TrM();
+    for (size_t i = folder.find('/', folder.find(":/") + 2); i != std::string::npos; i = folder.find('/', i + 1)) mkdir(folder.substr(0, i).c_str(), 0777);
+    mkdir(folder.c_str(), 0777);
+    const std::string path = fileops::Join(folder, fileops::FreeName(folder, name));
+    if (where) *where = path;
+    const u64 size = nsp.Size();
+    const bool parts = fat32 && fileops::NeedsParts(size) && path.rfind("sdmc:", 0) != 0;
+    std::vector<char> buf(4u << 20);
+    u64 done = 0;
+    const auto drop = [&] {
+        if (!parts) {
+            std::remove(path.c_str());
+            return;
+        }
+        for (int p = 0; p < 100; p++) {
+            char part[16];
+            std::snprintf(part, sizeof(part), "/%02d", p);
+            if (std::remove((path + part).c_str()) != 0) break;
+        }
+        rmdir(path.c_str());
+    };
+    if (parts && mkdir(path.c_str(), 0777) != 0) return Packed(m.s_dump_failed, m.s_dump_failed_d);
+    int part = 0;
+    while (done < size) {
+        const u64 part_size = parts ? std::min<u64>(fileops::kSplitPart, size - done) : size;
+        FILE* f = nullptr;
+        if (parts) {
+            char p[16];
+            std::snprintf(p, sizeof(p), "/%02d", part);
+            f = std::fopen((path + p).c_str(), "wb");
+        } else {
+            f = fileops::OpenOut(path, size);
+        }
+        if (!f) {
+            drop();
+            return Packed(m.s_dump_failed, m.s_dump_failed_d);
+        }
+        u64 wrote = 0;
+        bool ok = true;
+        while (ok && wrote < part_size) {
+            if (cancel) {
+                std::fclose(f);
+                drop();
+                return Packed(m.e_cancelled_t, m.e_cancelled_d);
+            }
+            const size_t n = size_t(std::min<u64>(buf.size(), part_size - wrote));
+            ok = nsp.Read(done + wrote, buf.data(), n) && std::fwrite(buf.data(), 1, n, f) == n;
+            wrote += n;
+            progress(done + wrote, size);
+        }
+        ok = (std::fclose(f) == 0) && ok;
+        if (!ok) {
+            drop();
+            return Packed(m.s_dump_failed, m.s_dump_failed_d);
+        }
+        done += part_size;
+        part++;
+    }
+    return {};
 }
 
 // The system partition as SYSTEM:, where es reads the personal tickets and the certificates from;
@@ -1256,9 +1323,9 @@ std::shared_ptr<InstalledNsp> OpenInstalledNsp(unsigned long long id, unsigned v
 }
 
 bool Space::StartDump(const std::string& url, const std::string& key, unsigned long long content_id, unsigned version, unsigned char type,
-                      bool nand, const std::string& name) {
+                      bool nand, const std::string& name, const DumpTo& to) {
     if (Busy()) return false;
-    Run(Task::Dump, [this, url, key, content_id, version, type, nand, name]() -> std::string {
+    Run(Task::Dump, [this, url, key, content_id, version, type, nand, name, to]() -> std::string {
         const More& m = TrM();
         Result rc = ncmInitialize();
         if (R_FAILED(rc)) return Packed(m.e_storage_t, m.e_storage_d, rc);
@@ -1275,7 +1342,8 @@ bool Space::StartDump(const std::string& url, const std::string& key, unsigned l
         if (!InstalledFiles(store, k, files)) return Packed(m.s_dump_failed, m.s_dump_failed_d);
         NspMaker nsp(std::move(files));
         Progress(0, nsp.Size(), name);
-        return Upload(url, key, name, nsp, m_cancel, [this](u64 d, u64 t) { Progress(d, t); });
+        if (!to.folder.empty()) return SaveNsp(to.folder, name, nsp, to.fat32, m_cancel, [this](u64 d, u64 t) { Progress(d, t); }, nullptr);
+        return Upload(url, key, name, nsp, m_cancel, [this](u64 d, u64 t) { Progress(d, t); }, to.compress);
     });
     return true;
 }
@@ -1400,9 +1468,9 @@ std::shared_ptr<InstalledNsp> OpenGameCardNsp() {
     return out;
 }
 
-bool Space::StartCardDump(const std::string& url, const std::string& key, const std::string& name) {
+bool Space::StartCardDump(const std::string& url, const std::string& key, const std::string& name, const DumpTo& to) {
     if (Busy()) return false;
-    Run(Task::Dump, [this, url, key, name]() -> std::string {
+    Run(Task::Dump, [this, url, key, name, to]() -> std::string {
         const More& m = TrM();
         std::vector<NspMaker::File> files;
         Result rc = 0;
@@ -1411,7 +1479,8 @@ bool Space::StartCardDump(const std::string& url, const std::string& key, const 
         if (failed) return Packed(m.s_dump_failed, m.s_dump_failed_d, rc);
         NspMaker nsp(std::move(files));
         Progress(0, nsp.Size(), name);
-        return Upload(url, key, name, nsp, m_cancel, [this](u64 d, u64 t) { Progress(d, t); });
+        if (!to.folder.empty()) return SaveNsp(to.folder, name, nsp, to.fat32, m_cancel, [this](u64 d, u64 t) { Progress(d, t); }, nullptr);
+        return Upload(url, key, name, nsp, m_cancel, [this](u64 d, u64 t) { Progress(d, t); }, to.compress);
     });
     return true;
 }

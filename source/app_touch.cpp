@@ -94,6 +94,36 @@ void App::ReadTouch(u64& down) {
             m_press_live = false; // a drag, not a press: the wave goes
             m_release_at = m_time;
         }
+        // held still on a job that waits in the queue: it is carried with the finger (8A of 01/12)
+        if (!moved && !m_long_fired && m_press_kind == HitKind::QueueRow && m_tab == Tab::Queue && m_dialog.kind == DialogKind::None && !m_act &&
+            m_time - m_press_at >= 0.45 && m_queue) {
+            for (auto it = m_hits.rbegin(); it != m_hits.rend(); ++it) {
+                if (it->kind != HitKind::QueueRow || !it->rect.Contains(x, y)) continue;
+                const auto& rows = QueueRows();
+                if (it->index >= 0 && it->index < int(rows.size()) && rows[size_t(it->index)].state == InstallJob::State::Waiting) {
+                    m_queue_carry = rows[size_t(it->index)].id;
+                    m_queue_focus = it->index;
+                    m_carry_y = y;
+                    m_long_fired = true;
+                    m_press_live = false;
+                    m_list_drag = false;
+                    TouchTick();
+                }
+                break;
+            }
+        }
+        if (m_queue_carry) {
+            // a row of the queue for each step of the finger up or down
+            const float pitch = 54;
+            if (y - m_carry_y > pitch && m_queue->Move(m_queue_carry, 1)) {
+                m_carry_y += pitch;
+                FollowQueueMove(m_queue_carry);
+            } else if (m_carry_y - y > pitch && m_queue->Move(m_queue_carry, -1)) {
+                m_carry_y -= pitch;
+                FollowQueueMove(m_queue_carry);
+            }
+            return;
+        }
         // held still on a cover: its quick menu (18A)
         if (!moved && !m_long_fired && m_press_cover >= 0 && m_press_kind == HitKind::Cover && GridTab() && !m_detail &&
             m_dialog.kind == DialogKind::None && !m_menu && !m_act && m_quick < 0 && m_time - m_press_at >= 0.45) {
@@ -142,6 +172,7 @@ void App::ReadTouch(u64& down) {
         m_touching = m_az_touch = false;
     } else if (m_touching) {
         m_touching = false;
+        m_queue_carry = 0; // a job carried is let go where it is
         const float dx = m_touch_x - m_touch_x0;
         const bool moved = std::fabs(dx) > kDragSlop || std::fabs(m_touch_y - m_touch_y0) > kDragSlop;
         if (m_press_live) {
@@ -292,6 +323,25 @@ bool App::Tap(float x, float y, u64& down) {
                 m_files_nand = it->index == 1;
                 break;
             case HitKind::NoRoomUse: UseNandOnce(it->index); break; // 12A
+            case HitKind::NoRoomCompressed: UseCompressed(); break; // P4 of 01/12
+            case HitKind::ImageSide: down |= it->index < 0 ? HidNpadButton_L : HidNpadButton_R; break; // 12A of 01/12
+            case HitKind::PrepRow: // P3 of 01/12: a tap on the row in focus ticks it
+                if (m_prep_focus == it->index) down |= HidNpadButton_A;
+                else m_prep_focus = it->index;
+                break;
+            case HitKind::PrepSource: {
+                std::lock_guard lock(m_prep_mutex);
+                if (it->index >= 0 && it->index < int(m_prep_consoles.size())) {
+                    m_prep_from = m_prep_consoles[size_t(it->index)].id;
+                    m_prep_off.clear();
+                    m_prep_focus = 0;
+                }
+                break;
+            }
+            case HitKind::PrepGo:
+                m_prep_focus = 1 << 20; // clamped to the button
+                down |= HidNpadButton_A;
+                break;
             case HitKind::SigpatchInfo: OpenSigpatchInfo(); break;  // the i of the line of sigpatches (5B)
             case HitKind::SendReport: SendReport(); break;          // the button of an error card (4A)
 
@@ -503,12 +553,13 @@ bool App::Tap(float x, float y, u64& down) {
                 m_files_after = !m_files_after;
                 break;
             case HitKind::ModRow: {
-                const int side = it->index >= 100 ? 1 : 0, row = it->index >= 100 ? it->index - 100 : 0;
-                if (m_mods_side == side && m_mods_focus == row) {
+                const int side = it->index >= 100 ? 1 : 0, row = it->index >= 100 ? it->index - 100 : it->index;
+                int& focus = side == 1 ? m_mods_focus : m_cheat_focus; // a cheat, or a mod (4A of 01/12)
+                if (m_mods_side == side && focus == row) {
                     down |= HidNpadButton_A;
                 } else {
                     m_mods_side = side;
-                    m_mods_focus = row;
+                    focus = row;
                 }
                 break;
             }
@@ -582,6 +633,10 @@ bool App::Tap(float x, float y, u64& down) {
                 if (m_dialog.kind == DialogKind::UpdateHere) {
                     m_dialog.entry = it->index;
                     if (it->index >= 0 && it->index < int(m_dialog.marks.size())) m_dialog.marks[size_t(it->index)] ^= 1;
+                    break;
+                }
+                if (m_dialog.kind == DialogKind::SpaceDump || m_dialog.kind == DialogKind::SpaceCard) {
+                    m_dump_dest = it->index; // where the dump goes (11A of 01/12)
                     break;
                 }
                 if (m_dialog.entry == it->index) {

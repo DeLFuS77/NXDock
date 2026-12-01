@@ -44,6 +44,7 @@
 #include "usb30.hpp"
 #include "compress_meta.hpp"
 #include "report.hpp"
+#include "shop_find.hpp"
 #include <deque>
 
 namespace nxdock {
@@ -87,7 +88,7 @@ private:
                          OpenBubble, QuickRow, QuickBack, StyleCard,
                          FilesMenuRow, FilesMenuBack, FilesView, FilesAfter, ConsoleMissing, MtpUnit, VaultKind, VaultMenuRow,
                          ActRow, ActBack, DialogTick, ConsoleButton, ConsoleOrphans, ConsoleHidden, DialogTickExtra, RemoveStop, TicketRow,
-                         NoRoomUse, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote };
+                         NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote };
     struct Hit {
         ui::HitRect rect;
         HitKind kind;
@@ -132,7 +133,7 @@ private:
     ui::HitRect m_tab_rects[kTabs]{};
 
     // The More tab (3A, more.cpp): a tile for each tool and their screens.
-    enum class MoreScreen { Tiles, Files, Mtp, Usb, Shops, Saves, Space, Mods, Card, Viewer };
+    enum class MoreScreen { Tiles, Files, Mtp, Usb, Shops, Saves, Space, Mods, Card, Viewer, Image, Prepare };
     void OpenMoreTile(int tile);
     void OpenMoreScreen(MoreScreen screen);
     void LeaveMoreScreen();
@@ -286,6 +287,9 @@ private:
     // the vault of saves (6A, more_vault.cpp)
     void OpenVault();
     std::vector<LibrarySave> VaultCopies();
+    // the games installed without a save of this kind but with a copy, after those with one (2A of 01/12)
+    void AddSavesWithoutSave();
+    bool m_vault_listed_seen = false;
     void FollowVault();
     void DrawVault(NVGcontext* vg);
     void UpdateVault(u64 down, u64 held);
@@ -410,6 +414,16 @@ private:
     std::vector<char> m_pick_marks;
     void SortPickRows(const Space::View& v); // by name, the focus kept on its row, as names arrive
     std::string m_plan_head;
+    // where a dump goes (11A of 01/12): 0 the library, 1 the SD card, 2.. a USB disk; NSZ only to the library
+    struct DumpDest {
+        std::string label, folder;
+        unsigned long long free = 0;
+        bool fat32 = false, library = false;
+    };
+    std::vector<DumpDest> DumpDests();
+    Space::DumpTo DumpTarget();
+    int m_dump_dest = 0;
+    bool m_dump_nsz = false;
     // shops of the kind of Tinfoil and Ownfoil (9A, more_shop.cpp)
     bool EditShop(ShopConfig& shop, bool fresh);
     void FollowShop();
@@ -429,6 +443,11 @@ private:
     int m_shop_focus = 0, m_shop_opening = -1;
     bool m_shop_active = false;   // the library shows a shop
     std::string m_shop_name, m_shop_key, m_shop_url;
+    // the shops of the network when one is added, and the address away from home (7A of 01/12)
+    void OpenShopFind();
+    void AddShopFound(int entry); // -1 or past the found: typed
+    std::unique_ptr<ShopFinder> m_shop_finder;
+    bool m_shop_away_tried = false;
     // cheats and mods (10A, more_mods.cpp)
     void OpenMods();
     void OpenModsGame(unsigned long long app_id, const std::string& name);
@@ -439,11 +458,19 @@ private:
         std::thread thread;
         std::mutex mutex;
         bool done = false, found = false;
+        bool fresh = false; // arrived, not yet read by the screen
         std::vector<std::string> names;
         std::string build, text;
     };
     Cheats m_cheats;
     std::vector<ModPackage> m_mods;
+    // each cheat with its switch (4A of 01/12)
+    void FollowCheats();
+    bool SetCheats(const std::vector<bool>& on);
+    void AfterModsChanged();
+    std::vector<std::string> m_cheat_names;
+    std::vector<bool> m_cheat_on;
+    int m_cheat_focus = 0;
     unsigned long long m_mods_app = 0;
     std::string m_mods_name;
     // the screen off while installing (11A, screen_off.cpp)
@@ -501,7 +528,7 @@ private:
     bool m_menu = false;
     // The menu of actions of + on every other screen (1A, 14/11): the same rows as its buttons, with
     // the button of each at its right (2A); - opens it too.
-    enum class ActScreen { None, Detail, ConsoleList, ConsoleGame, Session, History, Queue, Shops, SpacePick, Compress, ConsoleSort, Tickets, Viewer, Arrival };
+    enum class ActScreen { None, Detail, ConsoleList, ConsoleGame, Session, History, Queue, Shops, SpacePick, Compress, ConsoleSort, Tickets, Viewer, Arrival, Mods };
     struct ActRow {
         int id = 0;            // what it does (more_actions.cpp)
         std::string label, right;
@@ -560,6 +587,10 @@ private:
     // (SeeQueue, twice a frame: before the input and before drawing); QueueRows in the order of
     // the queue screen. They stay the same until the next SeeQueue.
     void SeeQueue();
+    void FollowQueueMove(int id); // a job moved (8A of 01/12): the focus goes with it
+    int m_queue_carry = 0;        // a waiting job held with the finger and dragged (8A), its id; 0 none
+    float m_carry_y = 0;
+    double m_queue_moved_at = -100;
     const std::vector<InstallJob>& QueueJobs() const { return m_seen_jobs; }
     const std::vector<InstallJob>& QueueRows() const { return m_seen_rows; }
     std::vector<InstallJob> m_seen_jobs, m_seen_rows;
@@ -732,6 +763,10 @@ private:
     int m_detail_focus = 0;
     int m_detail_first = 0;          // the first row of its list in sight
     std::vector<char> m_detail_pick;
+    // P4 of 01/12: the files picked that the library also has compressed to install as they are
+    // (NCZSECT3 of NXPress), each with the one to take instead; empty when there are none
+    std::vector<std::pair<int, int>> CompressedSwaps(const Game& g) const;
+    void UseCompressed();
     bool m_to_nand = false;
     std::string m_sd_free;
     s64 m_sd_free_bytes = -1;
@@ -899,6 +934,17 @@ private:
     int m_update_shop = -1;              // the shop being opened to look for updates in
     // 20A: the text viewer of the explorer, read only
     void OpenViewer(const LocalEntry& e);
+    // the picture viewer (12A of 01/12, more_image.cpp)
+    void OpenImage(const LocalEntry& e);
+    void LoadImage();
+    void DrawImage(NVGcontext* vg);
+    void UpdateImage(u64 down, u64 held);
+    std::vector<std::string> m_img_list;
+    int m_img_at = 0, m_img_handle = 0, m_img_w = 0, m_img_h = 0, m_img_src_w = 0, m_img_src_h = 0;
+    std::vector<unsigned char> m_img_rgba;
+    unsigned long long m_img_bytes = 0;
+    bool m_img_fit = true, m_img_ready = false, m_img_dirty = false;
+    double m_img_shown_at = -100;
     void DrawViewer(NVGcontext* vg);
     void UpdateViewer(u64 down, u64 held);
     TextFile m_text;
@@ -941,7 +987,8 @@ private:
     enum class DialogKind { None, Nand, Undo, ClearHistory, HistoryInfo, UpdateAll, Verify, Push, Share, Where, Risk, PreCheck, MtpNand, VaultRestore, VaultError, SaveCopyAsk, ModsAsk, Versions, Downgrade, WebCancel, Resume, CompressGo, CompressUndo, CompressInfo, CompressDone, CompressStop, SpaceClean, SpaceArchive, SpaceMove, SpaceCard, SpaceDump, ShopRemove, ConsoleRemove, Reinstall, Preflight, DlcNeeds, QueueCancel, Quit, Forget, ResumeDiscard, HomeAdd, HomeRemove,
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
-                            Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove, CompressExperimental };
+                            Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove, CompressExperimental,
+                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair };
     struct Dialog {
         DialogKind kind = DialogKind::None;
         int focus = 0;                  // 0: Cancel (or Close), 1: the action
@@ -969,6 +1016,8 @@ private:
         int extra_common = 0, extra_personal = 0; // ConsoleRemove: the tickets found
         std::vector<char> marks;         // UpdateHere: the jobs ticked (15A)
         bool report = false;             // VaultError: the error can be sent in a report (4A)
+        std::vector<int> langs;          // GameLanguage: -1 (as the console), then the languages of the game
+        int region = 0;                  // GameLanguage: 0 as the console, 1.. jpn usa eur aus chn kor twn
     };
     // "Send to console" and the inventory (only when the user said yes)
     std::unique_ptr<Push> m_push;
@@ -1035,6 +1084,121 @@ private:
     bool m_focus_hooked = false, m_focus_back = false;
     static void OnFocus(AppletHookType hook, void* param);
     std::string m_update_hint;
+    // The study of installers of 01/12 (app_study.cpp): the language a game opens in (1A), the
+    // Atmosphère too old for firmware 23 (5A), Nintendo blocked from the warning (6A).
+    void ReadGameLocale(unsigned long long app); // its config.ini, read once for the page open
+    std::string GameLocaleTag() const;           // "Opens in English", or empty
+    void OpenGameLanguage(unsigned long long app, const std::string& name);
+    bool WriteGameLocale(unsigned long long app, int language, int region);
+    unsigned long long m_locale_app = 0;
+    std::string m_locale_lang, m_locale_region;
+    bool HostsBlocked(std::string* file = nullptr);
+    void BlockNintendo();
+    void UnblockNintendo();
+    void FollowHostsCheck();
+    bool m_hosts_check = false;
+    bool AmsTooOldForFw23() const;
+    std::string AmsVersionText() const;
+    // what the library keeps of this console's games (the language, the cheats on): sent with the
+    // inventory when the user said yes, or kept until then (P1, P2)
+    void SharePref(unsigned long long app, const std::string& key, const std::string& value);
+    bool PrefsShared(); // linked, and the user said yes to sharing what is installed
+    void FollowPrefsRestore();
+    void RestorePrefs(const std::string& url, const std::string& key, unsigned long long app, unsigned version); // on its thread
+    unsigned m_prefs_seen = ~0u;
+    std::set<int> m_prefs_done; // the jobs whose game was looked at
+    std::vector<std::pair<unsigned long long, unsigned>> m_prefs_todo;
+    std::thread m_prefs_thread;
+    std::atomic<bool> m_prefs_busy{false};
+    // what Settings shows of them, read again every few seconds while it is open
+    void ReadStudyFacts();
+    double m_study_read_at = -100;
+    bool m_hosts_blocked = false, m_hekate_ok = false;
+    // the crash reports of Atmosphère (10A)
+    struct CrashReport {
+        std::string path, name;
+        long long when = 0;
+        unsigned long long app = 0, bytes = 0;
+        bool fatal = false;
+    };
+    std::vector<CrashReport> ReadCrashReports();
+    void OpenCrashReports();
+    void DeleteCrashReports();
+    std::string CrashCountText() const;
+    std::vector<CrashReport> m_crash;
+    int m_crash_count = 0;
+    // the time from the internet and hekate (12A)
+    void SyncTime();
+    void FollowTimeSync();
+    std::thread m_ntp_thread;
+    std::atomic<int> m_ntp_state{0}; // 0 nothing, 1 asking, 2 done, 3 no answer, 4 not allowed
+    long long m_ntp_secs = 0;
+    std::string m_ntp_result;
+    bool RebootToHekate();
+public:
+    // P3 of 01/12: what another console of the user had (app_study2.cpp)
+    struct PrepItem {
+        unsigned long long title_id = 0;
+        std::string type;
+        unsigned version = 0;
+    };
+    struct PrepConsole {
+        std::string id, name;
+        long long when = 0;
+        std::vector<PrepItem> items;
+    };
+private:
+    struct PrepRow {
+        unsigned long long app = 0, bytes = 0;
+        std::string name, save_who;
+        std::vector<int> files; // of the game in the library: the game, its update, its DLC
+        unsigned update = 0;
+        int dlc = 0;
+        bool save = false;
+        long long save_when = 0;
+    };
+    // what the library asks besides installing and removing: check all, repair, prepare
+    std::deque<PushItem> m_study_asks;
+    bool FollowStudyAsks();
+    // P5: every game checked, one after another, the library told as it goes
+    void StartVerifyAll();
+    void PostVerifyAll();
+    void FollowVerifyAll();
+    void RepairFromView(unsigned long long app);
+    void RepairAsked(unsigned long long app);
+    std::vector<unsigned long long> m_vall_apps;
+    std::map<unsigned long long, InstallQueue::VerifyView> m_vall_views;
+    size_t m_vall_at = 0;
+    bool m_vall_running = false, m_vall_started = false;
+    int m_vall_bad = 0;
+    unsigned long long m_repair_after = 0;
+    bool m_repair_started = false;
+    // P3: get this console ready
+    void OpenPrepare(const std::string& from);
+    std::vector<PrepRow> PrepRows();
+    void DrawPrepare(NVGcontext* vg);
+    void UpdatePrepare(u64 down, u64 held);
+    void FollowPrepareRestore();
+    std::thread m_prep_thread;
+    std::mutex m_prep_mutex;
+    std::vector<PrepConsole> m_prep_consoles;
+    std::atomic<bool> m_prep_ready{false};
+    std::string m_prep_from;
+    int m_prep_src = 0, m_prep_focus = 0;
+    std::set<unsigned long long> m_prep_off, m_prep_restore;
+    std::set<std::string> m_prep_restored;
+    unsigned long long m_prep_restoring = 0;
+    // P6: the mods of the library, brought to the SD card when Cheats and mods opens a game
+    void FetchLibraryMods(unsigned long long app);
+    void FollowLibraryMods();
+    std::thread m_mods_fetch;
+    std::atomic<bool> m_mods_fetched{false};
+    std::atomic<int> m_mods_got{0};
+    unsigned long long m_self_app = 0; // the program NXDock runs as (its crash reports say NXDock)
+    Fill DialogStudyText(DialogContent& dc);
+    void DumpDestLines(DialogContent& dc); // where a dump goes, in its question (11A of 01/12)
+    bool StudyDialogInput(u64 down, u64 held);
+    bool ConfirmStudyDialog(); // true: the question was one of these
     Dialog m_dialog;
     // A dialog of this kind, with nothing left of the one before.
     void OpenDialog(DialogKind kind) {

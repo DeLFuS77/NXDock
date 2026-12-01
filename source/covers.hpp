@@ -19,6 +19,10 @@ namespace nxdock {
 
 // The covers of the library: downloaded once and kept on the SD card, decoded on threads of their
 // own so the interface never waits, and handed to the GPU a few per frame.
+// A JPEG or PNG of the SD card or a disk, made no larger than max_w x max_h (its shape kept), as RGBA
+// for the picture viewer (12A of 01/12); src_w and src_h say its own size. False when it cannot be read.
+bool DecodePicture(const std::string& path, int max_w, int max_h, std::vector<unsigned char>& rgba, int& w, int& h, int& src_w, int& src_h);
+
 class Covers {
 public:
     void Start(const std::string& base_url, const std::string& key);

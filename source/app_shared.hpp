@@ -6,6 +6,10 @@
 #pragma once
 
 #include "app.hpp"
+
+namespace nxdock {
+bool IsImageName(const std::string& name); // .jpg, .jpeg, .png (more_image.cpp)
+}
 #include "ascii.hpp"
 
 #include "file_match.hpp"
@@ -147,11 +151,11 @@ inline bool AskText(const char* guide, const std::string& initial, bool secret, 
 // report for the library, the code and the license), NXDock, the HOME menu, connecting by hand.
 enum SettingRow {
     kRowLibrary, kRowForget, kRowShare, kRowUpdates, kRowVersionsList, kRowSpeed,
-    kRowDest, kRowPick, kRowScreen, kRowSigpatch,
+    kRowDest, kRowPick, kRowScreen, kRowSigpatch, kRowHosts, // Nintendo blocked (6A of 01/12)
     kRowSaveCopy, kRowSaveAuto, // a group of their own (S1 A of 14/11)
     kRowFinish, kRowBattery, kRowNotifyDone,
     kRowLanguage, kRowTheme, kRowStyle, kRowSounds, kRowAnim, kRowFocusView, kRowTouchRumble,
-    kRowWizard, kRowReport,
+    kRowWizard, kRowReport, kRowCrash, kRowNtp, kRowHekate, // crash reports, the time, hekate (10A, 12A of 01/12)
     kRowLicense, // Help › Code and license: who makes NXDock, its license, the code (TRADEMARKS.md)
     kRowSelfUpdate, kRowSelfNotice, kRowSelfBack,
     kRowHome, kRowHomeRemove,

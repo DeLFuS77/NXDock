@@ -165,9 +165,15 @@ public:
     bool StartRestoreHome(std::vector<unsigned long long> apps);
     // A dump to the library app (PUT /install/upload/{name}): an installed content, or the game
     // card (its secure partition), as an NSP.
+    // 11A of 01/12: with a `folder` it goes there as an NSP (in parts on a FAT32 USB disk) instead;
+    // to the library, `compress` asks it to make an NSZ of it once it arrives.
+    struct DumpTo {
+        std::string folder;
+        bool fat32 = false, compress = false;
+    };
     bool StartDump(const std::string& url, const std::string& key, unsigned long long content_id, unsigned version, unsigned char type,
-                   bool nand, const std::string& name);
-    bool StartCardDump(const std::string& url, const std::string& key, const std::string& name);
+                   bool nand, const std::string& name, const DumpTo& to);
+    bool StartCardDump(const std::string& url, const std::string& key, const std::string& name, const DumpTo& to);
     void Cancel() { m_cancel = true; }
 
 private:
