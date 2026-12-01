@@ -63,8 +63,10 @@ void ShopLoader::Start(const ShopConfig& shop) {
             if (std::find(seen.begin(), seen.end(), todo[i]) != seen.end()) continue;
             seen.push_back(todo[i]);
             std::string body;
-            // the user and password of the shop go only to the shop's own server
+            // the user and password of the shop go only to the shop's own server; an index on
+            // another https server needs an authority the console trusts
             const std::string send = http::SameOrigin(todo[i], shop.url) ? key : "";
+            if (send.empty() && !http::SameOrigin(todo[i], shop.url)) tls::RequireAuthority(todo[i]);
             if (m_stop) break;
             const auto r = http::Receive(
                 todo[i], send, 16ull * 1024 * 1024, [this, &body](const char* d, size_t n) { return !m_stop && http::AppendCapped(body, d, n, 16u << 20); },
