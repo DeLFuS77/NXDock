@@ -587,6 +587,8 @@ private:
     // the queue screen. They stay the same until the next SeeQueue.
     void SeeQueue();
     void FollowQueueMove(int id); // a job moved (8A of 01/12): the focus goes with it
+    int m_queue_carry = 0;        // a waiting job held with the finger and dragged (8A), its id; 0 none
+    float m_carry_y = 0;
     double m_queue_moved_at = -100;
     const std::vector<InstallJob>& QueueJobs() const { return m_seen_jobs; }
     const std::vector<InstallJob>& QueueRows() const { return m_seen_rows; }
