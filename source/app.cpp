@@ -136,6 +136,9 @@ bool App::Init() {
     perf::Mark("rumble");
     m_queue = std::make_unique<InstallQueue>();
     m_queue->SetOptions(m_prefs.connections, m_prefs.download_test);
+    // the files of an SD card check cut half way the last time (NXDock closed, the console off)
+    // would hold nearly all the card: they go now, not only when the check is opened again
+    SdChecker::CleanLeftovers();
     // a restore of a save cut half way the last time: the save from before goes back
     if (FILE* mark = std::fopen(RestoreMarkPath().c_str(), "rb")) {
         std::fclose(mark);
@@ -568,7 +571,15 @@ void App::Update(u64 down, u64 held) {
 
 void App::OnFocus(AppletHookType hook, void* param) {
     // called inside appletMainLoop, on this thread
-    if (hook == AppletHookType_OnFocusState && appletGetFocusState() == AppletFocusState_InFocus) static_cast<App*>(param)->m_focus_back = true;
+    if (hook != AppletHookType_OnFocusState) return;
+    App* app = static_cast<App*>(param);
+    if (appletGetFocusState() == AppletFocusState_InFocus) {
+        app->m_focus_back = true;
+    } else {
+        // the screen turned off while installing is turned on before the HOME menu shows: the
+        // backlight is the console's, not NXDock's, and HOME would be dark
+        app->ScreenOn();
+    }
 }
 
 bool App::Frame() {
