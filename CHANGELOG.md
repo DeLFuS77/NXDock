@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0-rc.4
+
+Fourth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
+
+### Fixes
+
+- MTP: while the install is behind, the cable keeps being read, so Windows does not give up the copy.
+- MTP: an install that ended well is told to the computer as a copy that went well, even if more data arrives.
+- MTP: the empty transfer that closes some files is read before answering, so the copy does not stall.
+- MTP: a copied file stays in the install folder for the session, so it can be deleted and copied again.
+
 ## 1.0.0-rc.3
 
 Third release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
