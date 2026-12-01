@@ -108,7 +108,7 @@ float App::DrawNoRoom(NVGcontext* vg, float x, float y, float w, unsigned long l
     const float k = ui::EaseOutBack(ui::Appear(m_noroom_at[std::clamp(screen, 0, 2)], 0.4f));
     const float h = 52;
     const u64 free_sd = m_sd_free_bytes > 0 ? u64(m_sd_free_bytes) : 0;
-    const bool fits = m_nand_free_bytes >= 0 && need + kNandMargin <= u64(m_nand_free_bytes);
+    const bool fits = m_nand_free_bytes >= 0 && need + RoomMargin(m_nand_total_bytes) <= u64(m_nand_free_bytes);
     char line[200], ask[200];
     std::snprintf(line, sizeof(line), m.nr_missing_fmt, SizeText(need > free_sd ? need - free_sd : 0).c_str());
     if (fits) std::snprintf(ask, sizeof(ask), m.nr_ask_fmt, SizeText(u64(m_nand_free_bytes)).c_str());

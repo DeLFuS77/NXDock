@@ -635,7 +635,7 @@ void App::ConfirmDialog() {
             // checked again at the moment of the choice: nothing goes there when it does not fit
             u64 size = 0;
             for (const auto& j : m_dialog.jobs) size += j.size;
-            if (m_nand_free_bytes >= 0 && size + kNandMargin > u64(m_nand_free_bytes)) {
+            if (m_nand_free_bytes >= 0 && size + RoomMargin(m_nand_total_bytes) > u64(m_nand_free_bytes)) {
                 return;
             }
             AddJobs(std::move(m_dialog.jobs));

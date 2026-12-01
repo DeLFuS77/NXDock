@@ -16,6 +16,7 @@
 #include "usb_disks.hpp"
 #include "usb_tinfoil.hpp"
 #include "i18n_more.hpp"
+#include "space_margin.hpp"
 #include "i18n_tools.hpp"
 #include "mods.hpp"
 #include "resume.hpp"
@@ -244,8 +245,6 @@ inline float ErrorCard(NVGcontext* vg, const Theme& t, float x, float y, float w
     return h;
 }
 
-// What the internal memory keeps free besides an install.
-constexpr u64 kNandMargin = 64ull * 1024 * 1024;
 
 inline std::string Duration(double seconds) {
     char text[32];

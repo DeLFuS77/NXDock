@@ -17,6 +17,7 @@
 #include "merge_pack.hpp"
 #include "merge_recipe.hpp"
 #include "romfs_lz4.hpp"
+#include "space_margin.hpp"
 #include "read_note.hpp"
 #include "work_thread.hpp"
 #include "yati/nx/crypto.hpp"
@@ -378,15 +379,14 @@ Result CopyRaw(NcmContentStorage& cs, const NcmContentId& id, Writer& w, u64 fro
     R_SUCCEED();
 }
 
-// What a work leaves free on the storage, so the card is never filled up.
-constexpr u64 kRoomMargin = 64ull << 20;
-
-// Whether the storage has room for need more bytes and the margin. One that does not say what is
-// free is left to the placeholder, which fails without room.
+// Whether the storage has room for need more bytes and the margin it keeps free (space_margin.hpp),
+// so the card is never filled up. One that does not say what is free is left to the placeholder,
+// which fails without room.
 bool HasRoom(NcmContentStorage& cs, u64 need) {
-    s64 free_b = 0;
+    s64 free_b = 0, total_b = 0;
     if (R_FAILED(ncmContentStorageGetFreeSpaceSize(&cs, &free_b)) || free_b < 0) return true;
-    return u64(free_b) >= need + kRoomMargin;
+    if (R_FAILED(ncmContentStorageGetTotalSpaceSize(&cs, &total_b))) total_b = -1;
+    return u64(free_b) >= need + RoomMargin(total_b);
 }
 
 // A placeholder registered as a content id other than the one it was made for: the folder of the

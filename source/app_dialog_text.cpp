@@ -26,10 +26,10 @@ App::Fill App::DialogInstallText(DialogContent& dc) {
             }
             dc.primary = s.nand_confirm;
             dc.bar = m_nand_total_bytes > 0 && m_nand_free_bytes >= 0; // unknown: no bar
-            if (m_nand_free_bytes >= 0 && dc.size + kNandMargin > u64(m_nand_free_bytes)) {
+            if (m_nand_free_bytes >= 0 && dc.size + RoomMargin(m_nand_total_bytes) > u64(m_nand_free_bytes)) {
                 dc.can = false;
                 char text[128];
-                std::snprintf(text, sizeof(text), s.nand_no_room, SizeText(dc.size + kNandMargin - u64(m_nand_free_bytes)).c_str());
+                std::snprintf(text, sizeof(text), s.nand_no_room, SizeText(dc.size + RoomMargin(m_nand_total_bytes) - u64(m_nand_free_bytes)).c_str());
                 dc.error = text;
             }
             break;
