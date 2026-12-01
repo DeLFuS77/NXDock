@@ -64,8 +64,7 @@ void ShopLoader::Start(const ShopConfig& shop) {
             // the user and password of the shop go only to the shop's own server
             const std::string send = http::SameOrigin(todo[i], shop.url) ? key : "";
             const auto r = http::Receive(todo[i], send, 16ull * 1024 * 1024, [&body](const char* d, size_t n) {
-                body.append(d, n);
-                return true;
+                return http::AppendCapped(body, d, n, 16u << 20);
             });
             if (r.status == 401 || r.status == 403) {
                 if (i == 0) error = ShopError::Auth;

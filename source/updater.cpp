@@ -2,6 +2,7 @@
 // Copyright (C) 2026 DeLFuS77
 #include "updater.hpp"
 
+#include "http.hpp"
 #include "minisig.hpp"
 #include "version_order.hpp"
 
@@ -38,8 +39,7 @@ struct Sink {
 size_t OnBody(char* data, size_t size, size_t count, void* user) {
     auto* sink = static_cast<Sink*>(user);
     const size_t n = size * count;
-    if (sink->body->size() + n > sink->max) return 0; // too large: stopped
-    sink->body->append(data, n);
+    if (!http::AppendCapped(*sink->body, data, n, sink->max)) return 0; // too large: stopped
     if (sink->done) *sink->done = sink->body->size();
     return n;
 }

@@ -23,12 +23,22 @@ struct Sink {
 size_t OnBody(char* data, size_t size, size_t count, void* user) {
     auto* sink = static_cast<Sink*>(user);
     const size_t n = size * count;
-    if (sink->body->size() + n > sink->max) {
-        return 0;
-    }
-    sink->body->append(data, n);
-    return n;
+    return AppendCapped(*sink->body, data, n, sink->max) ? n : 0;
 }
+
+} // namespace
+
+bool AppendCapped(std::string& body, const char* data, size_t n, size_t max) {
+    if (body.size() + n > max) return false;
+    try {
+        body.append(data, n);
+    } catch (...) {
+        return false;
+    }
+    return true;
+}
+
+namespace {
 
 // Retry-After of a 503 that asks to come back later (the library preparing its catalog).
 size_t OnHeader(char* data, size_t size, size_t count, void* user) {
