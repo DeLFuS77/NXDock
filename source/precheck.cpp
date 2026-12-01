@@ -15,11 +15,13 @@ constexpr unsigned Fw(unsigned major, unsigned minor, unsigned micro) {
     return major << 26 | minor << 20 | micro << 16;
 }
 
-// The firmware each master key came with.
+// The firmware each master key came with (switchbrew: 21.0.0 master_key_14, 22.0.0 master_key_15,
+// 23.0.0 master_key_16).
 constexpr unsigned kKeyFirmware[] = {
     Fw(1, 0, 0),  Fw(3, 0, 0),  Fw(3, 0, 1),  Fw(4, 0, 0),  Fw(5, 0, 0),  Fw(6, 0, 0),  Fw(6, 2, 0),
     Fw(7, 0, 0),  Fw(8, 1, 0),  Fw(9, 0, 0),  Fw(9, 1, 0),  Fw(12, 1, 0), Fw(13, 0, 0), Fw(14, 0, 0),
     Fw(15, 0, 0), Fw(16, 0, 0), Fw(17, 0, 0), Fw(18, 0, 0), Fw(19, 0, 0), Fw(20, 0, 0), Fw(21, 0, 0),
+    Fw(22, 0, 0), Fw(23, 0, 0),
 };
 
 std::string Printf(const char* fmt, const std::string& a, const std::string& b = {}, const std::string& c = {}) {

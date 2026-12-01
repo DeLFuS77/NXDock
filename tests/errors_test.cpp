@@ -101,6 +101,9 @@ int main() {
     CHECK(KeyGenerationOf(Fw(8, 1, 0)) == 8);
     CHECK(KeyGenerationOf(Fw(19, 0, 1)) == 18);
     CHECK(KeyGenerationOf(Fw(20, 1, 5)) == 19);
+    CHECK(KeyGenerationOf(Fw(21, 0, 1)) == 20); // master_key_14
+    CHECK(KeyGenerationOf(Fw(22, 1, 0)) == 21); // master_key_15
+    CHECK(KeyGenerationOf(Fw(23, 0, 0)) == 22); // master_key_16
 
     // the check before installing
     SystemInfo info;
