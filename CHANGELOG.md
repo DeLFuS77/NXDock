@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0-beta.19
+
+These changes have not been tested in depth yet, so some bugs may remain.
+
+- MTP: leaving the MTP screen or NXDock while the computer is copying can no longer hang NXDock.
+- MTP: a file an install never takes no longer keeps MTP busy for the next one.
+- MTP: a copy cancelled or cut short on the computer no longer throws the session out of step.
+- MTP: the log says the speed of the cable (USB 1, 2 or 3), and NXDock asks for it again if the system does not
+  know it yet (#6).
+- The notice of Merge and compress says that official updates coming from another console must not be accepted
+  either.
+
 ## 0.9.0-beta.18
 
 These changes have not been tested in depth yet, so some bugs may remain.
