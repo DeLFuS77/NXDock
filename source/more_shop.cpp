@@ -63,7 +63,7 @@ bool App::EditShop(ShopConfig& shop, bool fresh) {
     if (!AskField(TrT().sf_away_guide, away, false, away)) return false;
     if (away == "http://" || away == "https://") away.clear();
     // saved again, the key of its certificate is read anew the next time it opens
-    shop = {name.empty() ? Host(url) : name, url, user, pass, "", away};
+    shop = {name.empty() ? Host(url) : name, url, user, pass, "", away, ""};
     return true;
 }
 
@@ -98,9 +98,11 @@ void App::FollowShop() {
     std::vector<ShopFile> files;
     std::string pin;
     if (!m_shop_loader->Take(error, files, pin)) return;
-    // the key of an https shop, the first time it opened: kept with the shop
+    // the key of an https shop, the first time it opened: kept with the shop, for the address it
+    // opened by (the one at home or the one away)
     if (!pin.empty() && m_shop_opening >= 0 && m_shop_opening < int(m_shops.size())) {
-        m_shops[size_t(m_shop_opening)].pin = pin;
+        auto& kept = m_shops[size_t(m_shop_opening)];
+        (m_shop_away_tried ? kept.away_pin : kept.pin) = pin;
         SaveShops(ShopsPath(), m_shops);
     }
     const More& m = TrM();
@@ -110,6 +112,7 @@ void App::FollowShop() {
         m_shop_away_tried = true;
         ShopConfig away = m_shops[size_t(m_shop_opening)];
         away.url = away.away;
+        away.pin = away.away_pin;
         Notice(TrT().sf_using_away);
         m_shop_loader->Start(away);
         return;
@@ -137,7 +140,10 @@ void App::FollowShop() {
     m_shop_active = true;
     m_shop_name = shop.name;
     m_shop_key = ShopKey(shop);
-    m_shop_url = shop.url;
+    // the address the list came from: the files of the shop get its user and password only when
+    // they are on that address (app_queue.cpp), so the one away from home when that one answered
+    m_shop_url = m_shop_away_tried ? shop.away : shop.url;
+    m_shop_loaded_url = m_shop_url;
     m_games = ShopGames(files);
     m_games_epoch++;
     if (m_queue) {
@@ -230,7 +236,7 @@ void App::EnterShopsTab() {
         m_shop_opening = m_shop_cached;
         m_shop_name = shop.name;
         m_shop_key = ShopKey(shop);
-        m_shop_url = shop.url;
+        m_shop_url = m_shop_loaded_url.empty() ? shop.url : m_shop_loaded_url;
         m_games = m_shop_cache;
         m_games_epoch++;
         if (m_queue) {
