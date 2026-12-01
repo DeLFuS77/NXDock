@@ -6,6 +6,7 @@
 #include "work_thread.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -54,9 +55,20 @@ struct Item {
 // and its hash. A later spot with the hash of an anchor is where that block may be held again,
 // which the words and then the hash of all of it there have to bear out. Only what comes after a
 // block can point at it, so it is all done in the one read, about two blocks ahead of the cuts.
+// The key of a block: the SHA-256 of its bytes and its size. Fixed, so a map of them holds no
+// string on the heap (36 bytes each, for every block of 64 KiB of a game: tens of MB on a large one).
+using BlockKey = std::array<uint8_t, 36>;
+struct BlockKeyHash {
+    size_t operator()(const BlockKey& k) const {
+        size_t h;
+        std::memcpy(&h, k.data(), sizeof(h)); // already a hash
+        return h;
+    }
+};
+
 class Planner {
 public:
-    using SeenFn = std::function<bool(const std::string& key)>;
+    using SeenFn = std::function<bool(const BlockKey& key)>;
 
     Planner(const lz4pack::ReadFn& read, const lz4pack::HashFn& hash) : m_read(read), m_hash(hash) {
         uint64_t s = 0x6A09E667F3BCC908ull;
@@ -87,7 +99,7 @@ public:
     // The next block of the run: its place and size, its bytes in plain and their key (hash and
     // size); moved when it is a block known before found away from where blocks are cut. A whole
     // block new to seen is known from here on.
-    bool Next(uint64_t& virt, uint32_t& n, uint8_t* plain, std::string& key, bool& moved, const SeenFn& seen) {
+    bool Next(uint64_t& virt, uint32_t& n, uint8_t* plain, BlockKey& key, bool& moved, const SeenFn& seen) {
         const uint64_t v = m_pos;
         uint64_t want = kBlock;
         if (v == 0) want = kHead;
@@ -162,7 +174,7 @@ private:
         uint32_t checked = 0; // the blocks with this anchor already tried here
     };
     struct Known {
-        std::string key;
+        BlockKey key;
         uint32_t anchor = 0;
         uint32_t words[kWords] = {};
     };
@@ -191,11 +203,10 @@ private:
             m_last_h = m_h;
         }
     }
-    std::string Key(uint64_t at, uint32_t n = kBlock) const {
-        uint8_t h[32];
-        m_hash(m_buf.data() + (at - m_buf_virt), n, h);
-        std::string key(reinterpret_cast<const char*>(h), 32);
-        key.append(reinterpret_cast<const char*>(&n), 4);
+    BlockKey Key(uint64_t at, uint32_t n = kBlock) const {
+        BlockKey key;
+        m_hash(m_buf.data() + (at - m_buf_virt), n, key.data());
+        std::memcpy(key.data() + 32, &n, 4);
         return key;
     }
     uint32_t Word(uint64_t at, int i) const {
@@ -210,7 +221,7 @@ private:
         return true;
     }
     // a whole block stored at `at`: known by its first spot, when it has one
-    void Learn(uint64_t at, const std::string& key) {
+    void Learn(uint64_t at, const BlockKey& key) {
         for (const auto& spot : m_spots) {
             if (spot.pos < at + kWindow - 1) continue;
             if (spot.pos >= at + kBlock) return;
@@ -237,7 +248,7 @@ private:
     std::vector<Known> m_known;
     std::unordered_map<uint64_t, std::vector<uint32_t>> m_by_spot;
     uint64_t m_pending = UINT64_MAX;
-    std::string m_pending_key;
+    BlockKey m_pending_key{};
 };
 
 } // namespace
@@ -328,7 +339,7 @@ bool Pack(uint64_t virt_size, const std::vector<Run>& runs_in, int level, uint32
         }
         return true;
     };
-    std::unordered_map<std::string, Ref> by_hash;   // blocks stored, by the hash of their bytes
+    std::unordered_map<BlockKey, Ref, BlockKeyHash> by_hash; // blocks stored, by the hash of their bytes
     std::map<uint64_t, std::pair<size_t, size_t>> run_entries; // a run: its first entry and past its last
     bool raw_open = false; // the last entry is raw and stored right before `at`: a raw block may join it
 
@@ -338,7 +349,7 @@ bool Pack(uint64_t virt_size, const std::vector<Run>& runs_in, int level, uint32
         bool run_start = false;
         bool moved = false;
         bool skip = false; // stored before, or the head: not compressed
-        std::string key;
+        BlockKey key{};
         int64_t c = -1;
         std::vector<uint8_t> plain, packed, work;
     };
@@ -354,10 +365,12 @@ bool Pack(uint64_t virt_size, const std::vector<Run>& runs_in, int level, uint32
     Batch sets[2];
     for (auto& b : sets) {
         b.jobs.resize(size_t(threads) * 8);
-        for (auto& j : b.jobs) {
+        for (size_t k = 0; k < b.jobs.size(); k++) {
+            auto& j = b.jobs[k];
             j.plain.resize(kBlock);
             j.packed.resize(nx_lz4_bound(kBlock));
-            j.work.resize(NX_LZ4_WORK_SIZE);
+            // the work area of LZ4 (256 KiB) is the thread's: thread t uses the one of job t
+            if (k < threads) j.work.resize(NX_LZ4_WORK_SIZE);
         }
     }
     std::vector<uint8_t> old_bytes;
@@ -370,7 +383,7 @@ bool Pack(uint64_t virt_size, const std::vector<Run>& runs_in, int level, uint32
     // being compressed meanwhile, whose blocks are stored before these
     const auto plan_batch = [&](Batch& b, const Batch* other) {
         b.count = 0;
-        const auto known = [&](const std::string& key, size_t upto) {
+        const auto known = [&](const BlockKey& key, size_t upto) {
             if (by_hash.count(key)) return true;
             if (other) {
                 for (size_t k = 0; k < other->count; k++) {
@@ -382,7 +395,7 @@ bool Pack(uint64_t virt_size, const std::vector<Run>& runs_in, int level, uint32
             }
             return false;
         };
-        const Planner::SeenFn seen = [&](const std::string& key) { return known(key, b.count); };
+        const Planner::SeenFn seen = [&](const BlockKey& key) { return known(key, b.count); };
         while (b.count < b.jobs.size()) {
             if (!in_run) {
                 if (i >= items.size() || items[i].copy_of >= 0) break;
@@ -404,10 +417,11 @@ bool Pack(uint64_t virt_size, const std::vector<Run>& runs_in, int level, uint32
     };
     const auto start = [&](Batch& b) {
         const auto run = [&b, level, threads](size_t first) {
+            uint8_t* work = b.jobs[first].work.data();
             for (size_t k = first; k < b.count; k += threads) {
                 Job& j = b.jobs[k];
                 if (j.skip) continue;
-                j.c = nx_lz4_compress(j.plain.data(), j.n, j.packed.data(), j.packed.size(), level, j.work.data());
+                j.c = nx_lz4_compress(j.plain.data(), j.n, j.packed.data(), j.packed.size(), level, work);
             }
         };
         if (threads > 1 && b.count > 1) {

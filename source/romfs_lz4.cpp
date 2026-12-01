@@ -46,10 +46,13 @@ bool Pack(uint64_t virt_size, int level, uint32_t min_gain, const ReadFn& read, 
     std::vector<Job> sets[2];
     for (auto& jobs : sets) {
         jobs.resize(size_t(threads) * 8);
-        for (auto& j : jobs) {
+        for (size_t i = 0; i < jobs.size(); i++) {
+            auto& j = jobs[i];
             j.plain.resize(kBlock);
             j.packed.resize(nx_lz4_bound(kBlock));
-            j.work.resize(NX_LZ4_WORK_SIZE);
+            // the work area of LZ4 (256 KiB) is the thread's, not the block's: a thread compresses
+            // blocks first, first + threads… with the one of block `first`
+            if (i < threads) j.work.resize(NX_LZ4_WORK_SIZE);
         }
     }
     static const uint8_t zeros[16] = {};
@@ -101,9 +104,10 @@ bool Pack(uint64_t virt_size, int level, uint32_t min_gain, const ReadFn& read, 
         return true;
     };
     const auto compress = [level](std::vector<Job>& jobs, size_t first, size_t count, unsigned every) {
+        uint8_t* work = jobs[first].work.data();
         for (size_t i = first; i < count; i += every) {
             Job& j = jobs[i];
-            j.c = j.virt == 0 ? -1 : nx_lz4_compress(j.plain.data(), j.n, j.packed.data(), j.packed.size(), level, j.work.data());
+            j.c = j.virt == 0 ? -1 : nx_lz4_compress(j.plain.data(), j.n, j.packed.data(), j.packed.size(), level, work);
         }
     };
     // The cores on a batch, until joined (always joined before the batch is used or left).
