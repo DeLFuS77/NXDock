@@ -42,6 +42,11 @@ int main() {
     Check(UpdateOverGame(merged, v8) == UpdateOver::MergedAfter, "a newer update over a merged game is merged after");
     Check(!StopsTheGame(UpdateOverGame(merged, v8)), "and nothing is asked");
     Check(UpdateOverGame(merged, v7) == UpdateOver::InGame, "the update it was merged with is in it");
+    // the same, with no spare beside it and no library linked: it could not be merged after
+    BaseGame no_bytes = merged;
+    no_bytes.base_bytes = false;
+    Check(UpdateOverGame(no_bytes, v8) == UpdateOver::Breaks, "without the bytes of the original, a newer update is not installed");
+    Check(UpdateOverGame(no_bytes, v7) == UpdateOver::InGame, "the one merged in is still in it");
 
     // merged by NXDock when Nintendo had compressed it (no recipe): it cannot be merged again
     const BaseGame no_recipe{.installed = true, .version = v7, .compressed = true, .merged = true};

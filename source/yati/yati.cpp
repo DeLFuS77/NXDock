@@ -27,6 +27,7 @@
 #include "lz4nintendo.h"
 #include "merged_updates.hpp"
 #include "update_over_game.hpp"
+#include "../space_margin.hpp"
 #include "heap_lend.hpp"
 #include "install_buffers.hpp"
 
@@ -2287,7 +2288,7 @@ void Yati::UndoRegister(const CnmtCollection& cnmt, bool remove_meta) {
 // it: it reads the original game by places that are no longer there (error 2002-4021). It is not
 // installed, and the error says what works (update_over_game.hpp). Not when its game comes in the
 // same install, in place of the one installed.
-Result CheckUpdatesOverGames(const std::vector<CnmtCollection>& cnmts, const std::vector<char>& skips) {
+Result CheckUpdatesOverGames(ui::ProgressBox* pbox, const std::vector<CnmtCollection>& cnmts, const std::vector<char>& skips) {
     for (size_t i = 0; i < cnmts.size(); i++) {
         if (skips[i] || cnmts[i].key.type != NcmContentMetaType_Patch) continue;
         const u64 app = ncm::GetAppId(cnmts[i].key);
@@ -2304,8 +2305,34 @@ Result CheckUpdatesOverGames(const std::vector<CnmtCollection>& cnmts, const std
         }
         if (over == nxdock::UpdateOver::Breaks) {
             log_write("[NXDock] the update v%u over the game v%u (%s): it would not start, not installed\n", cnmts[i].key.version, base.version,
-                      base.compressed ? "compressed" : "optimized");
+                      base.merged && base.recipe && !base.base_bytes ? "merged, without the bytes of the original" : base.compressed ? "compressed" : "optimized");
             R_THROW(Result_UpdateStopsGame);
+        }
+        if (over == nxdock::UpdateOver::MergedAfter && base.program_size) {
+            // NXDock (M9): merged right after it is installed, which writes a program as large as
+            // the one there: both must fit, or the update stays out (installed alone, it would
+            // leave the game unable to start)
+            u64 update = cnmts[i].size;
+            for (const auto& packed : cnmts[i].infos) {
+                u64 size = 0;
+                ncmContentInfoSizeToU64(&packed.info, &size);
+                update += size;
+            }
+            NcmContentStorage cs{};
+            const NcmStorageId sid = base.nand ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard;
+            if (R_SUCCEEDED(ncmOpenContentStorage(&cs, sid))) {
+                s64 free_space = 0, total = 0;
+                const bool known = R_SUCCEEDED(ncmContentStorageGetFreeSpaceSize(&cs, &free_space)) &&
+                                   R_SUCCEEDED(ncmContentStorageGetTotalSpaceSize(&cs, &total));
+                ncmContentStorageClose(&cs);
+                const u64 needed = update + base.program_size + nxdock::RoomMargin(total);
+                if (known && u64(free_space) < needed) {
+                    log_write("[NXDock] the update v%u and its merge need %llu bytes, %lld free: not installed\n", cnmts[i].key.version,
+                              (unsigned long long)needed, (long long)free_space);
+                    pbox->SetNeeded(needed, 0);
+                    R_THROW(Result_NotEnoughSpace);
+                }
+            }
         }
     }
     R_SUCCEED();
@@ -2378,7 +2405,7 @@ Result InstallInternal(ui::ProgressBox* pbox, source::Base* source, const contai
     }
 
     // 2. an update that would stop its game, room and firmware.
-    R_TRY(CheckUpdatesOverGames(cnmts, skips));
+    R_TRY(CheckUpdatesOverGames(pbox, cnmts, skips));
     R_TRY(yati->CheckBeforeInstall(cnmts, skips));
 
     // 3. download, write and check every NCA.
@@ -2513,7 +2540,7 @@ Result InstallInternalStream(ui::ProgressBox* pbox, source::Base* source, contai
     }
     R_UNLESS(std::ranges::count(skips, 0) > 0, Result_YatiNcaNotFound);
     // the firmware (the room was used already)
-    R_TRY(CheckUpdatesOverGames(cnmts, skips));
+    R_TRY(CheckUpdatesOverGames(pbox, cnmts, skips));
     R_TRY(yati->CheckBeforeInstall(cnmts, skips, false));
 
     pbox->SetPhase(ui::ProgressBox::Phase::Registering);

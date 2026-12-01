@@ -25,6 +25,12 @@ struct BaseGame {
     bool compressed = false; // NXDock compressed its program (its mark is the program installed)
     bool merged = false;     // NXDock merged it with an update
     bool recipe = false;     // and keeps the recipe: a newer update can be merged in the same way
+    // the bytes of the original game not held by the merged one can be had: kept beside it (the
+    // spare), or from the library linked. Without them a newer update cannot be merged, and
+    // installed it would leave the game unable to start (M9).
+    bool base_bytes = true;
+    unsigned long long program_size = 0; // of the program installed: a merge writes one as large
+    bool nand = false;                   // where it is installed
 };
 
 enum class UpdateOver {
@@ -38,7 +44,7 @@ constexpr UpdateOver UpdateOverGame(const BaseGame& b, uint32_t update_version) 
     if (!b.installed) return UpdateOver::Fine;
     const bool holds_update = b.merged || b.version > 0;
     if (holds_update && update_version <= b.version) return UpdateOver::InGame;
-    if (b.merged) return b.recipe ? UpdateOver::MergedAfter : UpdateOver::Breaks;
+    if (b.merged) return b.recipe && b.base_bytes ? UpdateOver::MergedAfter : UpdateOver::Breaks;
     if (b.compressed || b.version > 0) return UpdateOver::Breaks;
     return UpdateOver::Fine;
 }

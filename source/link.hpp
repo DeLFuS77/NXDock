@@ -72,6 +72,8 @@ private:
     void JobReconnect();
     void JobSearch();
     void JobPair();
+    // the app the console was paired with, at a new address the user picked (M13)
+    void JobMoved();
     // With https: keeps the key of the app the first time (see tls_pin.hpp).
     void TakePin(const std::string& url);
     void JobAddress();
@@ -86,6 +88,7 @@ private:
     Config m_config;      // what is on the SD card
     Config m_session;     // the link in use (also when not remembered)
     Library m_target;     // the app being paired
+    Library m_moved;      // the app paired with, found at a new address: the key goes only once it is picked
     std::string m_typed;  // an address typed by hand
 };
 

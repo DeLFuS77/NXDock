@@ -151,6 +151,7 @@ void Link::Search() {
 }
 
 void Link::Choose(int index) {
+    bool moved = false;
     {
         std::lock_guard lock(m_mutex);
         if (index < 0 || index >= int(m_view.found.size())) {
@@ -158,8 +159,46 @@ void Link::Choose(int index) {
         }
         m_view.chosen = index;
         m_target = m_view.found[index];
+        // the app the console was paired with, found at a new address and picked by the user:
+        // its key is tried there (and kept with the new address), not a new pairing
+        moved = !m_moved.url.empty() && m_target.url == m_moved.url && m_target.id == m_moved.id && m_session.id == m_moved.id &&
+                !m_session.key.empty();
+        m_moved = Library{};
     }
-    Run(&Link::JobPair);
+    Run(moved ? &Link::JobMoved : &Link::JobPair);
+}
+
+void Link::JobMoved() {
+    Set(State::Reconnecting);
+    Library lib;
+    Config session;
+    {
+        std::lock_guard lock(m_mutex);
+        lib = m_target;
+        session = m_session;
+    }
+    bool enabled = true;
+    std::string error;
+    if (!CheckKey(lib.url, session.key, enabled, error)) {
+        if (m_cancel) return;
+        // the key is not taken at that address: a pairing there, as for any app chosen
+        JobPair();
+        return;
+    }
+    TakePin(lib.url);
+    std::lock_guard lock(m_mutex);
+    m_session.url = lib.url;
+    m_session.id = lib.id;
+    if (m_config.Linked() && m_config.key == m_session.key) {
+        // remembered: keep the new address
+        m_config.url = lib.url;
+        m_config.id = lib.id;
+        m_config.Save();
+    }
+    m_view.app_name = lib.name;
+    m_view.enabled = enabled;
+    m_view.state = State::Connected;
+    m_view.error.clear();
 }
 
 void Link::UseAddress(const std::string& typed) {
@@ -293,15 +332,21 @@ void Link::JobReconnect() {
         Fail(State::Offline, Tr().link_offline);
         return;
     }
+    if (url != session.url) {
+        // NXDock (M13): found at another address by the id it says it has, which any computer of
+        // the network can say. The key is not sent to it by itself: the app is shown in the list
+        // to choose from, and only when the user picks it is the key tried there (Choose).
+        std::lock_guard lock(m_mutex);
+        m_view.found = {lib};
+        m_view.chosen = -1;
+        m_moved = lib;
+        m_view.state = State::Choose;
+        m_view.error.clear();
+        return;
+    }
     bool enabled = true;
     std::string error;
     if (!CheckKey(url, session.key, enabled, error)) {
-        if (url != session.url) {
-            // found at another address and the key is not taken there: it may not be the app
-            // the console was paired with, so nothing is paired nor kept by itself
-            Fail(State::Offline, error.empty() ? Tr().link_offline : error);
-            return;
-        }
         // the key was removed in the app: pair again
         {
             std::lock_guard lock(m_mutex);
