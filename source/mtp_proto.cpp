@@ -187,8 +187,10 @@ bool Responder::ReadContainer(std::vector<uint8_t>& out, uint16_t& type, uint16_
     tid = Get32(h + 8);
     out.clear();
     if (len > 12 && len != 0xFFFFFFFF) {
-        // file data goes through SendObject; everything else is small
-        if (len - 12 > (1u << 20)) return false;
+        // file data goes through SendObject; everything else is small. A big data phase that
+        // comes anywhere else (a copy the computer let go of) is read and dropped, so the next
+        // command is still read as one
+        if (len - 12 > (1u << 20)) return type == TypeData && Skip(len - 12);
         out.resize(len - 12);
         if (!ReadExact(out.data(), out.size())) return false;
     }
@@ -203,6 +205,13 @@ bool Responder::ReadDataPhase(std::vector<uint8_t>& out, uint64_t max) {
     return type == TypeData;
 }
 
+// The bytes after the header of a data phase: 0xFFFFFFFF is a phase over 4 GB, of the size that
+// was announced; a length shorter than the header itself brings nothing.
+static uint64_t DataLength(uint32_t len, uint64_t announced) {
+    if (len == 0xFFFFFFFF) return announced;
+    return len >= 12 ? len - 12 : 0;
+}
+
 bool Responder::Drain() {
     uint8_t h[12];
     if (!ReadExact(h, sizeof(h))) return false;
@@ -211,8 +220,7 @@ bool Responder::Drain() {
         m_left.insert(m_left.begin(), h, h + sizeof(h));
         return true;
     }
-    const uint32_t len = Get32(h);
-    return Skip(len >= 12 && len != 0xFFFFFFFF ? len - 12 : 0);
+    return Skip(DataLength(Get32(h), 0));
 }
 
 bool Responder::Skip(uint64_t left) {
@@ -595,7 +603,7 @@ bool Responder::SendObject() {
     const uint32_t len = Get32(h);
     const uint16_t type = uint16_t(h[4] | h[5] << 8);
     const uint16_t code = uint16_t(h[6] | h[7] << 8);
-    if (type != TypeData || code != OpSendObject) {
+    if (type != TypeData) {
         // no data phase came (the computer gave up the copy): the file announced is let go, and
         // what was read is the next command
         if (m_pending.sink) m_pending.sink->Close(false);
@@ -603,14 +611,22 @@ bool Responder::SendObject() {
         m_left.insert(m_left.begin(), h, h + sizeof(h));
         return true;
     }
+    if (code != OpSendObject || Get32(h + 8) != m_tid) {
+        // a data phase, but not of this command (one of a copy given up before): it is dropped,
+        // and so is the file announced, as its data did not come
+        if (!Skip(DataLength(len, 0))) return false;
+        if (m_pending.sink) m_pending.sink->Close(false);
+        m_pending = {};
+        return Respond(RespIncompleteTransfer);
+    }
     if (!m_pending.valid || !m_pending.sink) {
         // nothing announced: the data is read and dropped
-        if (!Skip(len >= 12 && len != 0xFFFFFFFF ? len - 12 : 0)) return false;
+        if (!Skip(DataLength(len, 0))) return false;
         return Respond(RespNoValidObjectInfo);
     }
     // what comes is what the header says when it says it: less than was announced is a copy cut
     // short, and the file takes no more than was announced
-    const uint64_t coming = len >= 12 && len != 0xFFFFFFFF ? len - 12 : m_pending.size;
+    const uint64_t coming = DataLength(len, m_pending.size);
     uint64_t left = coming, room = m_pending.size;
     bool ok = coming >= m_pending.size;
     std::vector<uint8_t> buf(kChunk);

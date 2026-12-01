@@ -74,10 +74,17 @@ struct Answer {
 };
 
 static Answer Ask(Responder& r, FakeCable& c, uint16_t op, std::vector<uint32_t> params, const std::vector<std::vector<uint8_t>>& data = {}) {
-    tid++;
+    // a data phase is made before its command takes the next transaction: it is given it here,
+    // as a computer does (one made with another on purpose keeps it)
+    const uint32_t made = tid++;
     c.out.clear();
     c.in.push_back(Container(1, op, params));
-    for (const auto& d : data) c.in.push_back(d);
+    for (auto d : data) {
+        if (d.size() >= 12 && d[4] == 2 && d[5] == 0 && uint32_t(d[8] | d[9] << 8 | d[10] << 16 | d[11] << 24) == made) {
+            for (int i = 0; i < 4; i++) d[8 + i] = uint8_t(tid >> (8 * i));
+        }
+        c.in.push_back(d);
+    }
     Answer a;
     if (!r.Serve()) return a;
     // join the transfers: a data phase (type 2), then the response (type 3)
@@ -395,6 +402,48 @@ int main(int argc, char** argv) {
         CHECK(ReadFile(root + "/games/short.nsp") == "<none>");
         CHECK(Ask(r, cable, OpGetStorageIDs, {}).code == RespOk);
     }
+
+    // a data phase of another transaction (one of a copy given up before) is not taken as the
+    // file: it is dropped whole, the copy is incomplete, and the next command is read as one
+    {
+        Writer props;
+        props.U32(1);
+        props.U32(0);
+        props.U16(PropObjectFileName);
+        props.U16(0xFFFF);
+        props.Str("stale.nsp");
+        a = Ask(r, cable, OpSendObjectPropList, {sd_id, games, 0x3000, 0, 1536 * 1024}, {Container(2, OpSendObjectPropList, {}, props.Bytes())});
+        CHECK(a.code == RespOk);
+        auto stale = Container(2, OpSendObject, {}, std::vector<uint8_t>(1536 * 1024, 3));
+        stale[8] = uint8_t(tid - 5); // the transaction of an earlier command
+        a = Ask(r, cable, OpSendObject, {}, {stale});
+        CHECK(a.code == RespIncompleteTransfer);
+        CHECK(ReadFile(root + "/games/stale.nsp") == "<none>");
+        CHECK(Ask(r, cable, OpGetStorageIDs, {}).code == RespOk);
+    }
+
+    // a header shorter than itself brings no file: the copy is incomplete, not taken as whole
+    {
+        Writer props;
+        props.U32(1);
+        props.U32(0);
+        props.U16(PropObjectFileName);
+        props.U16(0xFFFF);
+        props.Str("odd.nsp");
+        a = Ask(r, cable, OpSendObjectPropList, {sd_id, games, 0x3000, 0, 8}, {Container(2, OpSendObjectPropList, {}, props.Bytes())});
+        CHECK(a.code == RespOk);
+        a = Ask(r, cable, OpSendObject, {}, {Container(2, OpSendObject, {}, {}, 4)});
+        CHECK(a.code == RespIncompleteTransfer);
+        CHECK(ReadFile(root + "/games/odd.nsp") == "<none>");
+        CHECK(Ask(r, cable, OpGetStorageIDs, {}).code == RespOk);
+    }
+
+    // a big data phase that comes on its own (no command before it) is passed over whole, and the
+    // session goes on
+    cable.in.push_back(Container(2, OpSendObject, {}, std::vector<uint8_t>(1536 * 1024, 9)));
+    CHECK(r.Serve());
+    CHECK(cable.in.empty());
+    CHECK(Ask(r, cable, OpGetStorageIDs, {}).code == RespOk);
 
     CHECK(Ask(r, cable, 0x9999, {}).code == RespNotSupported);
     CHECK(Ask(r, cable, OpCloseSession, {}).code == RespOk);
