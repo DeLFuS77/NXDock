@@ -16,7 +16,10 @@ class UsbTransport final : public Transport {
 public:
     ~UsbTransport() override;
     bool Start();
-    void Stop();      // ends a transfer waiting; Read and Write fail from then on
+    // asks a transfer waiting to end, from another thread: Read and Write fail from then on
+    void RequestStop() { m_stop = true; }
+    // frees the port and its buffer: only once the thread that reads and writes has ended
+    void Stop();
     bool Connected(); // configured by a computer
     // waits until a computer configures the console, or a stop
     bool WaitConnected();
@@ -28,7 +31,7 @@ public:
 
 private:
     bool Transfer(bool in, void* buf, size_t size, size_t* done);
-    bool m_started = false;
+    std::atomic<bool> m_started{false};
     std::atomic<bool> m_stop{false};
     size_t m_packet = 512;
     unsigned char* m_buffer = nullptr;

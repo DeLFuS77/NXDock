@@ -354,8 +354,55 @@ int main(int argc, char** argv) {
         cable.packet = 512;
     }
 
+    // a file announced, and the computer gives the copy up: no data phase, the next command comes.
+    // The file is let go and the command is served, not taken as the data of the file
+    {
+        Writer props;
+        props.U32(1);
+        props.U32(0);
+        props.U16(PropObjectFileName);
+        props.U16(0xFFFF);
+        props.Str("gave-up.nsp");
+        a = Ask(r, cable, OpSendObjectPropList, {sd_id, games, 0x3000, 0, 20}, {Container(2, OpSendObjectPropList, {}, props.Bytes())});
+        CHECK(a.code == RespOk);
+        tid++;
+        cable.out.clear();
+        cable.in.push_back(Container(1, OpSendObject, {}));
+        tid++;
+        cable.in.push_back(Container(1, OpGetStorageIDs, {}));
+        CHECK(r.Serve());
+        CHECK(cable.out.empty()); // no answer to a SendObject with no data
+        CHECK(r.Serve());
+        CHECK(cable.out.size() == 2 && cable.out.back().size() == 12 && cable.out.back()[6] == (RespOk & 0xFF));
+        CHECK(ReadFile(root + "/games/gave-up.nsp") == "<none>");
+        a = Ask(r, cable, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(20, 1))});
+        CHECK(a.code == RespNoValidObjectInfo);
+    }
+
+    // a data phase shorter than the file announced: the copy is incomplete and nothing is kept,
+    // and the next command is still read as one
+    {
+        Writer props;
+        props.U32(1);
+        props.U32(0);
+        props.U16(PropObjectFileName);
+        props.U16(0xFFFF);
+        props.Str("short.nsp");
+        a = Ask(r, cable, OpSendObjectPropList, {sd_id, games, 0x3000, 0, 20}, {Container(2, OpSendObjectPropList, {}, props.Bytes())});
+        CHECK(a.code == RespOk);
+        a = Ask(r, cable, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(10, 1))});
+        CHECK(a.code == RespIncompleteTransfer);
+        CHECK(ReadFile(root + "/games/short.nsp") == "<none>");
+        CHECK(Ask(r, cable, OpGetStorageIDs, {}).code == RespOk);
+    }
+
     CHECK(Ask(r, cable, 0x9999, {}).code == RespNotSupported);
     CHECK(Ask(r, cable, OpCloseSession, {}).code == RespOk);
+    // a file of more than 1 MB sent with no session open is dropped whole: the next command is
+    // read as one, not out of the middle of the file
+    a = Ask(r, cable, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(1536 * 1024, 7))});
+    CHECK(a.code == RespSessionNotOpen);
+    CHECK(Ask(r, cable, OpGetDeviceInfo, {}).code == RespOk);
     // the cable gone: Serve ends
     cable.in.clear();
     CHECK(!r.Serve());
