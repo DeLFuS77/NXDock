@@ -163,8 +163,13 @@ bool Responder::ReadExact(void* buf, size_t size) {
             size -= n;
             continue;
         }
-        // at most 4 MB per read: a big container comes in several steps
-        std::vector<uint8_t> t(std::min(std::max(size, size_t(512)), size_t(4) << 20));
+        // at most 4 MB per read: a big container comes in several steps. A read takes whole
+        // packets: one smaller than a packet fails as soon as the computer sends a full one, as
+        // the data of a file does over USB 3 (1024-byte packets) (#6)
+        const size_t packet = std::max<size_t>(m_usb.PacketSize(), 1);
+        size_t want = std::min(std::max(size, packet), size_t(4) << 20);
+        want = (want + packet - 1) / packet * packet;
+        std::vector<uint8_t> t(want);
         size_t got = 0;
         if (!m_usb.Read(t.data(), t.size(), &got)) return false;
         t.resize(got); // a transfer of no bytes (the end of a data phase) is simply passed over

@@ -352,6 +352,7 @@ bool MtpStart(std::function<bool(InstallJob)> enqueue, std::function<bool()> que
         while (g_running && g_usb->WaitConnected()) {
             mtp::Responder responder(*g_usb, storages, "NXDock");
             responder.Run();
+            log_write("[MTP] the session with the computer ended\n");
             // the cable went: what was arriving is broken, the install leaves nothing
             std::lock_guard lock(g_mutex);
             if (g_pipe) g_pipe->Break();
