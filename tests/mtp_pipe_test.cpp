@@ -71,6 +71,25 @@ int main() {
     }
 
     {
+        // an install that ended well with the file still arriving: the rest is taken and dropped
+        Pipe p;
+        for (int i = 0; i < 16; i++) CHECK(p.Push(block.data(), block.size()));
+        CHECK(p.Room(0) == 0);
+        p.Finish();
+        CHECK(p.Room(1000) == SIZE_MAX);
+        for (int i = 0; i < 40; i++) CHECK(p.Push(block.data(), block.size())); // past every limit, no wait
+        CHECK(p.Received() == 56 * mb);
+        unsigned char b[16];
+        CHECK(p.Pop(b, sizeof(b)) == 0);
+        CHECK(!p.Broken());
+        // a failed install breaks it, and finishing does not mend it
+        Pipe q;
+        q.Break();
+        q.Finish();
+        CHECK(!q.Push(block.data(), 10));
+    }
+
+    {
         // broken: room for anything, and a write fails at once
         Pipe p;
         for (int i = 0; i < 16; i++) p.Push(block.data(), block.size());

@@ -118,7 +118,13 @@ void MtpJobEnded(bool ok, const std::string& error) {
         g_view.failed++;
         g_view.last_error = error;
     }
-    if (g_pipe) g_pipe->Break(); // anything left of it is not wanted any more
+    // anything left of the file is not wanted any more. An install that ended well takes the rest
+    // and drops it, so the computer is told the copy went well (an XCI not trimmed brings GBs of
+    // padding after the last NCA); one that failed breaks it, and the computer is told it failed
+    if (g_pipe) {
+        if (ok) g_pipe->Finish();
+        else g_pipe->Break();
+    }
     // a job that ended before it took its file (it stopped before the install) leaves no file
     // waiting for it: the next one the computer sends is not refused as busy
     if (g_handed) {

@@ -10,6 +10,10 @@
 // (Room says when): a computer gives up a device whose cable is not read for a few seconds (as
 // Sphaira's haze notes, Windows hangs after about 3 s). Those pieces are kept up to 16 MB more;
 // only past that does a write wait, so the memory stays bounded.
+//
+// An install that ended well while the file still arrives (the padding of an XCI not trimmed,
+// files after the last NCA) finishes it: the rest is taken and dropped, and the computer is told
+// the copy went well (as Sphaira does).
 
 #include <algorithm>
 #include <chrono>
@@ -29,15 +33,16 @@ public:
     static constexpr size_t kSlowMax = 16 * 1024 * 1024; // more, read slowly while the install is behind
 
     // The bytes that can be written now without going over kMax; 0 when the install is behind,
-    // after waiting up to `wait_ms` for room. Broken: anything (the write fails at once).
+    // after waiting up to `wait_ms` for room. Broken or finished: anything (a write fails or is
+    // dropped at once).
     size_t Room(unsigned wait_ms) {
         std::unique_lock lock(m_mutex);
-        if (!m_broken && m_queued >= kMax && wait_ms)
-            m_cv.wait_for(lock, std::chrono::milliseconds(wait_ms), [&] { return m_broken || m_queued < kMax; });
+        if (!m_broken && !m_finished && m_queued >= kMax && wait_ms)
+            m_cv.wait_for(lock, std::chrono::milliseconds(wait_ms), [&] { return m_broken || m_finished || m_queued < kMax; });
         const auto now = std::chrono::steady_clock::now();
-        if (m_broken || m_queued < kMax) {
+        if (m_broken || m_finished || m_queued < kMax) {
             if (m_behind) EndBehind(now);
-            return m_broken ? SIZE_MAX : kMax - m_queued;
+            return m_broken || m_finished ? SIZE_MAX : kMax - m_queued;
         }
         if (!m_behind) {
             m_behind = true;
@@ -50,16 +55,21 @@ public:
     bool Push(const void* data, size_t size) {
         std::unique_lock lock(m_mutex);
         if (m_queued >= kMax) m_slow_bytes += size;
-        if (!m_broken && m_queued >= kMax + kSlowMax) {
+        if (!m_broken && !m_finished && m_queued >= kMax + kSlowMax) {
             // the cable is not read while this waits: how long is kept for the log
             const auto from = std::chrono::steady_clock::now();
-            m_cv.wait(lock, [&] { return m_broken || m_queued < kMax + kSlowMax; });
+            m_cv.wait(lock, [&] { return m_broken || m_finished || m_queued < kMax + kSlowMax; });
             const auto ms = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - from).count());
             m_waited_ms += ms;
             m_longest_wait_ms = std::max(m_longest_wait_ms, ms);
             m_waits++;
         }
         if (m_broken) return false;
+        if (m_finished) {
+            // the install has all it needed: the rest is taken and dropped
+            m_received += size;
+            return true;
+        }
         const auto* p = static_cast<const unsigned char*>(data);
         // the small pieces read while behind go together, not one block of memory each
         if (size < kJoin && !m_chunks.empty() && m_chunks.back().capacity() - m_chunks.back().size() >= size) {
@@ -79,8 +89,8 @@ public:
     // 0 bytes at the end of the file, or when broken (a cancel)
     size_t Pop(void* out, size_t size) {
         std::unique_lock lock(m_mutex);
-        m_cv.wait(lock, [&] { return m_broken || m_closed || !m_chunks.empty(); });
-        if (m_broken || m_chunks.empty()) return 0;
+        m_cv.wait(lock, [&] { return m_broken || m_finished || m_closed || !m_chunks.empty(); });
+        if (m_broken || m_finished || m_chunks.empty()) return 0;
         auto& front = m_chunks.front();
         const size_t n = std::min(size, front.size() - m_front_used);
         std::memcpy(out, front.data() + m_front_used, n);
@@ -101,6 +111,17 @@ public:
     void Break() {
         std::lock_guard lock(m_mutex);
         m_broken = true;
+        m_cv.notify_all();
+    }
+    // The install ended well: what is waiting and what still comes is dropped, and the copy is not
+    // failed for it.
+    void Finish() {
+        std::lock_guard lock(m_mutex);
+        if (m_broken) return;
+        m_finished = true;
+        m_chunks.clear();
+        m_chunks.shrink_to_fit();
+        m_front_used = m_queued = 0;
         m_cv.notify_all();
     }
     bool Broken() {
@@ -144,7 +165,7 @@ private:
     uint64_t m_behind_longest_ms = 0, m_behind_ms = 0, m_behind_count = 0, m_slow_bytes = 0;
     bool m_behind = false;
     std::chrono::steady_clock::time_point m_behind_from{};
-    bool m_closed = false, m_broken = false;
+    bool m_closed = false, m_broken = false, m_finished = false;
 };
 
 } // namespace nxdock
