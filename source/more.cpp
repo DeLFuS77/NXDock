@@ -24,6 +24,8 @@
 #include <cmath>
 
 namespace nxdock {
+
+bool IsImageName(const std::string& name); // more_image.cpp (12A of 01/12)
 namespace {
 
 // Ten tiles in three rows of four, all of the same size (14/11): four without the library app,
@@ -201,6 +203,7 @@ void App::DrawMore(NVGcontext* vg) {
         case MoreScreen::Mods: DrawMods(vg); break;
         case MoreScreen::Card: DrawCard(vg); break;
         case MoreScreen::Viewer: DrawViewer(vg); break;
+        case MoreScreen::Image: DrawImage(vg); break;
         default: DrawTiles(vg); break;
     }
 }
@@ -217,6 +220,7 @@ void App::UpdateMore(u64 down, u64 held) {
         case MoreScreen::Mods: UpdateMods(down, held); break;
         case MoreScreen::Card: UpdateCard(down, held); break;
         case MoreScreen::Viewer: UpdateViewer(down, held); break;
+        case MoreScreen::Image: UpdateImage(down, held); break;
         default: m_more = MoreScreen::Tiles; break;
     }
 }
@@ -905,6 +909,9 @@ void App::UpdateFiles(u64 down, u64 held) {
             OpenFolder(e.path, to_root);
         } else if (!e.dir && (down & HidNpadButton_A) && IsTextName(e.name)) {
             OpenViewer(e); // read only (20A)
+            return;
+        } else if (!e.dir && (down & HidNpadButton_A) && IsImageName(e.name)) {
+            OpenImage(e); // read only (12A of 01/12)
             return;
         } else if (!e.dir && (down & HidNpadButton_A) && LowerExt(e.name) == "nro") {
             AskOpenNro(e); // after a question: NXDock closes (22A)

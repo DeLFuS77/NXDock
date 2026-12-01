@@ -88,7 +88,7 @@ private:
                          OpenBubble, QuickRow, QuickBack, StyleCard,
                          FilesMenuRow, FilesMenuBack, FilesView, FilesAfter, ConsoleMissing, MtpUnit, VaultKind, VaultMenuRow,
                          ActRow, ActBack, DialogTick, ConsoleButton, ConsoleOrphans, ConsoleHidden, DialogTickExtra, RemoveStop, TicketRow,
-                         NoRoomUse, NoRoomCompressed, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote };
+                         NoRoomUse, NoRoomCompressed, ImageSide, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote };
     struct Hit {
         ui::HitRect rect;
         HitKind kind;
@@ -133,7 +133,7 @@ private:
     ui::HitRect m_tab_rects[kTabs]{};
 
     // The More tab (3A, more.cpp): a tile for each tool and their screens.
-    enum class MoreScreen { Tiles, Files, Mtp, Usb, Shops, Saves, Space, Mods, Card, Viewer };
+    enum class MoreScreen { Tiles, Files, Mtp, Usb, Shops, Saves, Space, Mods, Card, Viewer, Image };
     void OpenMoreTile(int tile);
     void OpenMoreScreen(MoreScreen screen);
     void LeaveMoreScreen();
@@ -931,6 +931,17 @@ private:
     int m_update_shop = -1;              // the shop being opened to look for updates in
     // 20A: the text viewer of the explorer, read only
     void OpenViewer(const LocalEntry& e);
+    // the picture viewer (12A of 01/12, more_image.cpp)
+    void OpenImage(const LocalEntry& e);
+    void LoadImage();
+    void DrawImage(NVGcontext* vg);
+    void UpdateImage(u64 down, u64 held);
+    std::vector<std::string> m_img_list;
+    int m_img_at = 0, m_img_handle = 0, m_img_w = 0, m_img_h = 0, m_img_src_w = 0, m_img_src_h = 0;
+    std::vector<unsigned char> m_img_rgba;
+    unsigned long long m_img_bytes = 0;
+    bool m_img_fit = true, m_img_ready = false, m_img_dirty = false;
+    double m_img_shown_at = -100;
     void DrawViewer(NVGcontext* vg);
     void UpdateViewer(u64 down, u64 held);
     TextFile m_text;

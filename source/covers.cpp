@@ -459,4 +459,49 @@ bool Covers::Thumb(const std::string& path, unsigned char* out) {
     return true;
 }
 
+
+bool DecodePicture(const std::string& path, int max_w, int max_h, std::vector<unsigned char>& rgba, int& w, int& h, int& src_w, int& src_h) {
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    std::vector<unsigned char> bytes;
+    unsigned char buf[65536];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
+        bytes.insert(bytes.end(), buf, buf + n);
+        if (bytes.size() > (64u << 20)) break; // a picture of more than 64 MB is not one to show here
+    }
+    std::fclose(f);
+    int iw = 0, ih = 0, comp = 0;
+    if (bytes.empty() || bytes.size() > (64u << 20) || !stbi_info_from_memory(bytes.data(), int(bytes.size()), &iw, &ih, &comp)) return false;
+    if (iw <= 0 || ih <= 0 || iw > 16384 || ih > 16384) return false;
+    int channels = 0;
+    unsigned char* pixels = stbi_load_from_memory(bytes.data(), int(bytes.size()), &iw, &ih, &channels, 4);
+    if (!pixels) return false;
+    src_w = iw;
+    src_h = ih;
+    // scaled down to fit, each new pixel the average of the ones it covers
+    const double k = std::min({1.0, double(max_w) / iw, double(max_h) / ih});
+    w = std::max(1, int(iw * k));
+    h = std::max(1, int(ih * k));
+    rgba.assign(size_t(w) * size_t(h) * 4, 0);
+    for (int y = 0; y < h; y++) {
+        const int y0 = int(y / k), y1 = std::max(y0 + 1, std::min(ih, int((y + 1) / k)));
+        for (int x = 0; x < w; x++) {
+            const int x0 = int(x / k), x1 = std::max(x0 + 1, std::min(iw, int((x + 1) / k)));
+            unsigned sum[4] = {0, 0, 0, 0}, count = 0;
+            for (int sy = y0; sy < y1; sy += std::max(1, (y1 - y0) / 4)) {
+                for (int sx = x0; sx < x1; sx += std::max(1, (x1 - x0) / 4)) {
+                    const unsigned char* p = pixels + (size_t(sy) * size_t(iw) + size_t(sx)) * 4;
+                    for (int c = 0; c < 4; c++) sum[c] += p[c];
+                    count++;
+                }
+            }
+            unsigned char* o = rgba.data() + (size_t(y) * size_t(w) + size_t(x)) * 4;
+            for (int c = 0; c < 4; c++) o[c] = (unsigned char)(sum[c] / std::max(1u, count));
+        }
+    }
+    stbi_image_free(pixels);
+    return true;
+}
+
 } // namespace nxdock

@@ -6,6 +6,10 @@
 #pragma once
 
 #include "app.hpp"
+
+namespace nxdock {
+bool IsImageName(const std::string& name); // .jpg, .jpeg, .png (more_image.cpp)
+}
 #include "ascii.hpp"
 
 #include "file_match.hpp"

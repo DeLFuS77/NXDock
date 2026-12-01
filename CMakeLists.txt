@@ -237,6 +237,7 @@ add_executable(nxdock
     source/more_actions.cpp
     source/console_order.cpp
     source/more_files.cpp
+    source/more_image.cpp
     source/minisig.cpp
     source/updater.cpp
     source/more_update.cpp

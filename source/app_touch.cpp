@@ -293,6 +293,7 @@ bool App::Tap(float x, float y, u64& down) {
                 break;
             case HitKind::NoRoomUse: UseNandOnce(it->index); break; // 12A
             case HitKind::NoRoomCompressed: UseCompressed(); break; // P4 of 01/12
+            case HitKind::ImageSide: down |= it->index < 0 ? HidNpadButton_L : HidNpadButton_R; break; // 12A of 01/12
             case HitKind::SigpatchInfo: OpenSigpatchInfo(); break;  // the i of the line of sigpatches (5B)
             case HitKind::SendReport: SendReport(); break;          // the button of an error card (4A)
 
