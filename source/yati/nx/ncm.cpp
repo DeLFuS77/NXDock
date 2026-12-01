@@ -2,6 +2,7 @@
 #include "defines.hpp"
 #include "log.hpp"
 #include <memory>
+#include <algorithm>
 #include <bit>
 #include <cstring>
 #include <cstdlib>
@@ -175,8 +176,38 @@ Result DeleteKey(NcmContentStorage* cs, NcmContentMetaDatabase *db, const NcmCon
     R_TRY(ncmContentMetaDatabaseRemove(db, key));
     R_TRY(ncmContentMetaDatabaseCommit(db));
 
+    // NXDock: an NCA another content of the same game still uses on this storage stays (an update
+    // can hold the very control or legal NCA of its game, installed by another tool as one file).
+    // When the others cannot be listed, nothing is taken for shared: as before.
+    std::vector<NcmContentId> still_used;
+    {
+        std::vector<NcmContentMetaKey> keys(32);
+        s32 total = 0, written = 0;
+        const u64 app = GetAppId(*key);
+        if (R_SUCCEEDED(ncmContentMetaDatabaseList(db, &total, &written, keys.data(), s32(keys.size()), NcmContentMetaType_Unknown, 0, 0, UINT64_MAX,
+                                                   NcmContentInstallType_Full)) &&
+            total > s32(keys.size())) {
+            keys.resize(size_t(total));
+            if (R_FAILED(ncmContentMetaDatabaseList(db, &total, &written, keys.data(), s32(keys.size()), NcmContentMetaType_Unknown, 0, 0, UINT64_MAX,
+                                                    NcmContentInstallType_Full))) {
+                written = 0;
+            }
+        }
+        keys.resize(size_t(std::max<s32>(written, 0)));
+        for (const auto& other : keys) {
+            if (GetAppId(other) != app) continue;
+            std::vector<NcmContentInfo> theirs;
+            if (R_SUCCEEDED(GetContentInfos(db, &other, theirs))) {
+                for (const auto& t : theirs) still_used.push_back(t.content_id);
+            }
+        }
+    }
+
     Result first_error = 0;
     for (const auto& info : infos) {
+        const bool shared = std::any_of(still_used.begin(), still_used.end(),
+                                        [&info](const NcmContentId& id) { return !std::memcmp(&id, &info.content_id, sizeof(id)); });
+        if (shared) continue;
         bool has = false;
         if (R_SUCCEEDED(ncmContentStorageHas(cs, &has, &info.content_id)) && !has) continue;
         const Result rc = ncmContentStorageDelete(cs, &info.content_id);
