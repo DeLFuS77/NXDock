@@ -933,6 +933,7 @@ private:
     std::future<GameCard> m_card_read;
     GameCard m_card;
     bool m_card_in = false, m_card_nand = false;
+    unsigned m_card_handle = 0; // of the card read: another one swapped in between two looks is read again
     double m_card_polled = -100, m_card_at = -100;
     std::vector<char> m_card_pick;
     bool m_card_matched = false; // marked as the console has it, once it was read
