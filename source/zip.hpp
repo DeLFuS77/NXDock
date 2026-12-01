@@ -65,5 +65,7 @@ private:
 
 // A name inside a zip that is safe to write: no absolute path, no "..", no drive or backslash.
 bool SafeName(const std::string& name);
+// True when at least one entry is a file: a zip of only folders, or none, holds no save.
+bool AnyFile(const std::vector<Entry>& entries);
 
 } // namespace nxdock::zip

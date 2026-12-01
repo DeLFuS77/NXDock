@@ -133,9 +133,12 @@ Result SaveToZip(const unsigned char uid[16], unsigned long long app_id, const s
     R_SUCCEED();
 }
 
-// A zip over the save: everything in it goes, the zip's files come, then it is committed.
+// A zip over the save: everything in it goes, the zip's files come, then it is committed. With
+// `before` (the zip of the save it replaces), the restore is marked first (RestoreMark) and the mark
+// goes when it ends well; a failure leaves it to the one who puts `before` back.
 Result ZipToSave(const unsigned char uid[16], unsigned long long app_id, const std::string& zip_path,
-                 const std::function<void(unsigned long long, unsigned long long)>& progress, int kind = 0) {
+                 const std::function<void(unsigned long long, unsigned long long)>& progress, int kind = 0,
+                 const std::string& before = {}) {
     zip::Reader r;
     R_UNLESS(r.Open(zip_path), Result_UnknownContainer);
     unsigned long long total = 0, done = 0;
@@ -146,6 +149,8 @@ Result ZipToSave(const unsigned char uid[16], unsigned long long app_id, const s
         R_UNLESS(total <= kMaxSave, Result_NotEnoughSpace);
         if (!e.Folder()) R_UNLESS(r.Extract(e, [](const void*, size_t) { return true; }), Result_UnknownContainer);
     }
+    // a zip with no file in it would leave the save empty and say it was restored
+    R_UNLESS(zip::AnyFile(r.Entries()), Result_UnknownContainer);
     FsFileSystem fs;
     const FsSaveDataAttribute attr = Attribute(uid, app_id, kind);
     R_TRY(fsOpenSaveDataFileSystem(&fs, FsSaveDataSpaceId_User, &attr));
@@ -154,6 +159,18 @@ Result ZipToSave(const unsigned char uid[16], unsigned long long app_id, const s
     // the save must hold it all once emptied
     s64 room = 0;
     if (R_SUCCEEDED(fsFsGetTotalSpace(&fs, root, &room))) R_UNLESS(total <= u64(room), Result_NotEnoughSpace);
+    if (!before.empty()) {
+        RestoreMark mark;
+        std::memcpy(mark.uid, uid, sizeof(mark.uid));
+        mark.app_id = app_id;
+        mark.kind = kind;
+        mark.before = before;
+        FILE* f = std::fopen(RestoreMarkPath().c_str(), "wb");
+        const std::string line = FormatRestoreMark(mark) + "\n";
+        const bool marked = f && std::fwrite(line.data(), 1, line.size(), f) == line.size();
+        if (f && std::fclose(f) != 0) R_THROW(Result_NotEnoughSpace);
+        R_UNLESS(marked, Result_NotEnoughSpace);
+    }
     R_TRY(fsFsCleanDirectoryRecursively(&fs, root));
     for (const auto& e : r.Entries()) {
         char p[FS_MAX_PATH];
@@ -182,7 +199,9 @@ Result ZipToSave(const unsigned char uid[16], unsigned long long app_id, const s
         done += e.size;
         progress(done, total);
     }
-    return fsFsCommit(&fs);
+    R_TRY(fsFsCommit(&fs));
+    if (!before.empty()) std::remove(RestoreMarkPath().c_str());
+    R_SUCCEED();
 }
 
 // Sends a zip of the SD card to the vault of the library.
@@ -447,6 +466,7 @@ std::string RestoreFailed(const unsigned char uid[16], unsigned long long app_id
     const More& m = TrM();
     log_write("[NXDock] restoring %016llX failed (0x%X): the save from before goes back\n", app_id, rc);
     if (!before.empty() && R_SUCCEEDED(ZipToSave(uid, app_id, before, [](unsigned long long, unsigned long long) {}, kind))) {
+        std::remove(RestoreMarkPath().c_str());
         return VaultError(m.v_restore_failed, m.v_restore_back_d, rc);
     }
     return VaultError(m.v_restore_failed, m.v_restore_failed_d, rc);
@@ -461,7 +481,7 @@ std::string RestoreFromSd(const Vault::User& user, int kind, unsigned long long 
     std::string before;
     Result rc = BackupToSd(user, kind, app_id, 0, before_note, false, copying, &before);
     if (R_FAILED(rc)) return VaultError(m.v_no_save, m.v_no_save_d, rc);
-    rc = ZipToSave(user.uid, app_id, zip, restoring, kind);
+    rc = ZipToSave(user.uid, app_id, zip, restoring, kind, before);
     return R_SUCCEEDED(rc) ? std::string{} : RestoreFailed(user.uid, app_id, kind, before, rc);
 }
 
@@ -656,6 +676,34 @@ bool Vault::StartRestoreSd(const User& user, int kind, unsigned long long app_id
     return true;
 }
 
+bool Vault::StartRecover() {
+    FILE* f = std::fopen(RestoreMarkPath().c_str(), "rb");
+    if (!f) return false;
+    char line[1024] = {};
+    const bool read = std::fgets(line, sizeof(line), f) != nullptr;
+    std::fclose(f);
+    RestoreMark mark;
+    if (!read || !ParseRestoreMark(line, mark)) {
+        log_write("[NXDock] a restore mark that cannot be read: left as it is\n");
+        return false;
+    }
+    if (Busy()) return false;
+    Run([this, mark] {
+        const More& m = TrM();
+        log_write("[NXDock] a restore of %016llX was cut half way: the save from before goes back\n", mark.app_id);
+        const Result rc = ZipToSave(mark.uid, mark.app_id, mark.before, [this](u64 d, u64 t) { Progress(d, t, Stage::Restoring); }, mark.kind);
+        if (R_SUCCEEDED(rc)) {
+            std::remove(RestoreMarkPath().c_str());
+            Done(VaultError(m.v_restore_failed, m.v_restore_back_d), true);
+        } else {
+            // the mark stays: the next start tries again, and the zip stays on the SD card
+            log_write("[NXDock] the save from before could not go back: 0x%X\n", rc);
+            Done(VaultError(m.v_restore_failed, m.v_restore_failed_d, rc), true);
+        }
+    });
+    return true;
+}
+
 bool Vault::StartRestore(const std::string& url, const std::string& key, const User& user, unsigned long long app_id,
                          const LibrarySave& copy, const std::string& before_note, int kind) {
     if (Busy()) return false;
@@ -701,7 +749,7 @@ bool Vault::StartRestore(const std::string& url, const std::string& key, const U
         }
         // 3. the copy over the save; the one before stays on the SD card until the next restore, and
         // goes back over the save if this fails half way
-        rc = ZipToSave(user.uid, app_id, in, [this](u64 d, u64 t) { Progress(d, t, Stage::Restoring); }, kind);
+        rc = ZipToSave(user.uid, app_id, in, [this](u64 d, u64 t) { Progress(d, t, Stage::Restoring); }, kind, before);
         std::remove(in.c_str());
         Done(R_SUCCEEDED(rc) ? std::string{} : RestoreFailed(user.uid, app_id, kind, before, rc), true);
     });

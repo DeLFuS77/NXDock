@@ -104,6 +104,32 @@ int main(int argc, char** argv) {
     CHECK(ParseSaves("not json").empty());
     CHECK(TitleHex(0x0100000000010000ull) == "0100000000010000");
 
+    {
+        // a zip with no file holds no save: it is refused before the save is emptied
+        std::vector<zip::Entry> none, folders(1), files(2);
+        folders[0].name = "data/";
+        files[0].name = "data/";
+        files[1].name = "data/slot1.bin";
+        CHECK(!zip::AnyFile(none));
+        CHECK(!zip::AnyFile(folders));
+        CHECK(zip::AnyFile(files));
+        // the mark of a restore cut half way, written and read back
+        RestoreMark m;
+        for (int i = 0; i < 16; i++) m.uid[i] = (unsigned char)(i * 17);
+        m.app_id = 0x0100ABCD00010000ull;
+        m.kind = 2;
+        m.before = "sdmc:/switch/NXDock/tmp/before.zip";
+        RestoreMark back;
+        CHECK(ParseRestoreMark(FormatRestoreMark(m) + "\n", back));
+        CHECK(std::memcmp(back.uid, m.uid, 16) == 0 && back.app_id == m.app_id && back.kind == 2 && back.before == m.before);
+        RestoreMark bad;
+        CHECK(!ParseRestoreMark("", bad));
+        CHECK(!ParseRestoreMark(FormatRestoreMark(m).substr(0, 40), bad));
+        m.before = "sdmc:/switch/NXDock/../../Nintendo/x.zip";
+        CHECK(!ParseRestoreMark(FormatRestoreMark(m), bad));
+        m.before = "sdmc:/other/x.zip";
+        CHECK(!ParseRestoreMark(FormatRestoreMark(m), bad));
+    }
     if (failures) {
         std::printf("vault_test: %d failures\n", failures);
         return 1;

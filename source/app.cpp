@@ -136,6 +136,12 @@ bool App::Init() {
     perf::Mark("rumble");
     m_queue = std::make_unique<InstallQueue>();
     m_queue->SetOptions(m_prefs.connections, m_prefs.download_test);
+    // a restore of a save cut half way the last time: the save from before goes back
+    if (FILE* mark = std::fopen(RestoreMarkPath().c_str(), "rb")) {
+        std::fclose(mark);
+        m_vault = std::make_unique<Vault>();
+        m_vault->StartRecover();
+    }
     m_report = std::make_unique<QueueReport>();
     // cheats and mods that an update would break (19A): the builds of both versions, from the
     // library app (its database, or the file of the update), against what is on the SD card
