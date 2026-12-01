@@ -289,6 +289,14 @@ void App::RebuildView() {
     m_focus = std::clamp(m_focus, 0, std::max(0, int(m_view.size()) - 1));
     m_scroll_target = std::clamp(m_scroll_target, 0.f, MaxScroll());
     KeepFocusVisible();
+    // the quick menu stays on its game, or closes when the game left the view; never on another
+    if (m_quick >= 0) {
+        int at = -1;
+        for (int v = 0; v < int(m_view.size()) && at < 0; v++) {
+            if (m_games[size_t(m_view[size_t(v)])].key == m_quick_key) at = v;
+        }
+        m_quick = at;
+    }
 }
 
 void App::UpdateLibrary(u64 down, u64 held) {
@@ -1168,6 +1176,7 @@ std::vector<int> App::QuickRows() const {
 void App::OpenQuick(int view_index) {
     if (view_index < 0 || view_index >= int(m_view.size())) return;
     m_quick = view_index;
+    m_quick_key = m_games[size_t(m_view[size_t(view_index)])].key;
     m_quick_focus = 0;
     m_quick_at = m_time;
     m_focus = view_index;
