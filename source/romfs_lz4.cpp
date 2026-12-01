@@ -353,7 +353,7 @@ bool BuildIvfc(std::vector<uint8_t> data_hashes, std::vector<IvfcLevel>& levels,
         levels[i].size = std::max<uint64_t>(levels[i].size, (used + block - 1) / block * block);
         if (levels[i].offset + levels[i].size > levels[i + 1].offset) return false;
         below.resize(size_t(levels[i].size), 0);
-        out[i] = below;
+        out[i] = std::move(below); // moved, not copied: the lowest level is 1/512 of the game
         BlockHasher h(1u << levels[i].log2, hash);
         h.Feed(out[i].data(), used);
         below = h.Finish();

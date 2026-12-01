@@ -1415,7 +1415,11 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
     const auto table = lz4pack::BuildTable(sizes.entries, virt);
     const u64 stored = sizes.table_offset + table.size();
     hasher.Feed(table.data(), table.size());
-    const std::vector<u8> data_hashes = hasher.Finish();
+    std::vector<u8> data_hashes = hasher.Finish();
+    // what is checked the second time is their SHA-256: the hashes themselves (1/512 of the game)
+    // go to the hash levels, not kept twice
+    u8 data_sum[32];
+    Sha256(data_hashes.data(), data_hashes.size(), data_sum);
     std::vector<lz4pack::IvfcLevel> lv = IvfcLevels(fh);
     if (lv.empty() || data_at > old_end - start) {
         drop_once();
@@ -1426,7 +1430,7 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
     lv.back().size = stored;
     std::vector<std::vector<u8>> levels;
     u8 master[32];
-    if (lv.back().offset != data_at || !lz4pack::BuildIvfc(data_hashes, lv, Sha256, levels, master)) {
+    if (lv.back().offset != data_at || !lz4pack::BuildIvfc(std::move(data_hashes), lv, Sha256, levels, master)) {
         drop_once();
         log_write("[NXDock] %016llX: building the hash levels\n", (unsigned long long)g.key.id);
         error = Packed(m.cz_unsupported_t, m.cz_unsupported_d);
@@ -1630,7 +1634,12 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
                 // what was written is what the hashes were made of (a read that went wrong
                 // the second time would leave a game that does not open)
                 check.Feed(table.data(), table.size());
-                if (check.Finish() != data_hashes) return fail(Result(0));
+                {
+                    const auto again = check.Finish();
+                    u8 sum[32];
+                    Sha256(again.data(), again.size(), sum);
+                    if (std::memcmp(sum, data_sum, sizeof(sum)) != 0) return fail(Result(0));
+                }
             } else if (os >= old_end) {
                 // after the RomFS: moved up, so encrypted again for its new place
                 const nca::FsHeader& sfh = h.fs_header[i];
