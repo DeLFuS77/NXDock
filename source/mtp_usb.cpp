@@ -5,6 +5,8 @@
 // (nx/source/runtime/devices/usb_comms.c, ISC licence, Copyright (c) 2017-2026 libnx Authors).
 #include "mtp_usb.hpp"
 
+#include "log.hpp"
+
 #include <switch.h>
 
 #include <algorithm>
@@ -167,8 +169,20 @@ bool UsbTransport::Connected() {
 bool UsbTransport::WaitConnected() {
     while (!m_stop) {
         if (Connected()) {
+            // the packet size of the cable: reads must take whole packets (#6). The system may not
+            // know the speed at once, so it is asked a few times before the USB 2 size is taken
             UsbDeviceSpeed speed = UsbDeviceSpeed_High;
-            if (R_SUCCEEDED(usbDsGetSpeed(&speed))) m_packet = speed == UsbDeviceSpeed_Super ? 1024 : speed == UsbDeviceSpeed_Full ? 64 : 512;
+            bool known = false;
+            for (int i = 0; i < 10 && !m_stop; i++) {
+                if (R_SUCCEEDED(usbDsGetSpeed(&speed))) {
+                    known = true;
+                    break;
+                }
+                svcSleepThread(50'000'000ull);
+            }
+            m_packet = !known ? 512 : speed == UsbDeviceSpeed_Super ? 1024 : speed == UsbDeviceSpeed_Full ? 64 : 512;
+            const char* name = !known ? "unknown, taken as USB 2" : speed == UsbDeviceSpeed_Super ? "USB 3" : speed == UsbDeviceSpeed_Full ? "USB 1" : "USB 2";
+            log_write("[MTP] computer connected: %s (%u-byte packets)\n", name, unsigned(m_packet));
             return true;
         }
         svcSleepThread(100'000'000ull);
