@@ -469,6 +469,7 @@ private:
         std::mutex mutex;
         bool done = false, found = false;
         bool fresh = false; // arrived, not yet read by the screen
+        std::atomic<bool> cancel{false}; // another game opened: the request of this one stops
         std::vector<std::string> names;
         std::string build, text;
     };

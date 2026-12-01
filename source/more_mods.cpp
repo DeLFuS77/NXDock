@@ -44,6 +44,7 @@ bool Exists(const std::string& p) {
 } // namespace
 
 App::Cheats::~Cheats() {
+    cancel = true;
     if (thread.joinable()) thread.join();
 }
 
@@ -72,8 +73,11 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
         const auto it = installed.find(app_id);
         if (it != installed.end()) m_mods_version = it->second.patch;
     }
-    // the cheats of the library, on a thread
+    // the cheats of the library, on a thread; the request of the game before stops at once (the
+    // screen waited for it, up to 10 seconds with a slow library)
+    m_cheats.cancel = true;
     if (m_cheats.thread.joinable()) m_cheats.thread.join();
+    m_cheats.cancel = false;
     {
         std::lock_guard lock(m_cheats.mutex);
         m_cheats.done = false;
@@ -91,7 +95,7 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
     const std::string url = c.url + "/install/cheats/" + Hex(app_id) + "?version=" + std::to_string(m_mods_version);
     const std::string key = c.key;
     m_cheats.thread = std::thread([this, url, key] {
-        const auto r = http::GetLarge(url, key, 10000, 4 * 1024 * 1024);
+        const auto r = http::GetLarge(url, key, 10000, 4 * 1024 * 1024, &m_cheats.cancel);
         std::lock_guard lock(m_cheats.mutex);
         m_cheats.done = true;
         if (r.status != 200) return;
