@@ -77,6 +77,9 @@ private:
     unsigned char* m_header = nullptr;  // page aligned, for the headers waited for
     unsigned char* m_request = nullptr; // page aligned, for what the console sends
     bool m_read_posted = false, m_write_posted = false;
+    // a range that stopped half way (cancelled, timed out, refused): its answer may still come, and
+    // would be taken for the answer of the next one. Nothing more is asked until the cable starts over.
+    bool m_out_of_step = false;
     u32 m_read_urb = 0, m_write_urb = 0;
     size_t m_read_size = 0;
     bool m_dbi = false;       // the list came from dbibackend

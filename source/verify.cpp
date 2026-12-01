@@ -2,18 +2,57 @@
 // Copyright (C) 2026 DeLFuS77
 #include "verify.hpp"
 
+#include <cstring> // before crypto.hpp, which uses it
+
 #include "defines.hpp"
 #include "log.hpp"
+#include "yati/nx/crypto.hpp"
+#include "yati/nx/keys.hpp"
+#include "yati/nx/nca.hpp"
 #include "yati/nx/ncm.hpp"
 #include "yati/nx/ns.hpp"
 
-#include <cstring>
 #include <memory>
 
 namespace nxdock {
 
 namespace ncm = sphaira::ncm;
 namespace ns = sphaira::ns;
+namespace nca = sphaira::nca;
+namespace keys = sphaira::keys;
+
+namespace {
+
+// NXDock installs the NCAs of a game card image the way the console keeps its own downloads: the
+// distribution type in the header goes from game card to system (yati.cpp), and so its SHA-256 is
+// no longer its content ID. It is the NCA as shipped when hashed with that byte put back.
+bool MatchesAsShipped(NcmContentStorage* cs, const NcmContentId& id, u64 size, const keys::Keys& k, u8* buf, size_t chunk,
+                      const VerifyProgress& progress) {
+    if (size < sizeof(nca::Header) || chunk < sizeof(nca::Header)) return false;
+    if (R_FAILED(ncmContentStorageReadContentIdFile(cs, buf, sizeof(nca::Header), &id, 0))) return false;
+    nca::Header header;
+    if (R_FAILED(nca::DecryptHeader(buf, k, header)) || header.magic != NCA3_MAGIC ||
+        header.distribution_type != nca::DistributionType_System) {
+        return false;
+    }
+    header.distribution_type = nca::DistributionType_GameCard;
+    sphaira::crypto::cryptoAes128Xts(&header, buf, k.header_key, 0, 0x200, sizeof(header), true);
+    Sha256Context sha;
+    sha256ContextCreate(&sha);
+    sha256ContextUpdate(&sha, buf, sizeof(header));
+    for (u64 off = sizeof(header); off < size;) {
+        if (progress.cancel) return false;
+        const u64 n = std::min<u64>(chunk, size - off);
+        if (R_FAILED(ncmContentStorageReadContentIdFile(cs, buf, n, &id, s64(off)))) return false;
+        sha256ContextUpdate(&sha, buf, n);
+        off += n;
+    }
+    u8 hash[SHA256_HASH_SIZE];
+    sha256ContextGetHash(&sha, hash);
+    return !std::memcmp(hash, &id, sizeof(id));
+}
+
+} // namespace
 
 Result VerifyApplication(u64 app_id, VerifyProgress& progress, std::vector<VerifiedContent>& out) {
     out.clear();
@@ -72,6 +111,10 @@ Result VerifyApplication(u64 app_id, VerifyProgress& progress, std::vector<Verif
         }
     }
 
+    // the header key, for the NCAs of game card images (above); without it they are only hashed
+    keys::Keys k{};
+    const bool have_keys = R_SUCCEEDED(keys::parse_keys(k, false));
+
     constexpr size_t kChunk = 4 * 1024 * 1024;
     auto buf = std::unique_ptr<u8[]>(new (std::nothrow) u8[kChunk]);
     R_UNLESS(buf, Result_OutOfMemory);
@@ -100,6 +143,10 @@ Result VerifyApplication(u64 app_id, VerifyProgress& progress, std::vector<Verif
                 u8 hash[SHA256_HASH_SIZE];
                 sha256ContextGetHash(&sha, hash);
                 ok = !std::memcmp(hash, &t.info.content_id, sizeof(t.info.content_id));
+                if (!ok && have_keys && MatchesAsShipped(&cs[t.storage], t.info.content_id, t.size, k, buf.get(), kChunk, progress)) {
+                    log_write("[NXDock] check: a part of %016lX v%u is as shipped on a game card\n", c.key.id, c.key.version);
+                    ok = true;
+                }
             }
         } else {
             progress.done += t.size;

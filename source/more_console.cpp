@@ -199,8 +199,8 @@ void App::DrawConsole(NVGcontext* vg, const Space::View& raw) {
         DrawConsolePage(vg, raw);
         return;
     }
-    const Space::View v = ConsoleView(raw);
     const Space::View all = ConsoleApps(raw); // the counts of the filters, of what is listed
+    const Space::View v = ConsoleViewOf(all);  // made from it: one copy of the list less per frame
     if (!v.scanned) {
         ui::Spinner(vg, kWidth / 2, 320, 14, t.work, m_time);
         ui::Text(vg, kWidth / 2, 366, 18, t.muted, m.ic_reading, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
@@ -1261,7 +1261,10 @@ Space::View App::ConsoleApps(const Space::View& v) const {
 
 Space::View App::ConsoleView(const Space::View& raw) {
     // the shortcuts of homebrew out, unless asked for in +: nothing hidden is marked nor deleted
-    const Space::View in = ConsoleApps(raw);
+    return ConsoleViewOf(ConsoleApps(raw));
+}
+
+Space::View App::ConsoleViewOf(const Space::View& in) {
     // the games taken off so far, out of the list at once, not at the end of all
     Space::View trimmed;
     const Space::View* from = &in;

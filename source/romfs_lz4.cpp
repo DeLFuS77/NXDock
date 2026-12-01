@@ -46,10 +46,13 @@ bool Pack(uint64_t virt_size, int level, uint32_t min_gain, const ReadFn& read, 
     std::vector<Job> sets[2];
     for (auto& jobs : sets) {
         jobs.resize(size_t(threads) * 8);
-        for (auto& j : jobs) {
+        for (size_t i = 0; i < jobs.size(); i++) {
+            auto& j = jobs[i];
             j.plain.resize(kBlock);
             j.packed.resize(nx_lz4_bound(kBlock));
-            j.work.resize(NX_LZ4_WORK_SIZE);
+            // the work area of LZ4 (256 KiB) is the thread's, not the block's: a thread compresses
+            // blocks first, first + threads… with the one of block `first`
+            if (i < threads) j.work.resize(NX_LZ4_WORK_SIZE);
         }
     }
     static const uint8_t zeros[16] = {};
@@ -101,9 +104,10 @@ bool Pack(uint64_t virt_size, int level, uint32_t min_gain, const ReadFn& read, 
         return true;
     };
     const auto compress = [level](std::vector<Job>& jobs, size_t first, size_t count, unsigned every) {
+        uint8_t* work = jobs[first].work.data();
         for (size_t i = first; i < count; i += every) {
             Job& j = jobs[i];
-            j.c = j.virt == 0 ? -1 : nx_lz4_compress(j.plain.data(), j.n, j.packed.data(), j.packed.size(), level, j.work.data());
+            j.c = j.virt == 0 ? -1 : nx_lz4_compress(j.plain.data(), j.n, j.packed.data(), j.packed.size(), level, work);
         }
     };
     // The cores on a batch, until joined (always joined before the batch is used or left).
@@ -349,7 +353,7 @@ bool BuildIvfc(std::vector<uint8_t> data_hashes, std::vector<IvfcLevel>& levels,
         levels[i].size = std::max<uint64_t>(levels[i].size, (used + block - 1) / block * block);
         if (levels[i].offset + levels[i].size > levels[i + 1].offset) return false;
         below.resize(size_t(levels[i].size), 0);
-        out[i] = below;
+        out[i] = std::move(below); // moved, not copied: the lowest level is 1/512 of the game
         BlockHasher h(1u << levels[i].log2, hash);
         h.Feed(out[i].data(), used);
         below = h.Finish();

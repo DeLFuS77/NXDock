@@ -164,6 +164,12 @@ std::string ContentsDir(unsigned long long title_id) {
     return "sdmc:/atmosphere/contents/" + Hex(title_id);
 }
 
+std::string CheatBuild(const std::string& build) {
+    if (!IsHex16(build)) return {};
+    return AsciiUpper(build);
+}
+
+
 std::string ModTarget(const std::string& entry, unsigned long long title_id) {
     if (!zip::SafeName(entry) || entry.back() == '/') return {};
     auto parts = Split(entry);

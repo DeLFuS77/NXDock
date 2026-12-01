@@ -1027,7 +1027,8 @@ void InstallQueue::RunJob(InstallJob& job) {
         job.state = R_DESCRIPTION(rc) == u32(NXDockResult::TransferCancelled) && R_MODULE(rc) == Module_NXDock ? InstallJob::State::Cancelled
                                                                                                                  : InstallJob::State::Failed;
         const s64 free_bytes = StorageFreeSpace(job.nand ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard);
-        job.error = InstallErrorText(rc, box.NeededBytes(), box.NeededFirmware(), free_bytes, job.nand);
+        // "nothing was installed" only when nothing was: a version registered stays
+        job.error = InstallErrorText(rc, box.NeededBytes(), box.NeededFirmware(), free_bytes, job.nand, box.Registered().empty());
     }
     if (job.state == InstallJob::State::Done && !test) {
         MergeAfter(job, box.Registered());

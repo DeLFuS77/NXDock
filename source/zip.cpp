@@ -32,6 +32,13 @@ uint64_t Get64(const unsigned char* p) {
 
 } // namespace
 
+bool AnyFile(const std::vector<Entry>& entries) {
+    for (const auto& e : entries) {
+        if (!e.Folder()) return true;
+    }
+    return false;
+}
+
 bool SafeName(const std::string& name) {
     if (name.empty() || name[0] == '/' || name.find('\\') != std::string::npos || name.find(':') != std::string::npos) return false;
     size_t start = 0;

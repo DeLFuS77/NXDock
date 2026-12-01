@@ -48,7 +48,9 @@ public:
 private:
     struct Piece {
         s64 index = 0;
-        std::vector<unsigned char> data;
+        // not a vector: its bytes are all written by the download, so they are not zeroed first
+        // (8 MB of writes for every piece)
+        std::unique_ptr<unsigned char[]> data;
         size_t want = 0;   // bytes this piece holds
         size_t filled = 0; // bytes arrived
         enum class State { Queued, Fetching, Ready, Failed } state = State::Queued;

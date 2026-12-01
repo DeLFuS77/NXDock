@@ -50,6 +50,11 @@ struct ModsAtRisk {
 ModsAtRisk ModsAtRiskFor(const std::string& atmosphere, unsigned long long title_id, const std::string& old_build,
                          const std::string& new_build);
 
+// The build ID the library sends with its cheats, made a file name: exactly 16 hexadecimal
+// digits, in capitals. Anything else gives an empty string, so a reply like "../../../../XXXX"
+// never leaves the cheats folder.
+std::string CheatBuild(const std::string& build);
+
 // sdmc:/switch/NXDock/mods and its state folder, and sdmc:/atmosphere/contents/<id>.
 std::string ModsDir();
 std::string ModsStateDir();

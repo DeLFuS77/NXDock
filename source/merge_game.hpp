@@ -111,7 +111,8 @@ private:
     patchview::Romfs m_romfs;
     std::vector<mergepack::Run> m_runs;
     lz4pack::Packed m_packed;
-    std::vector<uint8_t> m_table, m_data_hashes;
+    std::vector<uint8_t> m_table;
+    uint8_t m_data_sum[32] = {}; // the SHA-256 of the hashes of the data level, for the second pass
     std::vector<lz4pack::IvfcLevel> m_levels;
     std::vector<std::vector<uint8_t>> m_level_bytes;
     mergenca::Plan m_plan;

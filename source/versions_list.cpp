@@ -9,6 +9,8 @@
 #include <sys/stat.h>
 
 #ifdef __SWITCH__
+#include "http.hpp"
+
 #include <curl/curl.h>
 #endif
 
@@ -35,9 +37,7 @@ int HexDigit(char c) {
 size_t OnBody(char* data, size_t size, size_t count, void* user) {
     auto* out = static_cast<std::string*>(user);
     const size_t n = size * count;
-    if (out->size() + n > (24u << 20)) return 0;
-    out->append(data, n);
-    return n;
+    return http::AppendCapped(*out, data, n, 24u << 20) ? n : 0;
 }
 
 int OnProgress(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {

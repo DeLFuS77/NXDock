@@ -230,12 +230,13 @@ bool Merger::Measure(const lz4pack::StepFn& step, std::string& error, const OutF
     }
     m_table = lz4pack::BuildTable(m_packed.entries, m_romfs.Size());
     hasher.Feed(m_table.data(), m_table.size());
-    m_data_hashes = hasher.Finish();
+    std::vector<uint8_t> data_hashes = hasher.Finish();
+    m_in.hash(data_hashes.data(), data_hashes.size(), m_data_sum);
     m_stored = m_packed.table_offset + m_table.size();
     m_levels = mergenca::IvfcLayout(std::max(m_romfs.Size(), m_stored));
     m_levels.back().size = m_stored;
     uint8_t master[32];
-    if (!lz4pack::BuildIvfc(m_data_hashes, m_levels, m_in.hash, m_level_bytes, master)) {
+    if (!lz4pack::BuildIvfc(std::move(data_hashes), m_levels, m_in.hash, m_level_bytes, master)) {
         error = "IVFC";
         return false;
     }
@@ -322,11 +323,16 @@ bool Merger::WriteNca(const OutFn& out, const lz4pack::StepFn& step, std::string
         // the RomFS: its hash levels, the data level packed again, its table, zeros to its end
         CtrOut enc(out, m_in.update.ctr, m_in.update.key.data(), fsh, s.start);
         const uint64_t data_at = m_levels.back().offset;
-        std::vector<uint8_t> levels(size_t(data_at), 0);
-        for (size_t l = 0; l < m_level_bytes.size(); l++) {
-            std::memcpy(levels.data() + m_levels[l].offset, m_level_bytes[l].data(), m_level_bytes[l].size());
+        // the levels one after the other, with the zeros between them: not put together in one
+        // buffer first (it would be another copy of them, 1/512 of the game)
+        uint64_t put = 0;
+        bool levels_ok = true;
+        for (size_t l = 0; l < m_level_bytes.size() && levels_ok; l++) {
+            levels_ok = m_levels[l].offset >= put && enc.Zeros(m_levels[l].offset - put) &&
+                        enc.Put(m_level_bytes[l].data(), m_level_bytes[l].size());
+            put = m_levels[l].offset + m_level_bytes[l].size();
         }
-        if (!enc.Put(levels.data(), levels.size())) {
+        if (!levels_ok || put > data_at || !enc.Zeros(data_at - put)) {
             error = "write";
             return false;
         }
@@ -360,7 +366,11 @@ bool Merger::WriteNca(const OutFn& out, const lz4pack::StepFn& step, std::string
         }
         check.Feed(m_table.data(), m_table.size());
         // what was written is what the hashes were made of
-        if (again.table_offset != m_packed.table_offset || again.entries.size() != m_packed.entries.size() || check.Finish() != m_data_hashes) {
+        const auto again_hashes = check.Finish();
+        uint8_t again_sum[32];
+        m_in.hash(again_hashes.data(), again_hashes.size(), again_sum);
+        if (again.table_offset != m_packed.table_offset || again.entries.size() != m_packed.entries.size() ||
+            std::memcmp(again_sum, m_data_sum, sizeof(again_sum)) != 0) {
             error = "not the same the second time";
             return false;
         }

@@ -24,6 +24,10 @@ struct Transport {
     // a transfer of no bytes, which ends a data phase that filled whole packets
     virtual bool WriteEnd() = 0;
     virtual size_t PacketSize() const = 0;
+    // true while the next command is waited for (the computer may be idle for as long as it
+    // likes); false inside a command, where a computer that stops sending or reading has gone
+    // (Explorer cancelled a copy) and a transfer that makes no progress may give up
+    virtual void Waiting(bool /*for_command*/) {}
 };
 
 struct Entry {
@@ -182,7 +186,13 @@ private:
     Transport& m_usb;
     std::vector<std::shared_ptr<Storage>> m_storages;
     std::string m_name;
-    std::vector<uint8_t> m_left; // bytes of a transfer not used yet
+    // the bytes of a transfer not used yet: [m_left_pos, m_left_len) of a buffer kept from one
+    // read to the next, so a read of up to 4 MB neither zeroes a new buffer nor moves what is left
+    std::unique_ptr<uint8_t[]> m_left;
+    size_t m_left_cap = 0, m_left_pos = 0, m_left_len = 0;
+    size_t Left() const { return m_left_len - m_left_pos; }
+    // bytes read too soon (the header of the next command) given back, in front of the rest
+    void PutBack(const uint8_t* p, size_t n);
     bool m_session = false;
     uint32_t m_tid = 0;
     uint32_t m_next_handle = 1;

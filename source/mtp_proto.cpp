@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 #include <ctime>
 
 namespace nxdock::mtp {
@@ -152,13 +153,28 @@ bool Reader::Str(std::string& out) {
 Responder::Responder(Transport& usb, std::vector<std::shared_ptr<Storage>> storages, std::string device_name)
     : m_usb(usb), m_storages(std::move(storages)), m_name(std::move(device_name)) {}
 
+void Responder::PutBack(const uint8_t* p, size_t n) {
+    if (m_left_pos >= n) {
+        m_left_pos -= n;
+        std::memcpy(m_left.get() + m_left_pos, p, n);
+        return;
+    }
+    const size_t rest = Left();
+    std::unique_ptr<uint8_t[]> b(new uint8_t[n + rest]);
+    std::memcpy(b.get(), p, n);
+    if (rest) std::memcpy(b.get() + n, m_left.get() + m_left_pos, rest);
+    m_left = std::move(b);
+    m_left_cap = m_left_len = n + rest;
+    m_left_pos = 0;
+}
+
 bool Responder::ReadExact(void* buf, size_t size) {
     auto out = static_cast<uint8_t*>(buf);
     while (size) {
-        if (!m_left.empty()) {
-            const size_t n = std::min(size, m_left.size());
-            std::memcpy(out, m_left.data(), n);
-            m_left.erase(m_left.begin(), m_left.begin() + long(n));
+        if (Left()) {
+            const size_t n = std::min(size, Left());
+            std::memcpy(out, m_left.get() + m_left_pos, n);
+            m_left_pos += n;
             out += n;
             size -= n;
             continue;
@@ -169,11 +185,16 @@ bool Responder::ReadExact(void* buf, size_t size) {
         const size_t packet = std::max<size_t>(m_usb.PacketSize(), 1);
         size_t want = std::min(std::max(size, packet), size_t(4) << 20);
         want = (want + packet - 1) / packet * packet;
-        std::vector<uint8_t> t(want);
+        if (m_left_cap < want) {
+            m_left.reset(new (std::nothrow) uint8_t[want]);
+            m_left_cap = m_left ? want : 0;
+            m_left_pos = m_left_len = 0;
+            if (!m_left) return false;
+        }
         size_t got = 0;
-        if (!m_usb.Read(t.data(), t.size(), &got)) return false;
-        t.resize(got); // a transfer of no bytes (the end of a data phase) is simply passed over
-        m_left = std::move(t);
+        m_left_pos = m_left_len = 0;
+        if (!m_usb.Read(m_left.get(), want, &got)) return false;
+        m_left_len = got; // a transfer of no bytes (the end of a data phase) is simply passed over
     }
     return true;
 }
@@ -217,7 +238,7 @@ bool Responder::Drain() {
     if (!ReadExact(h, sizeof(h))) return false;
     if (uint16_t(h[4] | h[5] << 8) != TypeData) {
         // no data phase came: what was read is the next command
-        m_left.insert(m_left.begin(), h, h + sizeof(h));
+        PutBack(h, sizeof(h));
         return true;
     }
     return Skip(DataLength(Get32(h), 0));
@@ -339,7 +360,10 @@ void Responder::Run() {
 bool Responder::Serve() {
     std::vector<uint8_t> payload;
     uint16_t type, code;
-    if (!ReadContainer(payload, type, code, m_tid)) return false;
+    m_usb.Waiting(true);
+    const bool read = ReadContainer(payload, type, code, m_tid);
+    m_usb.Waiting(false);
+    if (!read) return false;
     if (type != TypeCommand) return true; // a stray data phase: passed over
     m_last_code = code;
     uint32_t p[5] = {};
@@ -608,7 +632,7 @@ bool Responder::SendObject() {
         // what was read is the next command
         if (m_pending.sink) m_pending.sink->Close(false);
         m_pending = {};
-        m_left.insert(m_left.begin(), h, h + sizeof(h));
+        PutBack(h, sizeof(h));
         return true;
     }
     if (code != OpSendObject || Get32(h + 8) != m_tid) {
@@ -632,10 +656,10 @@ bool Responder::SendObject() {
     std::vector<uint8_t> buf(kChunk);
     while (left) {
         size_t got;
-        if (!m_left.empty()) {
-            got = size_t(std::min<uint64_t>(left, m_left.size()));
-            std::memcpy(buf.data(), m_left.data(), got);
-            m_left.erase(m_left.begin(), m_left.begin() + long(got));
+        if (Left()) {
+            got = size_t(std::min<uint64_t>(left, Left()));
+            std::memcpy(buf.data(), m_left.get() + m_left_pos, got);
+            m_left_pos += got;
         } else {
             if (!m_usb.Read(buf.data(), size_t(std::min<uint64_t>(left, buf.size())), &got)) {
                 m_pending.sink->Close(false);

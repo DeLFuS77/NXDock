@@ -25,6 +25,52 @@ unsigned long long Num(yyjson_val* obj, const char* key) {
 
 } // namespace
 
+std::string RestoreMarkPath() {
+    return "sdmc:/switch/NXDock/restore-pending.txt";
+}
+
+std::string FormatRestoreMark(const RestoreMark& m) {
+    std::string out;
+    char t[40];
+    for (unsigned char b : m.uid) {
+        std::snprintf(t, sizeof(t), "%02X", b);
+        out += t;
+    }
+    std::snprintf(t, sizeof(t), " %016llX %d ", m.app_id, m.kind);
+    return out + t + m.before;
+}
+
+bool ParseRestoreMark(const std::string& line, RestoreMark& out) {
+    // <uid, 32 hex> <title ID, 16 hex> <kind> <path of the zip>
+    std::string s = line;
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
+    if (s.size() < 32 + 1 + 16 + 3 + 1 || s[32] != ' ' || s[49] != ' ' || s[51] != ' ') return false;
+    const auto hex = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        return -1;
+    };
+    RestoreMark m;
+    for (int i = 0; i < 16; i++) {
+        const int hi = hex(s[size_t(i * 2)]), lo = hex(s[size_t(i * 2 + 1)]);
+        if (hi < 0 || lo < 0) return false;
+        m.uid[i] = (unsigned char)(hi * 16 + lo);
+    }
+    for (int i = 33; i < 49; i++) {
+        const int v = hex(s[size_t(i)]);
+        if (v < 0) return false;
+        m.app_id = m.app_id * 16 + unsigned(v);
+    }
+    if (s[50] < '0' || s[50] > '2') return false;
+    m.kind = s[50] - '0';
+    m.before = s.substr(52);
+    // only a zip NXDock writes: on the SD card, in its own folder
+    if (m.before.rfind("sdmc:/switch/NXDock/", 0) != 0 || m.before.find("..") != std::string::npos) return false;
+    out = m;
+    return true;
+}
+
 std::string TitleHex(unsigned long long id) {
     char t[20];
     std::snprintf(t, sizeof(t), "%016llX", id);

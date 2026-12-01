@@ -28,7 +28,12 @@ struct FakeCable : Transport {
     std::vector<std::vector<uint8_t>> out; // transfers to it
     int ends = 0;
     size_t packet = 512;
+    // reads made while the next command was waited for, and inside a command (a data phase)
+    bool waiting = false;
+    int reads_waiting = 0, reads_in_command = 0;
+    void Waiting(bool for_command) override { waiting = for_command; }
     bool Read(void* buf, size_t size, size_t* got) override {
+        (waiting ? reads_waiting : reads_in_command)++;
         if (in.empty()) return false;
         auto& t = in.front();
         // as the hardware: a read that is not whole packets fails when a full packet comes
@@ -510,6 +515,11 @@ int main(int argc, char** argv) {
         CHECK(ReadFile(root + "/sized.bin") == "abc" && ReadFile(root + "/sized.bin.part") == "<none>");
     }
 
+    // the command is waited for without a limit; the data of a file inside it may time out (a copy
+    // cancelled on the computer's side must not hold the session for ever)
+    CHECK(cable.reads_waiting > 0);
+    CHECK(cable.reads_in_command > 0);
+    CHECK(!cable.waiting);
     if (failures) {
         std::printf("mtp_test: %d failures\n", failures);
         return 1;

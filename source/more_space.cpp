@@ -136,7 +136,8 @@ void App::DrawListLetter(NVGcontext* vg, float cx, float cy) {
 unsigned long long App::QueueNeedsOnSd() {
     if (!m_queue) return 0;
     unsigned long long need = 0;
-    for (const auto& j : m_queue->Jobs()) {
+    // drawn on every frame of Space: the copy of the queue seen this frame (SeeQueue)
+    for (const auto& j : QueueJobs()) {
         if (!j.nand && (j.state == InstallJob::State::Waiting || j.state == InstallJob::State::Running)) need += j.size + 64ull * 1024 * 1024;
     }
     return need;
@@ -710,10 +711,10 @@ Space::DumpTo App::DumpTarget() {
 void App::ConfirmSpaceDialog() {
     if (!m_space) return;
     const Config c = m_link.CurrentConfig();
-    // cleaning, archiving or moving while the queue installs could take the placeholders and the
-    // contents of the install going on: they wait until it ends
-    if ((m_dialog.kind == DialogKind::SpaceClean || m_dialog.kind == DialogKind::SpaceArchive || m_dialog.kind == DialogKind::SpaceMove) && m_queue &&
-        m_queue->Busy()) {
+    // cleaning, archiving or moving while the queue installs, undoes or Compress games writes a game
+    // again could take the placeholders and the contents of that work: they wait until it ends
+    if ((m_dialog.kind == DialogKind::SpaceClean || m_dialog.kind == DialogKind::SpaceArchive || m_dialog.kind == DialogKind::SpaceMove) &&
+        ((m_queue && (m_queue->Busy() || m_queue->Undoing())) || CompressAtWork())) {
         Notice(TrM().cz_busy);
         return;
     }

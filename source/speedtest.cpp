@@ -33,11 +33,12 @@ double Seconds(Clock::time_point from) {
 }
 
 struct Worker {
-    std::atomic<long long>* next;
-    std::atomic<long long>* bytes;
-    std::atomic<bool>* stop;
-    std::atomic<long>* status; // first HTTP status that was not a success
-    std::string error;
+    std::atomic<long long>* next = nullptr;
+    std::atomic<long long>* bytes = nullptr;
+    std::atomic<bool>* stop = nullptr;
+    std::atomic<long>* status = nullptr; // first HTTP status that was not a success
+    std::string error;         // read only after the thread is joined
+    std::atomic<bool> failed{false};
 };
 
 size_t OnData(char*, size_t size, size_t count, void* user) {
@@ -47,6 +48,11 @@ size_t OnData(char*, size_t size, size_t count, void* user) {
     }
     w->bytes->fetch_add(static_cast<long long>(size * count), std::memory_order_relaxed);
     return size * count;
+}
+
+// Called by curl even when no data comes, so a stop is seen while the network is silent.
+int OnProgress(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    return static_cast<Worker*>(user)->stop->load(std::memory_order_relaxed) ? 1 : 0;
 }
 
 int OnSocket(void*, curl_socket_t fd, curlsocktype) {
@@ -60,6 +66,7 @@ void Download(Worker* w, std::string url, std::string key) {
     CURL* curl = curl_easy_init();
     if (!curl) {
         w->error = "curl";
+        w->failed = true;
         return;
     }
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
@@ -72,6 +79,12 @@ void Download(Worker* w, std::string url, std::string key) {
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, OnData);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, w);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 8L);
+    // a network that goes silent (the Wi-Fi lost) ends the test in seconds, not minutes
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 5L);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, OnProgress);
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, w);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "NXDock/" NXDOCK_VERSION);
@@ -87,6 +100,7 @@ void Download(Worker* w, std::string url, std::string key) {
         }
         if (res != CURLE_OK) {
             w->error = curl_easy_strerror(res);
+            w->failed = true;
             break;
         }
         long code = 0;
@@ -186,7 +200,10 @@ double SpeedTest::NetStage(const std::string& url, const std::string& key, int c
     std::vector<Worker> workers(connections);
     std::vector<std::thread> threads;
     for (int i = 0; i < connections; i++) {
-        workers[i] = Worker{&next, &bytes, &stop, &status, {}};
+        workers[i].next = &next;
+        workers[i].bytes = &bytes;
+        workers[i].stop = &stop;
+        workers[i].status = &status;
         threads.emplace_back(Download, &workers[i], url, key);
     }
 
@@ -200,7 +217,7 @@ double SpeedTest::NetStage(const std::string& url, const std::string& key, int c
         const double t = Seconds(start);
         bool failed = status.load() != 0;
         for (auto& w : workers) {
-            failed = failed || !w.error.empty();
+            failed = failed || w.failed.load();
         }
         if (failed) {
             break;

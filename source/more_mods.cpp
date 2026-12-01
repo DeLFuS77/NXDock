@@ -52,6 +52,7 @@ void App::OpenMods() {
     m_mods_game = -1;
     m_mods_pick = 0;
     m_mods_from_detail = false;
+    m_mods_has_cheats.clear();
     m_more = MoreScreen::Mods;
 }
 
@@ -82,6 +83,7 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
     }
     const Config c = m_link.CurrentConfig();
     if (!c.Linked()) {
+        std::lock_guard lock(m_cheats.mutex);
         m_cheats.done = true;
         return;
     }
@@ -102,9 +104,10 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
         yyjson_arr_foreach(yyjson_obj_get(root, "names"), i, n, v) {
             if (yyjson_get_str(v)) m_cheats.names.push_back(yyjson_get_str(v));
         }
-        if (build && text && std::string(build).size() == 16) {
-            m_cheats.build = build;
-            for (auto& ch : m_cheats.build) ch = char(std::toupper((unsigned char)ch));
+        // the build ID becomes part of a path on the SD card: 16 hexadecimal digits or nothing
+        const std::string checked = build ? CheatBuild(build) : std::string();
+        if (!checked.empty() && text) {
+            m_cheats.build = checked;
             m_cheats.text = text;
             m_cheats.found = true;
             m_cheats.fresh = true; // the names and their switches are read on the interface's thread
@@ -139,7 +142,9 @@ void App::DrawMods(NVGcontext* vg) {
             const auto& a = v.apps[size_t(rows[size_t(first + r)])];
             const float y = 130 + r * 52;
             AddHit(40, y, kWidth - 80, 46, HitKind::PickRow, first + r);
-            const bool cheats = Exists(ContentsDir(a.app_id) + "/cheats");
+            auto known = m_mods_has_cheats.find(a.app_id);
+            if (known == m_mods_has_cheats.end()) known = m_mods_has_cheats.emplace(a.app_id, Exists(ContentsDir(a.app_id) + "/cheats")).first;
+            const bool cheats = known->second;
             ui::Text(vg, 60, y + 23, 16, t.text, a.name.c_str());
             if (cheats) ui::Text(vg, kWidth - 60, y + 23, 14, t.work, m.t_mods, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         }

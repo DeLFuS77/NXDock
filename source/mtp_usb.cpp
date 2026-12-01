@@ -18,6 +18,7 @@ namespace {
 
 constexpr size_t kBuffer = 4 * 1024 * 1024;
 constexpr u64 kSlice = 50'000'000ull;
+constexpr u64 kStall = 30'000'000'000ull;
 
 UsbDsInterface* g_interface = nullptr;
 UsbDsEndpoint *g_in = nullptr, *g_out = nullptr, *g_event = nullptr;
@@ -195,9 +196,16 @@ bool UsbTransport::Transfer(bool in, void* buf, size_t size, size_t* done) {
     if (!m_started || m_stop || !ep) return false;
     u32 urb = 0;
     if (R_FAILED(usbDsEndpoint_PostBufferAsync(ep, buf, size, &urb))) return false;
-    // waits in slices: a stop, or the cable pulled, ends it
+    // waits in slices: a stop, or the cable pulled, ends it. Inside a command, so does a computer
+    // that neither sends nor reads for 30 seconds (a copy cancelled on its side): the session ends
+    // and a new one starts, instead of waiting for ever
+    const bool stall_ends = !m_for_command;
+    u64 waited = 0;
     while (R_FAILED(eventWait(&ep->CompletionEvent, kSlice))) {
-        if (m_stop || !Connected()) {
+        waited += kSlice;
+        const bool stalled = stall_ends && waited >= kStall;
+        if (stalled) log_write("[MTP] the computer sent and read nothing for %llu s: the session ends\n", (unsigned long long)(kStall / 1'000'000'000ull));
+        if (m_stop || !Connected() || stalled) {
             usbDsEndpoint_Cancel(ep);
             eventWait(&ep->CompletionEvent, kSlice);
             eventClear(&ep->CompletionEvent);

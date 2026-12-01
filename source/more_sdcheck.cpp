@@ -307,6 +307,12 @@ void App::UpdateSdCheck(u64 down, u64 held) {
     if (Repeat(down, held, HidNpadButton_AnyLeft)) m_sd_choice = 0;
     if (Repeat(down, held, HidNpadButton_AnyRight)) m_sd_choice = 1;
     if (down & HidNpadButton_A) {
+        // the check fills the card: never while something else writes to it
+        if ((m_queue && (m_queue->Busy() || m_queue->Undoing())) || CompressAtWork() || FilesWorkBusy() || (m_vault && m_vault->Busy()) ||
+            (m_space && m_space->Busy())) {
+            Notice(TrM().cz_busy);
+            return;
+        }
         if (m_sdcheck->Start(m_sd_choice == 0)) { // 0 quick, 1 full
             m_sd_seen_done = false;
         }

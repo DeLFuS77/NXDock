@@ -46,6 +46,21 @@ bool SaveZipTo(const unsigned char uid[16], unsigned long long app_id, int kind,
 std::string RestoreSdZip(const unsigned char uid[16], const std::string& who, int kind, unsigned long long app_id, const std::string& zip,
                          const std::string& before_note);
 
+// A restore cut half way (the console went off, NXDock closed) leaves the save emptied and part
+// written, already committed. Before the save is emptied a mark is written down: the save, and
+// the zip of the save it replaces. It goes once the restore ends, either way. Tested on the
+// computer.
+struct RestoreMark {
+    unsigned char uid[16] = {};
+    unsigned long long app_id = 0;
+    int kind = 0;
+    std::string before; // the zip of the save before
+};
+std::string FormatRestoreMark(const RestoreMark& m);
+bool ParseRestoreMark(const std::string& line, RestoreMark& out);
+// sdmc:/switch/NXDock/restore-pending.txt
+std::string RestoreMarkPath();
+
 // The vault of saves (6A): the saves of a user of the console, copied to the library app as a
 // zip with a note, and a copy brought back. Restoring always asks first and sends a copy of the
 // save it replaces to the library before.
@@ -119,6 +134,9 @@ public:
                      const std::string& note);
     View Snapshot();
     bool Busy();
+    // At start: a restore cut half way the last time gets the save from before put back, on the
+    // thread of the vault. False when there is none.
+    bool StartRecover();
 
 private:
     void Run(std::function<void()> work);

@@ -95,6 +95,14 @@ int main() {
     std::system(("mkdir -p " + contents + "/romfs/tex && echo mine > " + contents + "/romfs/tex/b.bin").c_str());
     if (hd) CHECK(!InstallMod(*hd, id, contents, state, conflict) && conflict == "romfs/tex/b.bin");
 
+    {
+        // the build ID of cheats from the library is a file name: 16 hex digits or nothing
+        CHECK(CheatBuild("0123456789abcdef") == "0123456789ABCDEF");
+        CHECK(CheatBuild("../../../../XXXX").empty());
+        CHECK(CheatBuild("0123456789ABCDEG").empty());
+        CHECK(CheatBuild("0123456789ABCDEF0").empty());
+        CHECK(CheatBuild("").empty());
+    }
     if (failures) {
         std::printf("mods_test: %d failures\n", failures);
         return 1;

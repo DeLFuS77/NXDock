@@ -136,6 +136,12 @@ bool App::Init() {
     perf::Mark("rumble");
     m_queue = std::make_unique<InstallQueue>();
     m_queue->SetOptions(m_prefs.connections, m_prefs.download_test);
+    // a restore of a save cut half way the last time: the save from before goes back
+    if (FILE* mark = std::fopen(RestoreMarkPath().c_str(), "rb")) {
+        std::fclose(mark);
+        m_vault = std::make_unique<Vault>();
+        m_vault->StartRecover();
+    }
     m_report = std::make_unique<QueueReport>();
     // cheats and mods that an update would break (19A): the builds of both versions, from the
     // library app (its database, or the file of the update), against what is on the SD card
@@ -1241,10 +1247,47 @@ void App::FollowLink() {
         m_games_version = m_catalog.Version();
         // the same game stays in focus; the first time, the one in focus when NXDock was closed
         m_keep_key = m_focus_restored ? FocusedKey() : m_ui.focus;
+        // the page of a game and the dialogs of a game hold its place in the list: the new list
+        // may have it at another place, with other files, or not at all
+        const auto key_at = [this](int i) { return i >= 0 && i < int(m_games.size()) ? m_games[size_t(i)].key : std::string(); };
+        const bool game_dialog = m_dialog.kind == DialogKind::Versions || m_dialog.kind == DialogKind::Verify;
+        const std::string detail_key = m_detail ? key_at(m_detail_game) : std::string();
+        const std::string dialog_key = game_dialog ? key_at(m_dialog.game) : std::string();
+        std::vector<std::pair<std::string, char>> picks; // the marks of the page, by file
+        if (!detail_key.empty()) {
+            const Game& old = m_games[size_t(m_detail_game)];
+            for (size_t i = 0; i < old.files.size() && i < m_detail_pick.size(); i++) picks.emplace_back(old.files[i].id, m_detail_pick[i]);
+        }
         {
             perf::Timer timer("app: take the catalog");
             m_games = m_catalog.TakeGames();
             m_games_epoch++;
+        }
+        const auto find = [this](const std::string& key) {
+            for (size_t i = 0; i < m_games.size(); i++) {
+                if (m_games[i].key == key) return int(i);
+            }
+            return -1;
+        };
+        if (m_detail) {
+            const int at = detail_key.empty() ? -1 : find(detail_key);
+            if (at < 0) {
+                m_detail = false; // the game is no longer in the library
+            } else {
+                m_detail_game = at;
+                const Game& g = m_games[size_t(at)];
+                m_detail_pick.assign(g.files.size(), 0);
+                for (size_t i = 0; i < g.files.size(); i++) {
+                    for (const auto& p : picks) {
+                        if (p.first == g.files[i].id) m_detail_pick[i] = p.second;
+                    }
+                }
+            }
+        }
+        if (game_dialog) {
+            const int at = dialog_key.empty() ? -1 : find(dialog_key);
+            if (at < 0) m_dialog.kind = DialogKind::None;
+            else m_dialog.game = at;
         }
         if (!m_games.empty()) {
             if (!m_focus_restored) perf::Mark("first list of games taken");
@@ -1402,9 +1445,8 @@ void App::DrawSaver(NVGcontext* vg) {
             return std::string(text);
         };
         std::string shown = with(line);
-        while (line.size() > 1 && ui::TextWidth(vg, 15, shown.c_str()) > room) {
-            line.pop_back();
-            while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80) line.pop_back();
+        if (ui::TextWidth(vg, 15, shown.c_str()) > room) {
+            line = ui::LongestFitting(line, [&](const std::string& s) { return ui::TextWidth(vg, 15, with(s + "\xE2\x80\xA6").c_str()) <= room; });
             shown = with(line + "\xE2\x80\xA6");
         }
         ui::Text(vg, kWidth / 2, 328, 15, faint, shown.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
@@ -1414,7 +1456,8 @@ void App::DrawSaver(NVGcontext* vg) {
         // the job at work, and where it is in the queue
         std::string name;
         int started = 0, all = 0;
-        for (const auto& j : m_queue->Jobs()) {
+        // the copy of the queue seen this frame (SeeQueue), not one more on every frame of the saver
+        for (const auto& j : QueueJobs()) {
             if (j.state == InstallJob::State::Cancelled) continue;
             all++;
             if (j.state != InstallJob::State::Waiting) started++;

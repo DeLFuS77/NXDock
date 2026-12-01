@@ -2,6 +2,7 @@
 // Copyright (C) 2026 DeLFuS77
 #pragma once
 #include <future>
+#include <map>
 #include <set>
 #include <thread>
 #include <atomic>
@@ -274,6 +275,7 @@ private:
     const Missing& MissingOf(unsigned long long app);
     void FollowMissing(const Space::View& v);
     Space::View ConsoleView(const Space::View& v); // only those missing something, when the filter is on
+    Space::View ConsoleViewOf(const Space::View& apps); // the same, from what ConsoleApps gave
     void OpenContentDetails(const InstalledApp& a, const InstalledApp::Content& c);
     void ConsoleTicketBack();
     void ConsoleVersionReset();
@@ -305,6 +307,13 @@ private:
         long long When() const { return sd ? copy.when : lib.when; }
     };
     std::vector<VaultRow> VaultRows();
+    // the copies on the SD card of the save in focus, read again when the save, the kind or the
+    // vault's last work changes, or every 2 seconds; not a listing of the card on every frame
+    std::vector<Vault::SdCopy> m_sd_copies;
+    unsigned long long m_sd_copies_app = ~0ull;
+    int m_sd_copies_kind = -1, m_sd_copies_done = -1;
+    double m_sd_copies_at = -100;
+    const std::vector<Vault::SdCopy>& SdCopiesInFocus(unsigned long long app_id);
     void DrawVaultMenu(NVGcontext* vg);
     void VaultMenuDo(int row);
     void ConfirmSaveDelete();
@@ -473,6 +482,8 @@ private:
     int m_cheat_focus = 0;
     unsigned long long m_mods_app = 0;
     std::string m_mods_name;
+    // which games have a cheats folder, looked at once per list opened, not on every frame
+    std::map<unsigned long long, bool> m_mods_has_cheats;
     // the screen off while installing (11A, screen_off.cpp)
     void AskScreenOff();
     // the shortcut on the HOME menu (Settings): asked first, then made, updated or taken away

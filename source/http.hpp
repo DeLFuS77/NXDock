@@ -23,6 +23,11 @@ struct Response {
 std::string Origin(const std::string& url);
 bool SameOrigin(const std::string& a, const std::string& b);
 
+// Bytes of an answer added to `body`, from inside a callback of curl: false when it would pass
+// `max`, or when there is no memory for it (an exception must never go through curl, which is C:
+// it would end NXDock), and the transfer stops.
+bool AppendCapped(std::string& body, const char* data, size_t n, size_t max);
+
 // A short request to the library app; the key, when given, goes as the password of basic
 // authentication, as DBI sends it. Bodies are small JSON answers, cut at 64 KB.
 Response Get(const std::string& url, const std::string& key = "", long timeout_ms = 4000);

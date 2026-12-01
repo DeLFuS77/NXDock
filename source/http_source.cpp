@@ -6,6 +6,7 @@
 #include "log.hpp"
 
 #include <curl/curl.h>
+#include <new>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -294,14 +295,11 @@ void HttpSource::Worker() {
         lock.unlock();
         Result rc = curl ? Result(0) : Result(Result_OutOfMemory);
         if (R_SUCCEEDED(rc)) {
-            try {
-                piece->data.resize(piece->want);
-            } catch (...) {
-                rc = Result_OutOfMemory;
-            }
+            piece->data.reset(new (std::nothrow) unsigned char[piece->want]);
+            if (!piece->data) rc = Result_OutOfMemory;
         }
         if (R_SUCCEEDED(rc)) {
-            rc = Fetch(curl, piece->data.data(), off, piece->want, piece.get());
+            rc = Fetch(curl, piece->data.get(), off, piece->want, piece.get());
         }
         lock.lock();
         piece->rc = rc;
@@ -414,7 +412,7 @@ Result HttpSource::Read(void* buf, s64 off, s64 size, u64* bytes_read) {
             return piece->rc;
         }
         R_UNLESS(!Stopping(), Result_TransferCancelled);
-        std::memcpy(out + done, piece->data.data() + start, need);
+        std::memcpy(out + done, piece->data.get() + start, need);
         done += s64(need);
     }
     *bytes_read = u64(size);
