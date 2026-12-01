@@ -4,6 +4,7 @@
 // The app: start and exit, a frame, the screens drawn in turn, the end of a queue, notices.
 #include "app_shared.hpp"
 #include "brand.hpp"
+#include "log.hpp"
 
 namespace nxdock {
 
@@ -215,6 +216,15 @@ bool App::Init() {
     // back in focus (from the HOME menu, the keyboard, sleep): the SD card may have changed meanwhile
     appletHook(&m_focus_hook, OnFocus, this);
     m_focus_hooked = true;
+    if (m_ui.wizard_done && m_nifm) {
+        // no network at the start: the Library cannot be reached, so NXDock opens on More, where
+        // MTP, USB and the SD card are
+        u32 ip = 0;
+        if (R_FAILED(nifmGetCurrentIpAddress(&ip)) || ip == 0) {
+            m_tab = Tab::More;
+            log_write("[NXDock] no network at the start: opened on More\n");
+        }
+    }
     if (!m_ui.wizard_done) {
         OpenWizard(); // only the first time; repeated from Settings
     } else if (net::IsAppletMode() && !m_home.installed && m_home.nro_found) {
