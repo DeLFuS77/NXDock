@@ -362,6 +362,8 @@ struct Yati {
 
     Result ParseTicketsIntoCollection(std::vector<TikCollection>& tickets, const container::Collections& collections, bool read_data);
     Result GetLatestVersion(const CnmtCollection& cnmt, u32& version_out, bool& skip);
+    // NXDock: an update was left out because a newer one is installed
+    bool older_skipped{};
     Result ShouldSkip(const CnmtCollection& cnmt, bool& skip);
     Result ImportTickets(std::span<TikCollection> tickets);
     Result RemoveInstalledNcas(const CnmtCollection& cnmt);
@@ -1886,6 +1888,7 @@ Result Yati::GetLatestVersion(const CnmtCollection& cnmt, u32& version_out, bool
                     if (cnmt.key.type == key.type && cnmt.key.version < key.version && !config.allow_downgrade) {
                         log_write("skipping due to it being lower\n");
                         skip = true;
+                        older_skipped = true; // NXDock: said as such when nothing else is installed
                     }
                 } else if (launches(key.type)) {
                     version_out = std::max(version_out, key.version);
@@ -2382,7 +2385,8 @@ Result InstallInternal(ui::ProgressBox* pbox, source::Base* source, const contai
         R_TRY(yati->ShouldSkip(cnmt, skip));
         skips[i] = skip;
     }
-    R_UNLESS(std::ranges::count(skips, 0) > 0, Result_YatiNcaNotFound);
+    // NXDock: an older update alone is said as such, not as a damaged file
+    R_UNLESS(std::ranges::count(skips, 0) > 0, yati->older_skipped ? Result_UpdateOlder : Result_YatiNcaNotFound);
 
     if (override.check_only) {
         // NXDock: what it needs, before it is queued; nothing more is read
@@ -2538,7 +2542,8 @@ Result InstallInternalStream(ui::ProgressBox* pbox, source::Base* source, contai
         R_TRY(yati->ShouldSkip(cnmt, skip));
         skips[i] = skip;
     }
-    R_UNLESS(std::ranges::count(skips, 0) > 0, Result_YatiNcaNotFound);
+    // NXDock: an older update alone is said as such, not as a damaged file
+    R_UNLESS(std::ranges::count(skips, 0) > 0, yati->older_skipped ? Result_UpdateOlder : Result_YatiNcaNotFound);
     // the firmware (the room was used already)
     R_TRY(CheckUpdatesOverGames(pbox, cnmts, skips));
     R_TRY(yati->CheckBeforeInstall(cnmts, skips, false));

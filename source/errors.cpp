@@ -122,6 +122,7 @@ ErrorText ExplainError(unsigned rc, const ErrorContext& ctx) {
             case NXDockResult::Switch2Content: set(m.e_switch2_t, m.e_switch2_w, m.e_switch2_d); break;
             case NXDockResult::UpdateStopsGame: set(m.e_stops_t, m.e_stops_w, m.e_stops_d); break;
             case NXDockResult::UpdateInGame: set(m.e_ingame_t, m.e_ingame_w, m.e_ingame_d); break;
+            case NXDockResult::UpdateOlder: set(m.e_older_t, m.e_older_w, m.e_older_d); break;
             case NXDockResult::YatiNcmDbCorruptHeader:
             case NXDockResult::YatiNcmDbCorruptInfos: set(m.e_storage_t, m.e_storage_w, m.e_storage_d); break;
             default: known = false; break;
