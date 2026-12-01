@@ -694,6 +694,13 @@ bool WriteZip(const std::string& path, const std::string& info, const std::vecto
         if (fseeko(in, off_t(f.from), SEEK_SET) == 0) got = std::fread(data.data(), 1, data.size(), in);
         std::fclose(in);
         data.resize(got);
+        // the last part of a longer log starts in the middle of a line, without its "[NXDock] ":
+        // half a line is not known for what it is, so a name of a game or a path in it would go
+        // out as it is. It starts at the next whole line.
+        if (f.from > 0) {
+            const size_t first = data.find('\n');
+            data.erase(0, first == std::string::npos ? data.size() : first + 1);
+        }
         return true;
     };
     // first the names of games in all of them, one file at a time for the memory; then each file
