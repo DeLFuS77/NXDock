@@ -31,6 +31,8 @@ std::string Trim(const char* s) {
 Config Config::Load() {
     Config c;
     FILE* f = std::fopen(kPath, "r");
+    // saved when the console went off: the old file deleted, the new one whole in its .tmp
+    if (!f) f = std::fopen(kTemp, "r");
     if (!f) {
         return c;
     }
@@ -80,6 +82,8 @@ bool Config::Save() const {
 InstallPrefs InstallPrefs::Load() {
     InstallPrefs p;
     FILE* f = std::fopen(kInstallPath, "r");
+    // saved when the console went off: the old file deleted, the new one whole in its .tmp
+    if (!f) f = std::fopen(kInstallTemp, "r");
     if (!f) {
         return p;
     }
@@ -119,6 +123,8 @@ bool InstallPrefs::Save() const {
 UiPrefs UiPrefs::Load() {
     UiPrefs p;
     FILE* f = std::fopen(kUiPath, "r");
+    // saved when the console went off: the old file deleted, the new one whole in its .tmp
+    if (!f) f = std::fopen(kUiTemp, "r");
     if (!f) {
         return p;
     }

@@ -32,6 +32,9 @@ const char* ResultWord(HistoryEntry::Result r) {
 std::vector<std::string> ReadLines(const std::string& path) {
     std::vector<std::string> lines;
     FILE* f = std::fopen(path.c_str(), "r");
+    // the history being saved when the console went off: the old file deleted, the new one whole
+    // in .tmp (WriteLines writes it whole before it takes the place of the old)
+    if (!f) f = std::fopen((path + ".tmp").c_str(), "r");
     if (!f) {
         return lines;
     }
