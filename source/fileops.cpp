@@ -16,10 +16,38 @@
 
 #ifdef __SWITCH__
 #include <switch.h>
+
+#include "log.hpp"
 #endif
 
 namespace nxdock::fileops {
 namespace {
+
+#ifdef __SWITCH__
+bool IsSd(const std::string& path) { return AsciiLower(path).rfind("sdmc:/", 0) == 0; }
+
+// The SD card opened again when the system closed its session: once by whichever copy finds it
+// closed; another that comes after finds it open and opens its files again.
+bool ReopenClosedSd(const std::string& from, const std::string& to) {
+    if (!IsSd(from) && !IsSd(to)) return false;
+    if (fsdevGetLastResult() != KERNELRESULT(ConnectionClosed)) return false;
+    static std::mutex m;
+    std::lock_guard lock(m);
+    if (FsFileSystem* fs = fsdevGetDeviceFileSystem("sdmc")) {
+        s64 free = 0;
+        const Result rc = fsFsGetFreeSpace(fs, "/", &free);
+        if (R_SUCCEEDED(rc)) return true;
+        if (rc != KERNELRESULT(ConnectionClosed)) return false;
+    }
+    fsdevUnmountDevice("sdmc");
+    const Result rc = fsdevMountSdmc();
+    log_write("SD card: its session was closed by the system (2001-0123), opened again: 0x%X\n", rc);
+    return R_SUCCEEDED(rc);
+}
+SdReopen g_reopen = ReopenClosedSd;
+#else
+SdReopen g_reopen = nullptr;
+#endif
 
 // The path without its last slash, as stat and rename want it ("sdmc:/a/" -> "sdmc:/a"); a root
 // keeps it ("sdmc:/").
@@ -111,6 +139,8 @@ bool DeleteTree(const std::string& path, Progress& p, int depth) {
 
 } // namespace
 
+void SetSdReopen(SdReopen f) { g_reopen = f; }
+
 FILE* OpenOut(const std::string& path, unsigned long long size, bool plain_first) {
 #ifdef __SWITCH__
     if (NeedsParts(size) && AsciiLower(path).rfind("sdmc:/", 0) == 0) {
@@ -153,7 +183,7 @@ bool CopyFile(const std::string& from, const std::string& to, bool split, const 
         std::fclose(in);
         return false;
     }
-    bool ok = true;
+    bool ok = true, reopened = false;
     unsigned long long left = size;
     for (int part = 0; ok && (left > 0 || part == 0); part++) {
         char name[16];
@@ -173,17 +203,31 @@ bool CopyFile(const std::string& from, const std::string& to, bool split, const 
             }
             const size_t step = size_t(std::min<unsigned long long>(n, buf.size()));
             if (std::fread(buf.data(), 1, step, in) != step || std::fwrite(buf.data(), 1, step, out) != step) {
+                // the SD card closed by the system: opened again once, and this part written again
+                // from its start (what the last writes left in a buffer is not known)
+                if (!reopened && g_reopen && g_reopen(from, to)) {
+                    reopened = true;
+                    std::fclose(in);
+                    std::fclose(out);
+                    in = std::fopen(from.c_str(), "rb");
+                    out = in ? std::fopen(out_path.c_str(), "r+b") : nullptr;
+                    if (out && fseeko(in, off_t(size - left), SEEK_SET) == 0) {
+                        p.bytes_done -= want - n;
+                        n = want;
+                        continue;
+                    }
+                }
                 ok = false;
                 break;
             }
             n -= step;
             p.bytes_done += step;
         }
-        if (std::fclose(out) != 0) ok = false;
+        if (!out || std::fclose(out) != 0) ok = false;
         left -= want - n;
-        if (!parts) break;
+        if (!parts || !in) break;
     }
-    std::fclose(in);
+    if (in) std::fclose(in);
     if (ok) {
         // read back by its size
         unsigned long long got = 0;

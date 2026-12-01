@@ -11,7 +11,9 @@ namespace nxdock {
 namespace {
 
 constexpr char kSep = '\x1f';
-constexpr u32 kModuleFs = 2, kModuleNcm = 5;
+constexpr u32 kModuleKernel = 1, kModuleFs = 2, kModuleNcm = 5;
+// the session closed (2001-0123): the system closed the access to the SD card
+constexpr u32 kKernelConnectionClosed = 123;
 // RomNcaHeaderSignature1VerificationFailed (2-4058, 0x1FB402) and NcaHeaderSignature1VerificationFailed (2-4543)
 constexpr u32 kFsRomNcaHeaderSignature1 = 4058, kFsNcaHeaderSignature1 = 4543;
 
@@ -124,6 +126,8 @@ ErrorText ExplainError(unsigned rc, const ErrorContext& ctx) {
             case NXDockResult::YatiNcmDbCorruptInfos: set(m.e_storage_t, m.e_storage_w, m.e_storage_d); break;
             default: known = false; break;
         }
+    } else if (module == kModuleKernel && desc == kKernelConnectionClosed) {
+        set(m.e_sdclosed_t, m.e_sdclosed_w, m.e_sdclosed_d);
     } else if (module == kModuleFs && desc == 30) {
         // the file system has no room left (UsableSpaceNotEnough)
         if (ctx.nand) set(m.e_space_nand_t, Format(m.e_space_nand_w, Size(ctx.needed), free_text), m.e_space_nand_d);

@@ -106,4 +106,11 @@ inline bool NeedsParts(unsigned long long size) { return size > kFat32Max; }
 // card takes, so the parts are made only on FAT32.
 FILE* OpenOut(const std::string& path, unsigned long long size, bool plain_first = false);
 
+// The system can close the session of NXDock with the SD card (2001-0123, seen with several of its
+// modules loaded). A copy to or from the card that fails asks this once per file whether the card
+// was opened again, and then writes the part it was at once more. On the console it opens the card
+// again when that was the failure; tests put in their own.
+using SdReopen = bool (*)(const std::string& from, const std::string& to);
+void SetSdReopen(SdReopen f);
+
 } // namespace nxdock::fileops
