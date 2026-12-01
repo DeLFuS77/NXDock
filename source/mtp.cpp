@@ -99,6 +99,7 @@ std::function<bool(InstallJob)> g_enqueue;
 std::function<bool()> g_busy;
 std::shared_ptr<Pipe> g_pipe;     // the file arriving
 std::shared_ptr<Pipe> g_handed;   // given to the queue, until the job takes it
+std::string g_path;               // the path of the file arriving, inside its install folder
 MtpView g_view;
 
 } // namespace
@@ -151,7 +152,10 @@ void MtpAllowNand(bool on) {
 namespace {
 
 // An install folder: a game file dropped there goes to the install queue as it arrives. The files
-// copied in this session stay listed until it ends, as the computer expects to find them.
+// copied in this session stay listed until it ends, as the computer expects to find them. A folder
+// dragged there is made only in that list, nothing on the card: the games in it, at any depth, go
+// to the queue one after another as the computer sends them, and what is not a game is taken and
+// dropped.
 class InstallStorage final : public mtp::Storage {
 public:
     InstallStorage(std::string description, bool nand) : m_description(std::move(description)), m_nand(nand) {}
@@ -169,34 +173,41 @@ public:
         }
     }
     bool List(const std::string& dir, std::vector<mtp::Entry>& out) override {
-        if (!dir.empty()) return false;
         std::lock_guard lock(g_mutex);
+        if (!m_files.HasDir(dir)) return false;
         // the file arriving now shows while it arrives
-        const bool arriving = g_pipe && !g_view.file.empty();
-        if (arriving) out.push_back({g_view.file, false, g_view.size, 0});
-        // and the ones copied before in this session, already installed or failed
-        m_files.List(out, arriving ? g_view.file : std::string());
+        const bool arriving = g_pipe && !g_path.empty();
+        if (arriving && mtp::DirName(g_path) == dir) out.push_back({mtp::BaseName(g_path), false, g_view.size, 0});
+        // and the ones copied before in this session, already installed or failed, and the folders
+        m_files.List(dir, out, arriving ? g_path : std::string(), true);
         return true;
     }
     bool Stat(const std::string& path, mtp::Entry& out) override {
-        std::vector<mtp::Entry> list;
-        List("", list);
-        for (const auto& e : list) {
-            if (e.name == path) {
-                out = e;
-                return true;
-            }
+        std::lock_guard lock(g_mutex);
+        if (g_pipe && g_path == path) {
+            out = {mtp::BaseName(path), false, g_view.size, 0};
+            return true;
         }
-        return false;
+        return m_files.Stat(path, out);
     }
     std::unique_ptr<mtp::Source> Open(const std::string&) override { return nullptr; }
     std::unique_ptr<mtp::Sink> Create(const std::string& path, uint64_t size, bool& busy) override {
         busy = false;
-        if (path.find('/') != std::string::npos || GameFormat(path).empty()) return nullptr;
-        auto pipe = std::make_shared<Pipe>();
+        const std::string name = mtp::BaseName(path);
+        const std::string format = GameFormat(name);
+        const auto kind = mtp::InstallKindOf(path, format);
+        if (kind == mtp::InstallKind::Refuse) return nullptr;
         {
             std::lock_guard lock(g_mutex);
             if (m_nand && !g_view.nand_allowed) return nullptr;
+            if (!m_files.HasDir(mtp::DirName(path)) || m_files.HasDir(path)) return nullptr;
+        }
+        // not a game, in a folder dragged here (a text, a picture): taken and dropped, even while
+        // the queue is busy, so the copy of the folder goes on
+        if (kind == mtp::InstallKind::Ignore) return std::make_unique<DropSink>(this, path, size);
+        auto pipe = std::make_shared<Pipe>();
+        {
+            std::lock_guard lock(g_mutex);
             // one file at a time, and only when the queue is free: the computer waits and retries
             if (g_pipe || g_handed || (g_busy && g_busy())) {
                 busy = true;
@@ -204,14 +215,15 @@ public:
             }
             g_pipe = pipe;
             g_handed = pipe;
-            g_view.file = path;
+            g_path = path;
+            g_view.file = name;
             g_view.size = size;
             g_view.received = 0;
         }
         InstallJob job;
-        job.game = path;
+        job.game = name;
         job.label = m_nand ? TrM().mtp_to_nand : TrM().mtp_to_sd;
-        job.format = GameFormat(path);
+        job.format = format;
         job.origin = InstallJob::Origin::Mtp;
         job.parts = {path};
         job.file_id = "mtp:" + path;
@@ -220,22 +232,27 @@ public:
         job.color_key = path;
         // the install starts with the first bytes of the file, not when the computer announces it:
         // a computer may announce a file again, or reconnect, before it sends it (#6)
-        return std::make_unique<PipeSink>(this, pipe, std::move(job));
+        return std::make_unique<PipeSink>(this, pipe, std::move(job), path);
     }
-    bool MakeDir(const std::string&) override { return false; }
-    // A file copied before is only taken off the list (it was installed, or failed, and is kept
-    // nowhere): the computer can then copy it again in its place. The one arriving stays.
-    bool Remove(const std::string& path, bool dir) override {
-        if (dir) return false;
+    // a folder dragged from the computer: only listed for the session, nothing is written
+    bool MakeDir(const std::string& path) override {
         std::lock_guard lock(g_mutex);
-        if (g_pipe && g_view.file == path) return false;
+        if (m_nand && !g_view.nand_allowed) return false;
+        return m_files.AddDir(path);
+    }
+    // A file copied before is only taken off the list (it was installed, or failed, and is kept
+    // nowhere): the computer can then copy it again in its place. The one arriving stays, and so
+    // does the folder it is in.
+    bool Remove(const std::string& path, bool dir) override {
+        std::lock_guard lock(g_mutex);
+        if (g_pipe && (g_path == path || (dir && g_path.rfind(path + "/", 0) == 0))) return false;
+        if (dir) return m_files.HasDir(path) && m_files.Remove(path);
         m_files.Remove(path);
         return true;
     }
     bool Rename(const std::string& from, const std::string& to) override {
-        if (to.find('/') != std::string::npos) return false;
         std::lock_guard lock(g_mutex);
-        if (g_pipe && (g_view.file == from || g_view.file == to)) return false;
+        if (g_pipe && (g_path == from || g_path == to || g_path.rfind(from + "/", 0) == 0)) return false;
         return m_files.Rename(from, to);
     }
     // a new session with a computer: it starts with the folder empty
@@ -245,11 +262,34 @@ public:
     }
 
 private:
+    // a file that is not a game, in a folder dragged here: read and dropped, then listed as the
+    // others for the rest of the session
+    class DropSink final : public mtp::Sink {
+    public:
+        DropSink(InstallStorage* owner, std::string path, uint64_t size) : m_owner(owner), m_path(std::move(path)), m_size(size) {}
+        bool Write(const void*, size_t) override { return true; }
+        bool Close(bool ok) override {
+            if (m_closed) return ok;
+            m_closed = true;
+            // no name in the log: a folder is often named after its game (#4)
+            log_write("[MTP] a file in a folder that is not a game was left out (%llu bytes)\n", (unsigned long long)m_size);
+            std::lock_guard lock(g_mutex);
+            m_owner->m_files.Add(m_path, m_size);
+            return ok;
+        }
+
+    private:
+        InstallStorage* m_owner;
+        std::string m_path;
+        uint64_t m_size;
+        bool m_closed = false;
+    };
+
     // the data of the file, into the pipe the install reads
     class PipeSink final : public mtp::Sink {
     public:
-        PipeSink(InstallStorage* owner, std::shared_ptr<Pipe> pipe, InstallJob job)
-            : m_owner(owner), m_pipe(std::move(pipe)), m_job(std::move(job)), m_name(m_job.game), m_size(m_job.size) {}
+        PipeSink(InstallStorage* owner, std::shared_ptr<Pipe> pipe, InstallJob job, std::string path)
+            : m_owner(owner), m_pipe(std::move(pipe)), m_job(std::move(job)), m_name(std::move(path)), m_size(m_job.size) {}
         ~PipeSink() override {
             if (m_pipe) Close(false);
         }
@@ -292,6 +332,7 @@ private:
             std::lock_guard lock(g_mutex);
             if (g_pipe == m_pipe) {
                 g_pipe.reset();
+                g_path.clear();
                 g_view.file.clear();
             }
             m_pipe.reset();
@@ -306,6 +347,7 @@ private:
             std::lock_guard lock(g_mutex);
             if (g_pipe == m_pipe) {
                 g_pipe.reset();
+                g_path.clear();
                 g_view.file.clear();
             }
             if (g_handed == m_pipe) g_handed.reset();
@@ -315,7 +357,7 @@ private:
         InstallStorage* m_owner;
         std::shared_ptr<Pipe> m_pipe;
         InstallJob m_job;
-        std::string m_name;
+        std::string m_name; // its path in the install folder
         uint64_t m_size;
         bool m_queued = false, m_started = false;
     };
@@ -396,6 +438,8 @@ void MtpStop() {
     std::lock_guard lock(g_mutex);
     g_pipe.reset();
     g_handed.reset();
+    g_path.clear();
+    g_view.file.clear();
     g_view.running = false;
     if (g_ncm) {
         ncmExit();
