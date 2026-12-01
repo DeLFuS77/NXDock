@@ -15,6 +15,7 @@ enum : uint16_t { DtU16 = 0x0004, DtU32 = 0x0006, DtU64 = 0x0008, DtU128 = 0x000
 enum : uint16_t { DevicePropFriendlyName = 0xD402 };
 
 constexpr size_t kChunk = 1024 * 1024; // a multiple of every packet size
+constexpr unsigned kBehindWaitMs = 100; // how long a receiver behind is waited for before a small read
 
 const std::vector<uint16_t> kOperations = {
     OpGetDeviceInfo, OpOpenSession, OpCloseSession, OpGetStorageIDs, OpGetStorageInfo, OpGetNumObjects,
@@ -623,6 +624,12 @@ bool Responder::SendObjectPropList(uint32_t storage, uint32_t parent, uint32_t f
     return Respond(RespOk, {storage, m_pending.parent, m_pending.handle});
 }
 
+size_t Responder::SlowRead() const {
+    // 2 KB, in whole packets of the speed of the cable
+    const size_t packet = std::max<size_t>(m_usb.PacketSize(), 1);
+    return (size_t(2048) + packet - 1) / packet * packet;
+}
+
 bool Responder::SendObject() {
     // the header of the data phase, then the file
     uint8_t h[12];
@@ -664,7 +671,11 @@ bool Responder::SendObject() {
             std::memcpy(buf.data(), m_left.get() + m_left_pos, got);
             m_left_pos += got;
         } else {
-            if (!m_usb.Read(buf.data(), size_t(std::min<uint64_t>(left, buf.size())), &got)) {
+            size_t want = size_t(std::min<uint64_t>(left, buf.size()));
+            // the receiver behind (an install that stopped a moment): a small piece, so the cable
+            // is still read and the computer does not give the device up (the slow mode of haze)
+            if (ok && room && m_pending.sink->Room(kBehindWaitMs) == 0) want = std::min(want, SlowRead());
+            if (!m_usb.Read(buf.data(), want, &got)) {
                 m_pending.sink->Close(false);
                 m_pending = {};
                 return false;

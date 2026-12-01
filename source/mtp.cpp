@@ -223,6 +223,11 @@ private:
         ~PipeSink() override {
             if (m_pipe) Close(false);
         }
+        size_t Room(unsigned wait_ms) override {
+            // before the first bytes the install is not started: nothing to wait for
+            if (!m_started || !m_pipe) return SIZE_MAX;
+            return m_pipe->Room(wait_ms);
+        }
         bool Write(const void* data, size_t size) override {
             if (!m_queued) {
                 m_queued = true;
@@ -249,8 +254,11 @@ private:
             // how long the cable was not read because the install was behind: a computer may give
             // up a copy whose device stops answering for a few seconds
             const auto w = m_pipe->Waited();
-            log_write("[MTP] the copy waited for the install %llu times, %llu ms in all, %llu ms at most\n",
-                      (unsigned long long)w.count, (unsigned long long)w.total_ms, (unsigned long long)w.longest_ms);
+            log_write("[MTP] the install was behind %llu times, %llu ms in all, %llu ms at most (%llu KB read slowly meanwhile); "
+                      "the copy waited for it %llu times, %llu ms in all, %llu ms at most\n",
+                      (unsigned long long)w.behind_count, (unsigned long long)w.behind_total_ms, (unsigned long long)w.behind_longest_ms,
+                      (unsigned long long)(w.slow_bytes / 1024), (unsigned long long)w.count, (unsigned long long)w.total_ms,
+                      (unsigned long long)w.longest_ms);
             std::lock_guard lock(g_mutex);
             if (g_pipe == m_pipe) {
                 g_pipe.reset();

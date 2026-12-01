@@ -11,6 +11,7 @@
 #include "mtp_proto.hpp"
 #include "mtp_storage.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -32,8 +33,10 @@ struct FakeCable : Transport {
     bool waiting = false;
     int reads_waiting = 0, reads_in_command = 0;
     void Waiting(bool for_command) override { waiting = for_command; }
+    std::vector<size_t> sizes; // of every read
     bool Read(void* buf, size_t size, size_t* got) override {
         (waiting ? reads_waiting : reads_in_command)++;
+        sizes.push_back(size);
         if (in.empty()) return false;
         auto& t = in.front();
         // as the hardware: a read that is not whole packets fails when a full packet comes
@@ -154,6 +157,48 @@ struct Refusing : Storage {
     bool Remove(const std::string&, bool) override { return false; }
     bool Rename(const std::string&, const std::string&) override { return false; }
 };
+
+// An install folder whose install is behind for the first `behind` looks.
+struct Behind : Storage {
+    int behind = 0;
+    std::string got;
+    std::string Description() const override { return "Install"; }
+    void Space(uint64_t& t, uint64_t& f) override { t = f = 1ull << 40; }
+    bool List(const std::string&, std::vector<Entry>&) override { return true; }
+    bool Stat(const std::string&, Entry&) override { return false; }
+    std::unique_ptr<Source> Open(const std::string&) override { return nullptr; }
+    struct Into : Sink {
+        Behind* b;
+        explicit Into(Behind* owner) : b(owner) {}
+        bool Write(const void* d, size_t n) override {
+            b->got.append(static_cast<const char*>(d), n);
+            return true;
+        }
+        bool Close(bool ok) override { return ok; }
+        size_t Room(unsigned) override {
+            if (b->behind <= 0) return SIZE_MAX;
+            b->behind--;
+            return 0;
+        }
+    };
+    std::unique_ptr<Sink> Create(const std::string&, uint64_t, bool& busy) override {
+        busy = false;
+        return std::make_unique<Into>(this);
+    }
+    bool MakeDir(const std::string&) override { return false; }
+    bool Remove(const std::string&, bool) override { return false; }
+    bool Rename(const std::string&, const std::string&) override { return false; }
+};
+
+static Writer NameProps(const std::string& name) {
+    Writer props;
+    props.U32(1);
+    props.U32(0);
+    props.U16(PropObjectFileName);
+    props.U16(0xFFFF);
+    props.Str(name);
+    return props;
+}
 
 int main(int argc, char** argv) {
     const std::string root = std::string(argc > 1 ? argv[1] : "/tmp") + "/mtp_test";
@@ -513,6 +558,25 @@ int main(int argc, char** argv) {
         CHECK(sink && !busy && asked == 3 && opened == root + "/sized.bin.part");
         CHECK(sink && sink->Write("abc", 3) && sink->Close(true));
         CHECK(ReadFile(root + "/sized.bin") == "abc" && ReadFile(root + "/sized.bin.part") == "<none>");
+    }
+
+    // an install behind: the cable is still read, in pieces of 2 KB, and the file arrives whole
+    {
+        FakeCable c2;
+        c2.packet = 1024;
+        auto behind = std::make_shared<Behind>();
+        Responder r2(c2, {behind}, "NXDock");
+        CHECK(Ask(r2, c2, OpOpenSession, {1}).code == RespOk);
+        const uint32_t id = StorageId(0);
+        CHECK(Ask(r2, c2, OpSendObjectPropList, {id, 0xFFFFFFFF, 0x3000, 0, 20000},
+                  {Container(2, OpSendObjectPropList, {}, NameProps("slow.nsp").Bytes())}).code == RespOk);
+        std::string data(20000, 's');
+        for (size_t i = 0; i < data.size(); i++) data[i] = char('a' + i % 26);
+        behind->behind = 3;
+        c2.sizes.clear();
+        CHECK(Ask(r2, c2, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(data.begin(), data.end()))}).code == RespOk);
+        CHECK(behind->got == data);
+        CHECK(std::count(c2.sizes.begin(), c2.sizes.end(), size_t(2048)) == 3);
     }
 
     // the command is waited for without a limit; the data of a file inside it may time out (a copy
