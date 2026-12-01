@@ -915,6 +915,7 @@ Result Yati::decompressFuncInternal(ThreadData* t) {
             std::memcpy(inflate_buf.data() + inflate_offset, job.out.data(), job.out.size());
             t->decompress_offset += job.out.size();
             inflate_offset += job.out.size();
+            R_UNLESS(u64(t->decompress_offset) <= u64(t->write_size), Result_YatiInvalidNczZstdError);
             while (inflate_offset >= s64(INFLATE_BUFFER_MAX)) {
                 R_TRY(ncz_flush(INFLATE_BUFFER_MAX));
             }
@@ -1211,6 +1212,10 @@ Result Yati::decompressFuncInternal(ThreadData* t) {
 
                         t->decompress_offset += output.pos;
                         inflate_offset += output.pos;
+                        // NXDock: never more than the NCA its header gives: a stream that goes on
+                        // (damaged, or made to swell) stops here instead of keeping the CPU busy
+                        // until the hash fails at the end
+                        R_UNLESS(u64(t->decompress_offset) <= u64(t->write_size), Result_YatiInvalidNczZstdError);
                         if (inflate_offset >= INFLATE_BUFFER_MAX) {
                             log_write("[NCZ] flushing compressed data: %zd vs %zd diff: %zd\n", inflate_offset, INFLATE_BUFFER_MAX, inflate_offset - INFLATE_BUFFER_MAX);
                             R_TRY(ncz_flush(INFLATE_BUFFER_MAX));
@@ -1520,9 +1525,13 @@ bool Yati::KeptOrCopied(std::span<TikCollection> tickets, NcaCollection& nca) {
     if (R_SUCCEEDED(ncmContentStorageHas(std::addressof(cs), std::addressof(here), std::addressof(nca.content_id))) && here) {
         if (R_SUCCEEDED(ncmContentStorageReadContentIdFile(std::addressof(cs), std::addressof(nca.header), sizeof(nca.header), std::addressof(nca.content_id), 0))) {
             crypto::cryptoAes128Xts(std::addressof(nca.header), std::addressof(nca.header), keys.header_key, 0, 0x200, sizeof(nca.header), false);
-            if (R_SUCCEEDED(HasRequiredTicket(nca.header, tickets))) {
-                s64 size{};
-                ncmContentStorageGetSizeFromContentId(std::addressof(cs), std::addressof(size), std::addressof(nca.content_id));
+            s64 size{};
+            ncmContentStorageGetSizeFromContentId(std::addressof(cs), std::addressof(size), std::addressof(nca.content_id));
+            // NXDock: only one that is whole: its size is the one its header gives. A part cut
+            // short (a card with errors) is what a reinstall is for, so it is downloaded again.
+            const bool whole = nca.header.magic == NCA3_MAGIC && size > 0 && u64(size) == nca.header.size;
+            if (!whole) log_write("[NXDock] %s is here but not whole (%lld of %llu bytes): downloaded again\n", nca.name.c_str(), (long long)size, (unsigned long long)nca.header.size);
+            if (whole && R_SUCCEEDED(HasRequiredTicket(nca.header, tickets))) {
                 nca.skipped = true;
                 pbox->AddSaved(u64(size));
                 log_write("[NXDock] kept %s: the console has it\n", nca.name.c_str());
@@ -1821,7 +1830,11 @@ Result Yati::ParseTicketsIntoCollection(std::vector<TikCollection>& tickets, con
 
 Result Yati::GetLatestVersion(const CnmtCollection& cnmt, u32& version_out, bool& skip) {
     const auto app_id = ncm::GetAppId(cnmt.key);
-    version_out = cnmt.key.version;
+    // NXDock: the version the console launches is the game's or its update's. A DLC counts in
+    // steps of its own (0x10000 a version): taken in, it asked for an update the console did not
+    // have before the game would start.
+    const auto launches = [](u8 type) { return type == NcmContentMetaType_Application || type == NcmContentMetaType_Patch; };
+    version_out = launches(cnmt.key.type) ? cnmt.key.version : 0;
 
     for (auto& db : ncm_db) {
         s32 db_list_total;
@@ -1849,7 +1862,7 @@ Result Yati::GetLatestVersion(const CnmtCollection& cnmt, u32& version_out, bool
                         log_write("skipping due to it being lower\n");
                         skip = true;
                     }
-                } else {
+                } else if (launches(key.type)) {
                     version_out = std::max(version_out, key.version);
                 }
             }
