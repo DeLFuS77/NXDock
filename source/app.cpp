@@ -286,6 +286,8 @@ void App::Exit() {
     if (m_prep_thread.joinable()) m_prep_thread.join();
     m_mods_cancel = true; // a download of mods stops at once
     if (m_mods_fetch.joinable()) m_mods_fetch.join();
+    // a mod being put in place ends (what it wrote is written down, so it can be taken away)
+    if (m_mod_work.thread.joinable()) m_mod_work.thread.join();
     if (m_lbl) lblExit();
     // a check or a download of a new version is let go
     m_updater.reset();
@@ -721,6 +723,7 @@ bool App::Frame() {
     FollowVerifyAll();    // every game checked when the library asks (P5)
     FollowPrepareRestore(); // the saves of a console got ready, each after its game (P3)
     FollowLibraryMods();  // the mods of the library, arrived (P6)
+    FollowModWork();      // a mod put in place or taken away, ended
     { perf::Timer t_("frame: FollowQueueAsk"); FollowQueueAsk(); }
     { perf::Timer t_("frame: FollowQueueWeb"); FollowQueueWeb(); }
     { perf::Timer t_("frame: CheckSdSpace"); CheckSdSpace(); }

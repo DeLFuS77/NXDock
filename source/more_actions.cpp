@@ -785,6 +785,7 @@ void App::ActDo(const ActRow& row) {
             break;
         }
         case kModsAllOff: {
+            if (m_mod_work.running) break; // a mod being put in place or taken away ends first
             int gone = 0;
             for (const auto& p : m_mods) {
                 if (p.on && RemoveMod(p, m_mods_app, ContentsDir(m_mods_app), ModsStateDir())) gone++;
