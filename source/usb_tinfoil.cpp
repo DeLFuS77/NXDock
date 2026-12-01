@@ -108,6 +108,8 @@ std::vector<unsigned char> DbiRange(const std::string& name, unsigned size, unsi
 #ifdef __SWITCH__
 #include <switch.h>
 
+#include "log.hpp"
+
 namespace nxdock {
 namespace {
 
@@ -313,7 +315,14 @@ bool TinfoilUsb::PollList(std::vector<std::string>& names) {
         m_quiet_polls = 0;
         return false;
     }
-    if (len <= 0 || len > 4 * 1024 * 1024) return false;
+    if (len > 4 * 1024 * 1024) {
+        // its bytes are on the way and would be read as the next header: nothing more is asked
+        // until the cable starts over (the computer sends the list again then)
+        log_write("[USB] a list of %lld bytes is more than NXDock reads: plug the cable in again\n", len);
+        m_out_of_step = true;
+        return false;
+    }
+    if (len <= 0) return false;
     if (dbi) {
         // the question was read, as it was answered; then the list is acknowledged
         if (R_FAILED(FinishWrite(1'000'000'000ull))) return false;
