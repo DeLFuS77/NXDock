@@ -274,6 +274,7 @@ private:
     const Missing& MissingOf(unsigned long long app);
     void FollowMissing(const Space::View& v);
     Space::View ConsoleView(const Space::View& v); // only those missing something, when the filter is on
+    Space::View ConsoleViewOf(const Space::View& apps); // the same, from what ConsoleApps gave
     void OpenContentDetails(const InstalledApp& a, const InstalledApp::Content& c);
     void ConsoleTicketBack();
     void ConsoleVersionReset();

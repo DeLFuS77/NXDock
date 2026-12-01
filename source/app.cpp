@@ -1442,7 +1442,8 @@ void App::DrawSaver(NVGcontext* vg) {
         // the job at work, and where it is in the queue
         std::string name;
         int started = 0, all = 0;
-        for (const auto& j : m_queue->Jobs()) {
+        // the copy of the queue seen this frame (SeeQueue), not one more on every frame of the saver
+        for (const auto& j : QueueJobs()) {
             if (j.state == InstallJob::State::Cancelled) continue;
             all++;
             if (j.state != InstallJob::State::Waiting) started++;
