@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Compress games: a game whose first section starts before 0x4000 (some tools put it at 0xC00) comes out with its
+  sections from 0x4000, as Nintendo lays them out
+
 ## 0.9.0-beta.19
 
 These changes have not been tested in depth yet, so some bugs may remain.

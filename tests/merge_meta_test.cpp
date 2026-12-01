@@ -143,6 +143,28 @@ int main() {
         CHECK(!mergemeta::MergedCnmt(base, base, program, m2));
     }
 
+    // 2b. a game made again alone (merged already, as hacBrewPackLZ merges it, or never updated): its
+    // own CNMT, version and contents, the new program in place of its program, the LZ4 layer's
+    // firmware at least; an update or a base cut down is not a game alone
+    {
+        mergemeta::Cnmt game = merged, alone;
+        game.contents[0] = Make(1, 110, 800000000);
+        Put32(game.extended.data() + 8, 9u << 26);
+        Put32(game.extended.data() + 0xC, 0x20000);
+        CHECK(mergemeta::GameCnmt(game, program, alone));
+        CHECK(alone.type == mergemeta::kTypeApplication && alone.version == 196608 && alone.contents.size() == game.contents.size());
+        CHECK(alone.contents[0].id == program.id && alone.contents[0].size == 700000000 && alone.contents[1].id == game.contents[1].id);
+        CHECK(Get32(alone.extended.data() + 8) == mergemeta::kFirmware12 && Get32(alone.extended.data() + 0xC) == 0x20000);
+        Put32(game.extended.data() + 8, 15u << 26);
+        CHECK(mergemeta::GameCnmt(game, program, alone) && Get32(alone.extended.data() + 8) == (15u << 26));
+        mergemeta::Cnmt cut = base;
+        cut.header[0x14] = mergemeta::kAttributeCompacted;
+        CHECK(!mergemeta::GameCnmt(cut, program, alone) && !mergemeta::GameCnmt(upd, program, alone));
+        mergemeta::Content other = program;
+        other.id_offset = 1;
+        CHECK(!mergemeta::GameCnmt(game, other, alone));
+    }
+
     // 3. its meta NCA, from the header of the base's: read back, hashes right
     {
         Bytes model(0xC00, 0);

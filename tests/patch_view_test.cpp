@@ -452,6 +452,107 @@ int main() {
                     a.size(), (unsigned long long)table_offset, (unsigned long long)(table_offset % 16), t3 - t2, t1 - t0);
     }
 
+    // 10. a game alone, laid out as hacBrewPack lays it out (merged already, no update): its RomFS
+    // first at 0xC00 with the LZ4 layer, its ExeFS after it (AES-CTR), a logo not encrypted. Made
+    // again alone, every section starts from 0x4000, in one pass and in two the same NCA, its RomFS
+    // read back the same and its ExeFS and logo the same bytes, decrypted at their new places.
+    {
+        const uint8_t key[16] = {7, 7, 7, 7, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+        Bytes romfs_fsh = upd_fsh;
+        romfs_fsh[4] = 3;
+        std::memset(romfs_fsh.data() + 0x100, 0, 0x40); // no indirect table, no subsections
+        Put64(romfs_fsh.data() + 0x140, 0x0000000500000000ull | 0x5);
+        const uint64_t rs = 0xC00, re = rs + ((patched.size() + 0x1FF) & ~uint64_t(0x1FF));
+        const uint64_t es = re, ee = es + 0x8000, ls = ee, le = ls + 0x4000;
+        Bytes game(le, 0);
+        std::memcpy(game.data() + rs, patched.data(), patched.size());
+        Encrypt(game, rs, re - rs, key, romfs_fsh.data());
+        Bytes exefs_plain(ee - es), logo(le - ls);
+        for (auto& x : exefs_plain) x = uint8_t(rng());
+        for (auto& x : logo) x = uint8_t(rng());
+        Bytes exefs_fsh(0x200, 0);
+        exefs_fsh[2] = 1;
+        exefs_fsh[4] = 3;
+        Put64(exefs_fsh.data() + 0x140, 0x0000000600000000ull | 0x6);
+        std::memcpy(game.data() + es, exefs_plain.data(), exefs_plain.size());
+        Encrypt(game, es, ee - es, key, exefs_fsh.data());
+        Bytes logo_fsh(0x200, 0);
+        logo_fsh[2] = 1;
+        logo_fsh[4] = 1;
+        std::memcpy(game.data() + ls, logo.data(), logo.size());
+        Bytes header(0xC00, 0);
+        std::memcpy(header.data() + 0x200, "NCA3", 4);
+        Put64(header.data() + 0x208, game.size());
+        const uint64_t places[3][2] = {{es, ee}, {rs, re}, {ls, le}};
+        const Bytes* fshs[3] = {&exefs_fsh, &romfs_fsh, &logo_fsh};
+        for (int i = 0; i < 3; i++) {
+            Put32(header.data() + 0x240 + i * 0x10, uint32_t(places[i][0] / 0x200));
+            Put32(header.data() + 0x240 + i * 0x10 + 4, uint32_t(places[i][1] / 0x200));
+            std::memcpy(header.data() + 0x400 + i * 0x200, fshs[i]->data(), 0x200);
+        }
+        const auto input = [&] {
+            mergegame::Input in;
+            in.alone = true;
+            in.update = Section(game, key, romfs_fsh, rs, re - rs);
+            in.update_index = 1;
+            in.update_header = header;
+            in.update_raw = in.update.raw;
+            in.hash = sha;
+            in.encrypt_header = [](uint8_t*, size_t) {};
+            return in;
+        };
+        const lz4pack::StepFn go = [](uint64_t) { return true; };
+        std::string error;
+        mergegame::Merger two;
+        Bytes a;
+        CHECK(two.Open(input(), error) && two.RomfsSize() == romfs.size() && two.Measure(go, error));
+        CHECK(two.Write([&](const uint8_t* d, size_t n) { a.insert(a.end(), d, d + n); return true; }, go, error) && a.size() == two.NcaSize());
+        mergegame::Merger one;
+        CHECK(one.Open(input(), error));
+        const uint64_t place = one.DataPlace();
+        Bytes b(one.OnceBound(), 0xEE);
+        uint64_t at = place;
+        const mergegame::OutFn out = [&](const uint8_t* d, size_t n) {
+            if (at + n > b.size()) return false;
+            std::memcpy(b.data() + at, d, n);
+            at += n;
+            return true;
+        };
+        CHECK(one.Measure(go, error, out) && one.Placed() && one.WriteAround([&](uint64_t from) { at = from; return true; }, out, error));
+        b.resize(size_t(one.NcaSize()));
+        CHECK(b == a);
+        // the new header: every section from 0x4000, the RomFS first
+        uint32_t starts[3], ends[3];
+        for (int i = 0; i < 3; i++) {
+            std::memcpy(&starts[i], a.data() + 0x240 + i * 0x10, 4);
+            std::memcpy(&ends[i], a.data() + 0x240 + i * 0x10 + 4, 4);
+        }
+        CHECK(uint64_t(starts[1]) * 0x200 == 0x4000 && starts[0] >= ends[1] && starts[2] >= ends[0] && mergenca::FirstShift(a.data()) == 0);
+        CHECK(place >= 0x4000 && place == uint64_t(starts[1]) * 0x200 + mergenca::IvfcLayout(romfs.size()).back().offset);
+        // its RomFS read back as the game reads it
+        Bytes nfsh(a.begin() + 0x600, a.begin() + 0x800);
+        auto sec = patchview::OpenBase(Section(a, key, nfsh, uint64_t(starts[1]) * 0x200, uint64_t(ends[1] - starts[1]) * 0x200), error);
+        patchview::Romfs r;
+        Bytes all(romfs.size());
+        CHECK(sec && r.Open(sec.get(), nfsh.data(), sha, error) && r.Compressed() && r.Size() == romfs.size());
+        CHECK(r.Read(0, all.data(), all.size()) && all == romfs && r.Damaged() == 0);
+        // the ExeFS decrypted at its new place, the logo as it was
+        Bytes ex(a.begin() + std::ptrdiff_t(starts[0]) * 0x200, a.begin() + std::ptrdiff_t(ends[0]) * 0x200);
+        uint8_t ctr[16];
+        CounterAt(exefs_fsh.data(), uint64_t(starts[0]) * 0x200, ctr);
+        FakeCtr(key, ctr, ex.data(), ex.size());
+        CHECK(ex == exefs_plain);
+        CHECK(Bytes(a.begin() + std::ptrdiff_t(starts[2]) * 0x200, a.begin() + std::ptrdiff_t(ends[2]) * 0x200) == logo);
+        // an update alone, or a base game in sparse storage alone: refused
+        mergegame::Merger refused;
+        mergegame::Input in = input();
+        in.update = Section(upd_nca, upd_key, upd_fsh, start, upd_size);
+        CHECK(!refused.Open(in, error) && error == "an update alone, without its game");
+        in.update = Section(sparse_nca, base_key, sparse_fsh, start, base_content.size());
+        CHECK(!refused.Open(in, error) && error == "a game in sparse storage, whole only with its update");
+        std::printf("  a game alone made again: %zu bytes, its RomFS from 0x%llx\n", a.size(), (unsigned long long)starts[1] * 0x200);
+    }
+
     if (failures) std::printf("%d failed\n", failures);
     else std::printf("patch_view: all passed (%zu runs, %.1f MB)\n", runs.size(), romfs.size() / 1e6);
     return failures ? 1 : 0;

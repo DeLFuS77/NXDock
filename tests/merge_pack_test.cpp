@@ -288,6 +288,25 @@ int main() {
         uint64_t nsize;
         std::memcpy(&nsize, plan.header.data() + 0x208, 8);
         CHECK(!std::memcmp(plan.header.data() + 0x2A0, d, 32) && !std::memcmp(plan.header.data() + 0x600, fsh.data(), 0x200) && nsize == 0x20000);
+        CHECK(mergenca::FirstShift(h.data()) == 0);
+        // laid out as hacBrewPack lays it out, the RomFS first at 0xC00, the ExeFS and a logo after
+        // it: every section moves for the first to start at 0x4000, as Nintendo's
+        put32(0x240, 0x40C00 / 0x200);
+        put32(0x244, 0x4CC00 / 0x200);
+        put32(0x250, 0xC00 / 0x200);
+        put32(0x254, 0x40C00 / 0x200);
+        put32(0x260, 0x4CC00 / 0x200);
+        put32(0x264, 0x50C00 / 0x200);
+        CHECK(mergenca::FirstShift(h.data()) == 0x3400);
+        mergenca::Plan moved;
+        CHECK(mergenca::PlanNca(h.data(), 1, 0x9000, fsh, sha, moved));
+        CHECK(moved.sections.size() == 3 && moved.sections[0].romfs && moved.sections[0].old_start == 0xC00);
+        CHECK(moved.sections[0].start == 0x4000 && moved.sections[0].end == 0x10000);
+        CHECK(moved.sections[1].index == 0 && moved.sections[1].start == 0x10000 && moved.sections[1].end == 0x1C000);
+        CHECK(moved.sections[2].index == 2 && moved.sections[2].start == 0x1C000 && moved.sections[2].end == 0x20000 && moved.size == 0x20000);
+        uint32_t first = 0;
+        std::memcpy(&first, moved.header.data() + 0x250, 4);
+        CHECK(first == 0x4000 / 0x200 && mergenca::FirstShift(moved.header.data()) == 0);
     }
 
     if (failures) std::printf("%d failed\n", failures);
