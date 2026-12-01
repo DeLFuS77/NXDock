@@ -122,6 +122,14 @@ bool MergedCnmt(const Cnmt& base, const Cnmt& update, const Content& program, Cn
             out.contents.push_back(c);
         }
     }
+    // the contents of the base the update does not bring again (its manual, its legal information):
+    // kept, so the merged game still has them and they are not deleted with the rest of the base
+    for (const auto& c : base.contents) {
+        if (c.type == kContentDeltaFragment || c.type == kContentProgram || c.type == kContentMeta) continue;
+        const bool in_update = std::any_of(update.contents.begin(), update.contents.end(),
+                                           [&c](const Content& u) { return u.type == c.type && u.id_offset == c.id_offset; });
+        if (!in_update) out.contents.push_back(c);
+    }
     out.extended_data.clear();
     return have_program;
 }
