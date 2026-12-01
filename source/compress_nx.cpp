@@ -1781,7 +1781,7 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
     layers.pfs0_size = hs.pfs0_layer.size;
     u8 master[32];
     if (!PatchCnmt(section, layers, reinterpret_cast<const u8*>(&g.program), reinterpret_cast<const u8*>(&new_program), program_hash,
-                   new_size, [](const u8* d, size_t n, u8 out[32]) { sha256CalculateHash(out, d, n); }, master)) {
+                   new_size, [](const u8* d, size_t n, u8 out[32]) { sha256CalculateHash(out, d, n); }, master, mergemeta::kFirmware12)) {
         return fail(Result(0));
     }
     std::memcpy(mfh.hash_data.hierarchical_sha256_data.master_hash, master, 32);
@@ -1834,6 +1834,15 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
         return;
     }
     const u16 ext = u16(rec[0] | rec[1] << 8), count = u16(rec[2] | rec[3] << 8);
+    // the system a game needs, as in its CNMT (B15): 12.0.0 at least, for the LZ4 layer; put back
+    // as it was if the record is put back
+    u32 sys_before = 0;
+    const bool game_sys = g.key.type == NcmContentMetaType_Application && ext >= 0x10 && rec_size >= 8 + 0x10;
+    if (game_sys) {
+        std::memcpy(&sys_before, rec.data() + 8 + 8, 4);
+        const u32 sys = std::max<u32>(sys_before, mergemeta::kFirmware12);
+        std::memcpy(rec.data() + 8 + 8, &sys, 4);
+    }
     bool program_set = false;
     for (u16 c = 0; c < count; c++) {
         const size_t at = 8 + ext + size_t(c) * sizeof(NcmContentInfo);
@@ -1872,6 +1881,7 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
     if (!read_ok) {
         log_write("[NXDock] compress %016llX: the new copy did not read back right, put back\n", (unsigned long long)g.key.id);
         std::vector<u8> old(rec.begin(), rec.begin() + ptrdiff_t(rec_size));
+        if (game_sys) std::memcpy(old.data() + 8 + 8, &sys_before, 4);
         for (u16 c = 0; c < count; c++) {
             const size_t at = 8 + ext + size_t(c) * sizeof(NcmContentInfo);
             if (at + sizeof(NcmContentInfo) > rec_size) break;
