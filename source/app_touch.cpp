@@ -294,6 +294,23 @@ bool App::Tap(float x, float y, u64& down) {
             case HitKind::NoRoomUse: UseNandOnce(it->index); break; // 12A
             case HitKind::NoRoomCompressed: UseCompressed(); break; // P4 of 01/12
             case HitKind::ImageSide: down |= it->index < 0 ? HidNpadButton_L : HidNpadButton_R; break; // 12A of 01/12
+            case HitKind::PrepRow: // P3 of 01/12: a tap on the row in focus ticks it
+                if (m_prep_focus == it->index) down |= HidNpadButton_A;
+                else m_prep_focus = it->index;
+                break;
+            case HitKind::PrepSource: {
+                std::lock_guard lock(m_prep_mutex);
+                if (it->index >= 0 && it->index < int(m_prep_consoles.size())) {
+                    m_prep_from = m_prep_consoles[size_t(it->index)].id;
+                    m_prep_off.clear();
+                    m_prep_focus = 0;
+                }
+                break;
+            }
+            case HitKind::PrepGo:
+                m_prep_focus = 1 << 20; // clamped to the button
+                down |= HidNpadButton_A;
+                break;
             case HitKind::SigpatchInfo: OpenSigpatchInfo(); break;  // the i of the line of sigpatches (5B)
             case HitKind::SendReport: SendReport(); break;          // the button of an error card (4A)
 

@@ -359,6 +359,7 @@ void App::FollowPush() {
     for (auto& item : m_push->Take()) {
         // a game to remove (2bA) is asked about on its own, after what is sent to install
         if (item.Remove()) m_remove_asks.push_back(std::move(item));
+        else if (item.action != "install") m_study_asks.push_back(std::move(item)); // 01/12
         else m_pushed.push_back(std::move(item));
     }
     if (m_dialog.kind != DialogKind::None || m_wizard || TourActive()) {
@@ -369,6 +370,7 @@ void App::FollowPush() {
         OpenDialog(DialogKind::Share);
         return;
     }
+    if (m_pushed.empty() && FollowStudyAsks()) return; // check all, repair, prepare (01/12)
     // what the web sent: asked about, never installed without A (1A)
     if (!m_pushed.empty()) {
         OpenDialog(DialogKind::Push);

@@ -159,6 +159,7 @@ add_executable(nxdock
     source/app_report.cpp
     source/app_settings.cpp
     source/app_study.cpp
+    source/app_study2.cpp
     source/app_touch.cpp
     source/atmos.cpp
     source/catalog.cpp

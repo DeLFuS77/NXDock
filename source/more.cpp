@@ -31,10 +31,12 @@ namespace {
 // Ten tiles in three rows of four, all of the same size (14/11): four without the library app,
 // six on the console (the dumps apart from Space, as the recommended option A of the visual test
 // of 11/11; Compress games apart too, so it is in sight). kOrder gives the tool of each place.
-constexpr int kTiles = 10, kCols = 4, kFirstRow = 4;
+constexpr int kTiles = 11, kCols = 4, kFirstRow = 4;
 // the tool of Compress games (the game card is 9)
 constexpr int kCompressTool = 10;
-constexpr int kOrder[kTiles] = {0, 1, 2, 3, 4, 5, kCompressTool, 8, 6, 7};
+// get this console ready from another one (P3 of 01/12)
+constexpr int kPrepareTool = 11;
+constexpr int kOrder[kTiles] = {0, 1, 2, 3, 4, 5, kCompressTool, 8, 6, 7, kPrepareTool};
 constexpr float kTileGap = 18, kTileH = 148, kRowGap = 14;
 constexpr float kTileW = (kWidth - 96 - float(kCols - 1) * kTileGap) / float(kCols);
 constexpr float kSideW = 250;
@@ -95,6 +97,7 @@ void App::OpenMoreTile(int place) {
         case 3: m_tab = Tab::Shops; break; // the Shops tab
         case 6: OpenMods(); break;
         case 7: AskScreenOff(); break;
+        case kPrepareTool: OpenPrepare({}); break; // P3 of 01/12
         case 5:
             OpenSpace();
             m_space_dumps = false;
@@ -204,6 +207,7 @@ void App::DrawMore(NVGcontext* vg) {
         case MoreScreen::Card: DrawCard(vg); break;
         case MoreScreen::Viewer: DrawViewer(vg); break;
         case MoreScreen::Image: DrawImage(vg); break;
+        case MoreScreen::Prepare: DrawPrepare(vg); break;
         default: DrawTiles(vg); break;
     }
 }
@@ -221,6 +225,7 @@ void App::UpdateMore(u64 down, u64 held) {
         case MoreScreen::Card: UpdateCard(down, held); break;
         case MoreScreen::Viewer: UpdateViewer(down, held); break;
         case MoreScreen::Image: UpdateImage(down, held); break;
+        case MoreScreen::Prepare: UpdatePrepare(down, held); break;
         default: m_more = MoreScreen::Tiles; break;
     }
 }
@@ -230,9 +235,9 @@ void App::DrawTiles(NVGcontext* vg) {
     const More& m = TrM();
     // the game card in: its name and its size under its tile (14A)
     const std::string card_sub = m_card.ok ? m_card.name + " \xC2\xB7 " + draw::Size(m_card.Bytes()) : std::string{};
-    const char* titles[kTiles + 1] = {m.t_files, m.t_mtp, m.t_usb, m.t_shops, m.t_saves, m.t_space, m.t_mods, m.t_screen, m.t_dumps, m.gc_tile, m.cz_action};
+    const char* titles[kTiles + 1] = {m.t_files, m.t_mtp, m.t_usb, m.t_shops, m.t_saves, m.t_space, m.t_mods, m.t_screen, m.t_dumps, m.gc_tile, m.cz_action, TrT().pr_tile};
     const char* subs[kTiles + 1] = {m.t_files_sub, m.t_mtp_sub, m.t_usb_sub, m.t_shops_sub, m.t_saves_sub, m.t_space_sub, m.t_mods_sub, m.t_screen_sub, m.t_dumps_sub,
-                                    card_sub.c_str(), m.cz_action_sub};
+                                    card_sub.c_str(), m.cz_action_sub, TrT().pr_tile_sub};
     const bool card = m_card.ok;
     const int tiles = TileCount(card);
     m_tile = std::clamp(m_tile, 0, tiles - 1);
@@ -461,6 +466,17 @@ void App::DrawTileIcon(NVGcontext* vg, int tile, float x, float cy, const NVGcol
             nvgMoveTo(vg, x + 11, cy + 15);
             nvgLineTo(vg, x + 16, cy + 10);
             nvgLineTo(vg, x + 21, cy + 15);
+            nvgStroke(vg);
+            break;
+        case kPrepareTool: // two consoles and an arrow from one to the other
+            ui::StrokeRound(vg, x - 4, cy - 12, 14, 24, 3, c, 2.4f);
+            ui::StrokeRound(vg, x + 22, cy - 12, 14, 24, 3, c, 2.4f);
+            nvgBeginPath(vg);
+            nvgMoveTo(vg, x + 12, cy);
+            nvgLineTo(vg, x + 20, cy);
+            nvgMoveTo(vg, x + 16, cy - 4);
+            nvgLineTo(vg, x + 20, cy);
+            nvgLineTo(vg, x + 16, cy + 4);
             nvgStroke(vg);
             break;
         case 8: // a tray with an arrow into it

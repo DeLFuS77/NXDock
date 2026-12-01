@@ -272,6 +272,8 @@ void App::Exit() {
     if (m_lib_report_thread.joinable()) m_lib_report_thread.join();
     if (m_ntp_thread.joinable()) m_ntp_thread.join(); // the time asked ends within 3 seconds
     if (m_prefs_thread.joinable()) m_prefs_thread.join();
+    if (m_prep_thread.joinable()) m_prep_thread.join();
+    if (m_mods_fetch.joinable()) m_mods_fetch.join();
     if (m_lbl) lblExit();
     // a check or a download of a new version is let go
     m_updater.reset();
@@ -685,6 +687,9 @@ bool App::Frame() {
     FollowHostsCheck(); // Nintendo blocked: checked again (6A of 01/12)
     FollowTimeSync();   // the time from the internet (12A of 01/12)
     FollowPrefsRestore(); // a game installed: its language and cheats back from the library (P1, P2)
+    FollowVerifyAll();    // every game checked when the library asks (P5)
+    FollowPrepareRestore(); // the saves of a console got ready, each after its game (P3)
+    FollowLibraryMods();  // the mods of the library, arrived (P6)
     { perf::Timer t_("frame: FollowQueueAsk"); FollowQueueAsk(); }
     { perf::Timer t_("frame: FollowQueueWeb"); FollowQueueWeb(); }
     { perf::Timer t_("frame: CheckSdSpace"); CheckSdSpace(); }

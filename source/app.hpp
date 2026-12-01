@@ -88,7 +88,7 @@ private:
                          OpenBubble, QuickRow, QuickBack, StyleCard,
                          FilesMenuRow, FilesMenuBack, FilesView, FilesAfter, ConsoleMissing, MtpUnit, VaultKind, VaultMenuRow,
                          ActRow, ActBack, DialogTick, ConsoleButton, ConsoleOrphans, ConsoleHidden, DialogTickExtra, RemoveStop, TicketRow,
-                         NoRoomUse, NoRoomCompressed, ImageSide, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote };
+                         NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote };
     struct Hit {
         ui::HitRect rect;
         HitKind kind;
@@ -133,7 +133,7 @@ private:
     ui::HitRect m_tab_rects[kTabs]{};
 
     // The More tab (3A, more.cpp): a tile for each tool and their screens.
-    enum class MoreScreen { Tiles, Files, Mtp, Usb, Shops, Saves, Space, Mods, Card, Viewer, Image };
+    enum class MoreScreen { Tiles, Files, Mtp, Usb, Shops, Saves, Space, Mods, Card, Viewer, Image, Prepare };
     void OpenMoreTile(int tile);
     void OpenMoreScreen(MoreScreen screen);
     void LeaveMoreScreen();
@@ -985,7 +985,7 @@ private:
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
                             Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove,
-                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind };
+                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair };
     struct Dialog {
         DialogKind kind = DialogKind::None;
         int focus = 0;                  // 0: Cancel (or Close), 1: the action
@@ -1132,6 +1132,65 @@ private:
     long long m_ntp_secs = 0;
     std::string m_ntp_result;
     bool RebootToHekate();
+public:
+    // P3 of 01/12: what another console of the user had (app_study2.cpp)
+    struct PrepItem {
+        unsigned long long title_id = 0;
+        std::string type;
+        unsigned version = 0;
+    };
+    struct PrepConsole {
+        std::string id, name;
+        long long when = 0;
+        std::vector<PrepItem> items;
+    };
+private:
+    struct PrepRow {
+        unsigned long long app = 0, bytes = 0;
+        std::string name, save_who;
+        std::vector<int> files; // of the game in the library: the game, its update, its DLC
+        unsigned update = 0;
+        int dlc = 0;
+        bool save = false;
+        long long save_when = 0;
+    };
+    // what the library asks besides installing and removing: check all, repair, prepare
+    std::deque<PushItem> m_study_asks;
+    bool FollowStudyAsks();
+    // P5: every game checked, one after another, the library told as it goes
+    void StartVerifyAll();
+    void PostVerifyAll();
+    void FollowVerifyAll();
+    void RepairFromView(unsigned long long app);
+    void RepairAsked(unsigned long long app);
+    std::vector<unsigned long long> m_vall_apps;
+    std::map<unsigned long long, InstallQueue::VerifyView> m_vall_views;
+    size_t m_vall_at = 0;
+    bool m_vall_running = false, m_vall_started = false;
+    int m_vall_bad = 0;
+    unsigned long long m_repair_after = 0;
+    bool m_repair_started = false;
+    // P3: get this console ready
+    void OpenPrepare(const std::string& from);
+    std::vector<PrepRow> PrepRows();
+    void DrawPrepare(NVGcontext* vg);
+    void UpdatePrepare(u64 down, u64 held);
+    void FollowPrepareRestore();
+    std::thread m_prep_thread;
+    std::mutex m_prep_mutex;
+    std::vector<PrepConsole> m_prep_consoles;
+    std::atomic<bool> m_prep_ready{false};
+    std::string m_prep_from;
+    int m_prep_src = 0, m_prep_focus = 0;
+    std::set<unsigned long long> m_prep_off, m_prep_restore;
+    std::set<std::string> m_prep_restored;
+    unsigned long long m_prep_restoring = 0;
+    // P6: the mods of the library, brought to the SD card when Cheats and mods opens a game
+    void FetchLibraryMods(unsigned long long app);
+    void FollowLibraryMods();
+    std::thread m_mods_fetch;
+    std::atomic<bool> m_mods_fetched{false};
+    std::atomic<int> m_mods_got{0};
     unsigned long long m_self_app = 0; // the program NXDock runs as (its crash reports say NXDock)
     Fill DialogStudyText(DialogContent& dc);
     void DumpDestLines(DialogContent& dc); // where a dump goes, in its question (11A of 01/12)

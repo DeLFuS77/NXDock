@@ -319,6 +319,18 @@ App::Fill App::DialogStudyText(DialogContent& dc) {
             dc.primary = tt.lg_choose;
             return Fill::Draw;
         }
+        case DialogKind::PushVerifyAll:
+            dc.title = tt.va_title;
+            std::snprintf(text, sizeof(text), tt.va_body_fmt, m_dialog.entry);
+            dc.body = text;
+            dc.primary = tt.va_go;
+            return Fill::Draw;
+        case DialogKind::PushRepair:
+            std::snprintf(text, sizeof(text), tt.vr_title_fmt, m_dialog.text.c_str());
+            dc.title = text;
+            dc.body = tt.vr_body;
+            dc.primary = tt.vr_go;
+            return Fill::Draw;
         case DialogKind::Hekate:
             dc.title = tt.hk_title;
             dc.body = tt.hk_body;
@@ -383,6 +395,18 @@ bool App::ConfirmStudyDialog() {
         case DialogKind::Hekate:
             if (!RebootToHekate()) NoticeError(tt.hk_failed);
             return true;
+        case DialogKind::PushVerifyAll:
+            for (const auto& id : m_dialog.push) m_push->Answer(id, true);
+            m_dialog = Dialog{};
+            StartVerifyAll();
+            return true;
+        case DialogKind::PushRepair: {
+            for (const auto& id : m_dialog.push) m_push->Answer(id, true);
+            const unsigned long long app = m_dialog.ids.empty() ? 0 : m_dialog.ids[0];
+            m_dialog = Dialog{};
+            if (app) RepairAsked(app);
+            return true;
+        }
         case DialogKind::ShopFind: {
             const int entry = m_dialog.entry;
             m_dialog = Dialog{}; // the keyboard comes next

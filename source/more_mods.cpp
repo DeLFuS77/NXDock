@@ -62,6 +62,7 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
     m_mods_side = 0;
     m_mods_focus = 0;
     m_mods = ModPackages(ModsDir(), ModsStateDir(), app_id);
+    FetchLibraryMods(app_id); // the mods kept in the library, brought here (P6 of 01/12)
     // the version installed: its update, or the game
     m_mods_version = 0;
     if (m_queue) {

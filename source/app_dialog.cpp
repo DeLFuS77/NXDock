@@ -528,7 +528,8 @@ void App::UpdateDialog(u64 down, u64 held) {
         } else if (m_dialog.kind == DialogKind::Usb3Reboot) {
             // later: the chip stays orange until the console reboots
             NoticeOk(m_usb3_written_on ? TrT().u3_toast : TrT().u3_toast_off);
-        } else if (m_dialog.kind == DialogKind::Push || m_dialog.kind == DialogKind::PushRemove) {
+        } else if (m_dialog.kind == DialogKind::Push || m_dialog.kind == DialogKind::PushRemove || m_dialog.kind == DialogKind::PushVerifyAll ||
+                   m_dialog.kind == DialogKind::PushRepair) {
             for (const auto& id : m_dialog.push) m_push->Answer(id, false); // a game asked to remove: kept (2bA)
         } else if (m_dialog.kind == DialogKind::Share) {
             m_prefs.share_installed = 0;
