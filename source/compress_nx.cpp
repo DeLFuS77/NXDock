@@ -838,10 +838,7 @@ bool ReadCnmt(Storage& s, const keys::Keys& k, const NcmContentId& id, nca::Head
 // The whole RomFS of the game read by the file system of the console, as the game reads it: every
 // block checked by the console against its hashes, and decompressed by it. False when a read
 // fails; `could` false when the console would not open it for NXDock (then nothing is known).
-bool CheckWithSystem(u64 app, const std::atomic<bool>& stop, const std::function<void(u64, u64)>& progress, bool& could) {
-    FsStorage st{};
-    could = R_SUCCEEDED(fsOpenDataStorageByProgramId(&st, app));
-    if (!could) return true;
+bool ReadStorageWhole(FsStorage& st, const std::atomic<bool>& stop, const std::function<void(u64, u64)>& progress) {
     s64 size = 0;
     bool ok = R_SUCCEEDED(fsStorageGetSize(&st, &size));
     std::vector<u8> buf(4 * 1024 * 1024);
@@ -852,6 +849,21 @@ bool CheckWithSystem(u64 app, const std::atomic<bool>& stop, const std::function
     }
     fsStorageClose(&st);
     return ok && !stop;
+}
+
+bool CheckWithSystem(u64 app, const std::atomic<bool>& stop, const std::function<void(u64, u64)>& progress, bool& could) {
+    FsStorage st{};
+    could = R_SUCCEEDED(fsOpenDataStorageByProgramId(&st, app));
+    if (!could) return true;
+    return ReadStorageWhole(st, stop, progress);
+}
+
+// The same for the data of a DLC on a storage.
+bool CheckDlcWithSystem(u64 id, NcmStorageId sid, const std::atomic<bool>& stop, const std::function<void(u64, u64)>& progress, bool& could) {
+    FsStorage st{};
+    could = R_SUCCEEDED(fsOpenDataStorageByDataId(&st, id, sid));
+    if (!could) return true;
+    return ReadStorageWhole(st, stop, progress);
 }
 
 // A placeholder written whole from memory and registered under the SHA-256 of its bytes.
@@ -1770,9 +1782,19 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
         error = Packed(m.cz_failed_t, m.cz_failed_d, rc);
         return;
     }
-    // what the card kept, read back whole (in one pass it was, part by part, before it was
-    // registered); otherwise the record goes back to the original
-    if (!once && !ReadBack(s.cs, new_program, stop)) {
+    // the whole RomFS read by the console's own file system, as the game reads it (as a merge
+    // does): every block checked against its hashes and decompressed by the console. When it would
+    // not open it for NXDock, what the card kept is read back whole (in one pass it was, part by
+    // part, before it was registered). A failure puts the record back to the original.
+    bool could = false;
+    const auto console_read = [&](u64 d, u64 t) { progress(3, d, t); };
+    bool read_ok = g.key.type == NcmContentMetaType_AddOnContent ? CheckDlcWithSystem(g.key.id, s.id, stop, console_read, could)
+                                                                 : CheckWithSystem(g.key.id, stop, console_read, could);
+    if (read_ok && !could) {
+        log_write("[NXDock] compress %016llX: not read by the console (no access)\n", (unsigned long long)g.key.id);
+        read_ok = once || ReadBack(s.cs, new_program, stop);
+    }
+    if (!read_ok) {
         log_write("[NXDock] compress %016llX: the new copy did not read back right, put back\n", (unsigned long long)g.key.id);
         std::vector<u8> old(rec.begin(), rec.begin() + ptrdiff_t(rec_size));
         for (u16 c = 0; c < count; c++) {
