@@ -34,6 +34,12 @@ int main() {
         CHECK(back.size() == 2 && back[0].app_id == games[0].app_id && back[0].program == games[0].program && back[0].saved == games[0].saved &&
               back[1].when == games[1].when);
         CHECK(SaveCompressed(path, {}) && LoadCompressed(path).empty());
+        // cut between taking the old list away and putting the new one in its place: the new one,
+        // whole in .tmp, is read (the mark keeps an official update off a compressed game)
+        CHECK(SaveCompressed(path, games));
+        std::rename(path.c_str(), (path + ".tmp").c_str());
+        CHECK(LoadCompressed(path).size() == 2);
+        std::remove((path + ".tmp").c_str());
     }
     {
         // no patches, then each of the three ways
