@@ -19,8 +19,12 @@ double g_now = 0;
 std::map<unsigned long long, double> g_pressed;
 struct SpringState {
     float pos = -1, vel = 0;
+    double used = 0; // when it was last drawn
 };
+// one for every switch drawn (the rows of a folder of thousands of files too): the ones not drawn
+// for a while go, so the map does not grow for the whole session
 std::map<std::string, SpringState> g_springs;
+double g_swept = 0;
 
 bool Is(const char* a, const char* b) {
     return a && b && std::strcmp(a, b) == 0;
@@ -38,6 +42,12 @@ MotionLevel Motion() {
 
 void Tick(double now) {
     g_now = now;
+    if (now - g_swept > 5) {
+        g_swept = now;
+        for (auto it = g_springs.begin(); it != g_springs.end();) {
+            it = now - it->second.used > 10 ? g_springs.erase(it) : std::next(it);
+        }
+    }
 }
 
 double Now() {
@@ -92,6 +102,7 @@ float Glide::Step(float target) {
 
 float Spring(const std::string& key, bool on) {
     auto& s = g_springs[key];
+    s.used = g_now;
     const float target = on ? 1.f : 0.f;
     if (s.pos < 0 || Still()) {
         s.pos = target;
