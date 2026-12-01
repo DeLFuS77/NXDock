@@ -46,6 +46,13 @@ bool SafeName(const std::string& name) {
         const size_t end = name.find('/', start);
         const std::string part = name.substr(start, end == std::string::npos ? std::string::npos : end - start);
         if (part == "..") return false;
+        // empty or "." in the middle ("a//b", "a/./b"), a NUL or a control character: never a name
+        // of a file of a save or a mod (a NUL cut the name short where it was used)
+        const bool last = end == std::string::npos;
+        if (part == "." || (part.empty() && !last)) return false;
+        for (const unsigned char c : part) {
+            if (c < 0x20 || c == 0x7F) return false;
+        }
         if (end == std::string::npos) break;
         start = end + 1;
     }
@@ -66,6 +73,9 @@ bool Writer::Open(const std::string& path) {
 
 bool Writer::Put(const void* data, size_t size) {
     if (!m_ok) return false;
+    // a zip without zip64 places everything below 4 GB: past it the offsets wrapped round and the
+    // zip was broken without a word; it fails instead
+    if (uint64_t(m_pos) + size > 0xFFFFFFFFull) return m_ok = false;
     if (std::fwrite(data, 1, size, m_file) != size) m_ok = false;
     m_pos += uint32_t(size);
     return m_ok;
@@ -167,6 +177,7 @@ bool Writer::AddDeflated(const std::string& name, uint64_t size, const std::func
 
 bool Writer::Close() {
     if (!m_file) return false;
+    if (m_entries.size() > 0xFFFF) m_ok = false; // the count has 16 bits without zip64
     const uint32_t start = m_pos;
     for (const auto& e : m_entries) {
         unsigned char h[46] = {};

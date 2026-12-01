@@ -87,6 +87,10 @@ int main(int argc, char** argv) {
     CHECK(!zip::SafeName("a/../../b"));
     CHECK(!zip::SafeName("C:/x"));
     CHECK(!zip::SafeName("a\\b"));
+    CHECK(zip::SafeName("data/"));                          // a folder
+    CHECK(!zip::SafeName(std::string("romfs/..\0x", 10))); // a NUL in it
+    CHECK(!zip::SafeName("a/./b") && !zip::SafeName("a//b") && !zip::SafeName("."));
+    CHECK(!zip::SafeName("bad\x01name"));
     CHECK(!zip::SafeName(""));
 
     // the list of the library app
