@@ -1337,9 +1337,67 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
         return;
     }
     std::vector<u8> work;
+    // NXDock (M7): every block of the data level read from the original is checked against its
+    // hash in the level above, as the console does when the game reads it, before anything is
+    // made of it. A block damaged on the card used to get hashes of its own in the new copy, and
+    // the damage was hidden from then on. The hashes are read 1024 at a time (32 KiB), and each
+    // block is checked once (a bit for each: 128 KiB for a game of 16 GiB).
+    struct LevelCheck {
+        bool on = false, damaged = false;
+        u32 block = 0;
+        u64 size = 0, hashes_at = 0, first = UINT64_MAX;
+        std::vector<u8> window, checked, one;
+    } check;
+    {
+        const auto lv = IvfcLevels(fh);
+        if (lv.size() >= 2) {
+            check.block = 1u << lv.back().log2;
+            check.size = lv.back().size;
+            check.hashes_at = start + lv[lv.size() - 2].offset;
+            const u64 blocks = (check.size + check.block - 1) / check.block;
+            check.on = lv[lv.size() - 2].size >= blocks * 32;
+            if (check.on) check.checked.assign(size_t((blocks + 7) / 8), 0);
+        }
+        if (!check.on) log_write("[NXDock] %016llX: no hash level to check the data with\n", (unsigned long long)g.key.id);
+    }
+    const auto checked_read = [&](u64 o, const u8* b, size_t n) {
+        for (u64 blk = o / check.block; blk * check.block < o + n && blk * check.block < check.size; blk++) {
+            if (check.checked[size_t(blk / 8)] & (1u << (blk % 8))) continue;
+            const u64 from = blk * check.block, len = std::min<u64>(check.block, check.size - from);
+            const u8* data = nullptr;
+            if (len == check.block && from >= o && from + len <= o + n) {
+                data = b + (from - o); // whole in what was read
+            } else {
+                // at the edge of what was read, or the last block (hashed padded with zeros)
+                check.one.assign(check.block, 0);
+                if (R_FAILED(ReadPlain(s.cs, g.program, key.key, fh, start + data_at + from, check.one.data(), size_t(len), work))) return false;
+                data = check.one.data();
+            }
+            if (blk < check.first || blk >= check.first + 1024) {
+                const u64 blocks = (check.size + check.block - 1) / check.block;
+                const u64 count = std::min<u64>(1024, blocks - blk);
+                check.window.resize(size_t(count * 32));
+                if (R_FAILED(ReadPlain(s.cs, g.program, key.key, fh, check.hashes_at + blk * 32, check.window.data(), check.window.size(), work))) {
+                    check.first = UINT64_MAX;
+                    return false;
+                }
+                check.first = blk;
+            }
+            u8 hash[32];
+            Sha256(data, check.block, hash);
+            if (std::memcmp(hash, check.window.data() + (blk - check.first) * 32, 32) != 0) {
+                log_write("[NXDock] %016llX: block %llu of the data does not match its hash: the game is damaged, not compressed\n",
+                          (unsigned long long)g.key.id, (unsigned long long)blk);
+                check.damaged = true;
+                return false;
+            }
+            check.checked[size_t(blk / 8)] |= u8(1u << (blk % 8));
+        }
+        return true;
+    };
     // the data level as it is stored now
     const lz4pack::ReadFn raw_read = [&](u64 o, u8* b, size_t n) {
-        return !stop && R_SUCCEEDED(ReadPlain(s.cs, g.program, key.key, fh, start + data_at + o, b, n, work));
+        return !stop && R_SUCCEEDED(ReadPlain(s.cs, g.program, key.key, fh, start + data_at + o, b, n, work)) && (!check.on || checked_read(o, b, n));
     };
     // compressed by Nintendo (with its fast level): read decompressed through its table
     std::vector<lz4pack::Entry> old;
@@ -1407,7 +1465,9 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
     if (packed && stream) packed = R_SUCCEEDED(stream_rc = stream->Flush());
     if (!packed) {
         drop_once();
-        error = stop ? Packed(m.cz_stopped_t, m.cz_stopped_d) : Packed(m.cz_failed_t, m.cz_failed_d, stream_rc);
+        error = stop            ? Packed(m.cz_stopped_t, m.cz_stopped_d)
+                : check.damaged ? Packed(m.cz_unreadable_t, m.cz_unreadable_d, 0, m.cz_unreadable_base)
+                                : Packed(m.cz_failed_t, m.cz_failed_d, stream_rc);
         return;
     }
     log_write("[NXDock] %016llX: %llu bytes held again stored once (%llu found away from where blocks are cut)\n",
