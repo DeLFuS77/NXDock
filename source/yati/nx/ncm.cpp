@@ -1,5 +1,6 @@
 #include "yati/nx/ncm.hpp"
 #include "defines.hpp"
+#include "log.hpp"
 #include <memory>
 #include <bit>
 #include <cstring>
@@ -167,14 +168,21 @@ Result DeleteKey(NcmContentStorage* cs, NcmContentMetaDatabase *db, const NcmCon
     std::vector<NcmContentInfo> infos;
     R_TRY(GetContentInfos(db, key, infos));
 
-    // delete ncas
-    for (const auto& info : infos) {
-        R_TRY(ncmContentStorageDelete(cs, &info.content_id));
-    }
-
-    // remove from ncm db.
+    // NXDock: the meta first, then its NCAs. A game with an NCA already gone (damaged, a card with
+    // errors) could not be taken away: the first missing one stopped it half way, with the meta
+    // and the record still there. Now a missing NCA is passed over and a failed delete only leaves
+    // a file nobody points to (Space cleans it), never a meta pointing to nothing.
     R_TRY(ncmContentMetaDatabaseRemove(db, key));
     R_TRY(ncmContentMetaDatabaseCommit(db));
+
+    Result first_error = 0;
+    for (const auto& info : infos) {
+        bool has = false;
+        if (R_SUCCEEDED(ncmContentStorageHas(cs, &has, &info.content_id)) && !has) continue;
+        const Result rc = ncmContentStorageDelete(cs, &info.content_id);
+        if (R_FAILED(rc) && R_SUCCEEDED(first_error)) first_error = rc;
+    }
+    if (R_FAILED(first_error)) log_write("[NXDock] an NCA of %016lX was not deleted: 0x%X\n", key->id, first_error);
 
     R_SUCCEED();
 }
