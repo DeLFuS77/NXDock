@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Ownfoil shops open: NXDock asks for their index as a known client, a wrong user or password and the server's own errors are told apart from a lost connection, and a shop.log tells what happened (#9, thanks @h3llb3nt).
+- Saves opens and changes kind much faster (#7, thanks @gosseux).
+
+### New
+
+- Saves: games can be marked with Y to copy only those; Copy all says it makes one copy per game (#7).
+
 ## 1.0.0-rc.5
 
 Fifth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
