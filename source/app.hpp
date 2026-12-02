@@ -87,7 +87,7 @@ private:
                          InstalledView, InstalledRow, ConsoleSize, ShopChip, FilesDest, DialogBack, DialogButton, MenuRow, MenuBack, WizItem, WizButton, WizMusic,
                          MoreTile, MorePlace, MoreRow, MoreMark, MoreSide, VaultGame, VaultCopy, SpaceAction, PickRow, ShopRow, ModRow, SdChoice, DialogLine, VersionChip, CompressRow, CompressMark, CompressFilter, Wifi, SearchChip,
                          OpenBubble, QuickRow, QuickBack, StyleCard,
-                         FilesMenuRow, FilesMenuBack, FilesView, FilesAfter, ConsoleMissing, MtpUnit, VaultKind, VaultMenuRow,
+                         FilesMenuRow, FilesMenuBack, FilesView, FilesAfter, ConsoleMissing, MtpUnit, VaultKind, VaultMenuRow, VaultMark,
                          ActRow, ActBack, DialogTick, ConsoleButton, ConsoleOrphans, ConsoleHidden, DialogTickExtra, RemoveStop, TicketRow,
                          NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote };
     struct Hit {
@@ -288,6 +288,14 @@ private:
     void ToggleMtpUnit(int unit);
     // the vault of saves (6A, more_vault.cpp)
     void OpenVault();
+    // the saves of the kind and user on screen, from those read since the screen opened (#7): ZL
+    // and ZR answer at once; the list read is forgotten after a copy, a restore or a delete
+    void LoadVaultSaves();
+    void SetVaultKind(int kind);
+    std::map<int, std::vector<Vault::Save>> m_vault_cache;
+    // the games marked with Y, for Copy marked of + (#7); one per row of m_vault_saves
+    std::vector<char> m_vault_marks;
+    int VaultMarked() const;
     std::vector<LibrarySave> VaultCopies();
     // the games installed without a save of this kind but with a copy, after those with one (2A of 01/12)
     void AddSavesWithoutSave();

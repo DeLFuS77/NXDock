@@ -512,10 +512,7 @@ bool App::Tap(float x, float y, u64& down) {
                 m_vault_menu = false;
                 break;
             case HitKind::VaultKind:
-                if (m_vault_kind != it->index) {
-                    m_vault_kind = it->index;
-                    OpenVault();
-                }
+                if (m_vault_kind != it->index) SetVaultKind(it->index); // from the lists read already (#7)
                 break;
             case HitKind::VaultMenuRow:
                 m_vault_menu_focus = it->index;
@@ -619,6 +616,13 @@ bool App::Tap(float x, float y, u64& down) {
                 m_vault_side = 0;
                 if (m_vault_focus != it->index) m_vault_copy = 0;
                 m_vault_focus = it->index;
+                break;
+            case HitKind::VaultMark:
+                // the box of a game (#7): it marks, as Y does
+                m_vault_side = 0;
+                if (m_vault_focus != it->index) m_vault_copy = 0;
+                m_vault_focus = it->index;
+                down |= HidNpadButton_Y;
                 break;
             case HitKind::VaultCopy:
                 if (m_vault_side == 1 && m_vault_copy == it->index) {
