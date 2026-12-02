@@ -609,12 +609,9 @@ void App::DrawWizard(NVGcontext* vg) {
             nvgRestore(vg);
             if (it.kind == WizKind::Toggle) {
                 // a switch on the right
-                const float sw = 46, sh = 26, sx = x + iw - 18 - sw, sy = iy + (ih - sh) / 2;
-                ui::FillRound(vg, sx, sy, sw, sh, sh / 2, it.on ? t.work : t.line);
-                nvgBeginPath(vg);
-                nvgCircle(vg, it.on ? sx + sw - 13 : sx + 13, sy + 13, 10);
-                nvgFillColor(vg, it.on ? t.on_work : nvgRGB(255, 255, 255));
-                nvgFill(vg);
+                char key[24];
+                std::snprintf(key, sizeof(key), "wiz%d", gi * 100 + ii);
+                draw::Toggle(vg, t, x + iw - 18 - 52, iy + ih / 2, it.on, key);
             } else if (it.kind == WizKind::Action) {
                 ui::Text(vg, x + iw - 18, iy + ih / 2, 15, t.work, it.sub.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
             }

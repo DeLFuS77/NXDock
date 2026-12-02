@@ -1288,6 +1288,8 @@ private:
     std::string m_finish_cover, m_finish_key, m_finish_name;
     // 14A: the shape of the library while it is read the first time
     void DrawSkeleton(NVGcontext* vg, const char* line, float frac, bool known);
+    // the short notice above the hint bar (Notice), in the tabs and in the wizard alike
+    void DrawNotice(NVGcontext* vg);
     // 15A: what a finger presses sinks and a wave comes out of the finger
     ui::HitRect m_press_rect{};
     HitKind m_press_kind = HitKind::Button;

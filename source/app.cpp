@@ -877,11 +877,7 @@ void App::Draw(NVGcontext* vg) {
     if (m_wizard) {
         DrawWizard(vg);
         AddHints(m_hint_rects);
-        if (m_time < m_notice_until && !m_notice.empty()) {
-            const float w = ui::TextWidth(vg, 16, m_notice.c_str()) + 48;
-            ui::FillRound(vg, (kWidth - w) / 2, 600, w, 44, 22, m_theme.panel2);
-            ui::Text(vg, kWidth / 2, 622, 16, m_theme.text, m_notice.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        }
+        DrawNotice(vg);
         DrawTouchFeedback(vg);
         return;
     }
@@ -1000,41 +996,7 @@ void App::Draw(NVGcontext* vg) {
         DrawDialog(vg);
     }
     DrawDice(vg); // a game at random (21A): the question waits for the dice
-    if (m_time < m_notice_until && !m_notice.empty()) {
-        // a short notice above the hint bar
-        // something done: a green tick before it; at work: a ring that spins; not done: a red mark
-        const bool marked = m_notice_ok || m_notice_busy || m_notice_err;
-        const float mark = marked ? 28.f : 0.f;
-        // a long one (an error says what to do) is cut to the screen
-        const float w = std::min(float(kWidth) - 64, ui::TextWidth(vg, 16, m_notice.c_str()) + 48 + mark);
-        // it comes up from below with a little spring
-        const float rise = ui::EaseOutBack(ui::Appear(m_notice_at, 0.35f));
-        const float x = (kWidth - w) / 2, y = 600 + (1 - rise) * 34;
-        nvgGlobalAlpha(vg, float(std::min(1.0, (m_notice_until - m_time) * 3)) * std::min(1.f, rise * 1.5f));
-        NVGcolor fill = m_theme.panel2;
-        const NVGcolor edge = m_notice_ok ? m_theme.ok : m_notice_err ? m_theme.err : m_theme.work;
-        if (m_notice_ok || m_notice_err) {
-            fill = edge;
-            fill.a = m_notice_err ? 0.14f : 0.18f;
-            ui::FillRound(vg, x, y, w, 44, 22, m_theme.panel2);
-        }
-        ui::FillRound(vg, x, y, w, 44, 22, fill);
-        ui::StrokeRound(vg, x + .5f, y + .5f, w - 1, 43, 22, edge, 1.5f);
-        if (m_notice_ok) ui::CheckMark(vg, x + 30, y + 22, 14, m_theme.ok, 2.6f);
-        if (m_notice_busy) ui::Spinner(vg, x + 30, y + 22, 9, m_theme.work, m_time);
-        if (m_notice_err) {
-            nvgBeginPath(vg);
-            nvgCircle(vg, x + 30, y + 22, 10);
-            nvgFillColor(vg, m_theme.err);
-            nvgFill(vg);
-            ui::Text(vg, x + 30, y + 23, 14, m_theme.panel, "!", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        }
-        nvgSave(vg);
-        nvgIntersectScissor(vg, x + 18 + mark, y, w - 36 - mark, 44);
-        ui::Text(vg, x + (w + mark) / 2, y + 22, 16, m_theme.text, m_notice.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        nvgRestore(vg);
-        nvgGlobalAlpha(vg, 1.f);
-    }
+    DrawNotice(vg);
     DrawFinish(vg);
     DrawTour(vg);
     DrawWifiCard(vg);
@@ -1412,6 +1374,43 @@ void App::DrawBoot(NVGcontext* vg) {
         ui::Title(vg, kWidth / 2, 448, 36, t.text, title.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgTextLetterSpacing(vg, 0);
     }
+    nvgGlobalAlpha(vg, 1.f);
+}
+
+void App::DrawNotice(NVGcontext* vg) {
+    // a short notice above the hint bar, the same in the wizard and in the tabs
+    if (m_time >= m_notice_until || m_notice.empty()) return;
+    // something done: a green tick before it; at work: a ring that spins; not done: a red mark
+    const bool marked = m_notice_ok || m_notice_busy || m_notice_err;
+    const float mark = marked ? 28.f : 0.f;
+    // a long one (an error says what to do) is cut to the screen
+    const float w = std::min(float(kWidth) - 64, ui::TextWidth(vg, 16, m_notice.c_str()) + 48 + mark);
+    // it comes up from below with a little spring
+    const float rise = ui::EaseOutBack(ui::Appear(m_notice_at, 0.35f));
+    const float x = (kWidth - w) / 2, y = 600 + (1 - rise) * 34;
+    nvgGlobalAlpha(vg, float(std::min(1.0, (m_notice_until - m_time) * 3)) * std::min(1.f, rise * 1.5f));
+    NVGcolor fill = m_theme.panel2;
+    const NVGcolor edge = m_notice_ok ? m_theme.ok : m_notice_err ? m_theme.err : m_theme.work;
+    if (m_notice_ok || m_notice_err) {
+        fill = edge;
+        fill.a = m_notice_err ? 0.14f : 0.18f;
+        ui::FillRound(vg, x, y, w, 44, 22, m_theme.panel2);
+    }
+    ui::FillRound(vg, x, y, w, 44, 22, fill);
+    ui::StrokeRound(vg, x + .5f, y + .5f, w - 1, 43, 22, edge, 1.5f);
+    if (m_notice_ok) ui::CheckMark(vg, x + 30, y + 22, 14, m_theme.ok, 2.6f);
+    if (m_notice_busy) ui::Spinner(vg, x + 30, y + 22, 9, m_theme.work, m_time);
+    if (m_notice_err) {
+        nvgBeginPath(vg);
+        nvgCircle(vg, x + 30, y + 22, 10);
+        nvgFillColor(vg, m_theme.err);
+        nvgFill(vg);
+        ui::Text(vg, x + 30, y + 23, 14, m_theme.panel, "!", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    }
+    nvgSave(vg);
+    nvgIntersectScissor(vg, x + 18 + mark, y, w - 36 - mark, 44);
+    ui::Text(vg, x + (w + mark) / 2, y + 22, 16, m_theme.text, m_notice.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    nvgRestore(vg);
     nvgGlobalAlpha(vg, 1.f);
 }
 
