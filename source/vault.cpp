@@ -19,6 +19,7 @@
 #include <sys/stat.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -375,7 +376,9 @@ Vault::~Vault() {
     if (m_thread.joinable()) m_thread.join();
 }
 
-std::vector<Vault::User> Vault::Users() {
+std::vector<Vault::User> Vault::Users(bool again) {
+    // read once: opening the account service on every change of the screen is slow (#7)
+    if (m_users_read && !again && !m_users.empty()) return m_users;
     std::vector<User> out;
     // the application service; some systems answer only to the system one
     if (R_FAILED(accountInitialize(AccountServiceType_Application)) && R_FAILED(accountInitialize(AccountServiceType_System))) return out;
@@ -413,7 +416,15 @@ std::vector<Vault::User> Vault::Users() {
         }
     }
     accountExit();
+    m_users = out;
+    m_users_read = true;
     return out;
+}
+
+void Vault::KnowNames(const std::map<unsigned long long, std::string>& names) {
+    for (const auto& [app, name] : names) {
+        if (!name.empty()) m_names.emplace(app, name);
+    }
 }
 
 std::vector<Vault::Save> Vault::Saves(const User& user, int kind) {
@@ -432,17 +443,30 @@ std::vector<Vault::Save> Vault::Saves(const User& user, int kind) {
         }
     }
     fsSaveDataInfoReaderClose(&reader);
-    // the names, from the console
-    const bool ns = R_SUCCEEDED(nsInitialize());
-    if (ns) {
+    // the names: those known already, and the console asked once for the rest (#7)
+    bool missing = false;
+    for (auto& s : out) {
+        const auto it = m_names.find(s.app_id);
+        if (it != m_names.end()) s.name = it->second;
+        else missing = true;
+    }
+    if (missing && R_SUCCEEDED(nsInitialize())) {
         auto control = std::make_unique<NsApplicationControlData>();
         for (auto& s : out) {
+            if (!s.name.empty()) continue;
             u64 size = 0;
-            if (R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage, s.app_id, control.get(), sizeof(*control), &size))) {
+            // the cache of the console first (fast), then the game itself
+            for (const auto source : {NsApplicationControlSource_CacheOnly, NsApplicationControlSource_Storage}) {
+                if (R_FAILED(nsGetApplicationControlData(source, s.app_id, control.get(), sizeof(*control), &size))) continue;
                 NacpLanguageEntry* lang = nullptr;
                 sphaira::nca::UncompressNacpNames(&control->nacp);
-                if (R_SUCCEEDED(nacpGetLanguageEntry(&control->nacp, &lang)) && lang) s.name = lang->name;
+                if (R_SUCCEEDED(nacpGetLanguageEntry(&control->nacp, &lang)) && lang && lang->name[0]) {
+                    s.name = lang->name;
+                    break;
+                }
             }
+            // a game without a name is asked again next time (it may be installed by then)
+            if (!s.name.empty()) m_names[s.app_id] = s.name;
         }
         nsExit();
     }
@@ -499,6 +523,20 @@ bool Vault::StartList(const std::string& url, const std::string& key) {
         m_busy = false;
     });
     return true;
+}
+
+std::set<unsigned long long> Vault::SdTitles() {
+    std::set<unsigned long long> out;
+    DIR* d = opendir(kSdSaves);
+    if (!d) return out;
+    while (const dirent* e = readdir(d)) {
+        if (std::strlen(e->d_name) != 16) continue;
+        char* end = nullptr;
+        const unsigned long long id = std::strtoull(e->d_name, &end, 16);
+        if (end && !*end && id) out.insert(id);
+    }
+    closedir(d);
+    return out;
 }
 
 std::vector<Vault::SdCopy> Vault::SdCopies(unsigned long long app_id, int kind) {

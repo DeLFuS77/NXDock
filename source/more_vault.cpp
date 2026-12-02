@@ -51,20 +51,49 @@ bool AskNote(const char* guide, std::string& out) {
 
 void App::OpenVault() {
     if (!m_vault) m_vault = std::make_unique<Vault>();
-    m_vault_users = m_vault->Users();
-    m_vault_user = std::clamp(m_vault_user, 0, std::max(0, int(m_vault_users.size()) - 1));
-    if (m_vault_kind == 0 && m_vault_users.empty()) {
-        m_vault_saves.clear();
-    } else {
-        m_vault_saves = m_vault->Saves(m_vault_users.empty() ? Vault::User{} : m_vault_users[size_t(m_vault_user)], m_vault_kind);
-        AddSavesWithoutSave();
+    // the names Space has read already: the console is not asked for them again (#7)
+    if (m_space) {
+        std::map<unsigned long long, std::string> names;
+        for (const auto& a : m_space->Snapshot().apps) {
+            if (!a.name.empty()) names[a.app_id] = a.name;
+        }
+        m_vault->KnowNames(names);
     }
+    m_vault_users = m_vault->Users(true);
+    m_vault_user = std::clamp(m_vault_user, 0, std::max(0, int(m_vault_users.size()) - 1));
+    m_vault_cache.clear();
+    LoadVaultSaves();
     m_vault_focus = 0;
     m_vault_copy = 0;
     m_vault_side = 0;
     m_vault_menu = false;
     const Config c = m_link.CurrentConfig();
     if (c.Linked()) m_vault->StartList(c.url, c.key);
+}
+
+void App::LoadVaultSaves() {
+    m_vault_marks.clear();
+    if (!m_vault || (m_vault_kind == 0 && m_vault_users.empty())) {
+        m_vault_saves.clear();
+        return;
+    }
+    const int key = m_vault_kind == 0 ? m_vault_user : -m_vault_kind;
+    auto it = m_vault_cache.find(key);
+    if (it == m_vault_cache.end()) {
+        it = m_vault_cache.emplace(key, m_vault->Saves(m_vault_users.empty() ? Vault::User{} : m_vault_users[size_t(m_vault_user)], m_vault_kind)).first;
+    }
+    m_vault_saves = it->second;
+    AddSavesWithoutSave();
+}
+
+void App::SetVaultKind(int kind) {
+    m_vault_kind = kind;
+    LoadVaultSaves();
+    m_vault_focus = m_vault_copy = m_vault_side = 0;
+}
+
+int App::VaultMarked() const {
+    return int(std::count(m_vault_marks.begin(), m_vault_marks.end(), 1));
 }
 
 std::vector<LibrarySave> App::VaultCopies() {
@@ -116,7 +145,7 @@ void App::FollowVault() {
     m_vault_finished = v.finished;
     const More& m = TrM();
     const Tools& tt = TrT();
-    char text[120];
+    char text[200];
     if (m_vault_auto_running) {
         // the automatic copies: only a notice
         m_vault_auto_running = false;
@@ -129,17 +158,18 @@ void App::FollowVault() {
         } else {
             NoticeOk(v.last_delete ? tt.sv_deleted : v.last_restore ? m.restored : m.copied);
         }
-        if (v.last_delete && m_tab == Tab::More && m_more == MoreScreen::Saves) {
-            // the save went: the list again
-            const int focus = m_vault_focus;
-            OpenVault();
-            m_vault_focus = std::clamp(focus, 0, std::max(0, int(m_vault_saves.size()) - 1));
-        }
     } else {
         // the card of the error, as in the queue
         OpenDialog(DialogKind::VaultError);
         m_dialog.single = true;
         m_dialog.from = v.error;
+    }
+    // the saves read are forgotten; after a delete or a restore the list on screen is read again
+    m_vault_cache.clear();
+    if ((v.last_delete || v.last_restore) && m_tab == Tab::More && m_more == MoreScreen::Saves) {
+        const int focus = m_vault_focus;
+        LoadVaultSaves();
+        m_vault_focus = std::clamp(focus, 0, std::max(0, int(m_vault_saves.size()) - 1));
     }
     // the copies of the library again
     const Config c = m_link.CurrentConfig();
@@ -224,6 +254,12 @@ void App::DrawVault(NVGcontext* vg) {
         const auto& sv = m_vault_saves[i];
         const float y = top + r * 64;
         AddHit(14, y, kLeftW - 28, 58, HitKind::VaultGame, i);
+        // the box of Y (#7): a game with a save on the console can be marked
+        if (!sv.none) {
+            const bool on = size_t(i) < m_vault_marks.size() && m_vault_marks[size_t(i)];
+            draw::TickBox(vg, t, kLeftW - 58, y + 29, on, "vault:" + std::to_string(sv.app_id));
+            AddHit(kLeftW - 66, y, 44, 58, HitKind::VaultMark, i);
+        }
         // the cover of the library when the game is there
         int image = 0;
         std::string key = sv.name;
@@ -236,7 +272,7 @@ void App::DrawVault(NVGcontext* vg) {
         }
         ui::Cover(vg, t, 26, y + 5, 48, PlaceholderColor(key), Initial(sv.name).c_str(), nullptr, false, false, 8, image);
         nvgSave(vg);
-        nvgScissor(vg, 88, y, kLeftW - 200, 58);
+        nvgScissor(vg, 88, y, kLeftW - 220, 58);
         ui::Text(vg, 88, y + 22, 16, t.text, sv.name.c_str());
         ui::Text(vg, 88, y + 42, 13, t.muted, sv.none ? TrT().sv_none : draw::Size(sv.size).c_str());
         nvgRestore(vg);
@@ -245,7 +281,7 @@ void App::DrawVault(NVGcontext* vg) {
         for (const auto& c : v.library) copies += c.title_id == tid && Vault::KindOf(c) == m_vault_kind;
         char count[32];
         if (copies) std::snprintf(count, sizeof(count), m.copies_fmt, copies);
-        ui::Text(vg, kLeftW - 34, y + 29, 14, t.muted, copies ? count : "—", NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        ui::Text(vg, kLeftW - 70, y + 29, 14, t.muted, copies ? count : "—", NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
     }
 
     // the copies: of the library, and of the SD card
@@ -307,6 +343,7 @@ void App::DrawVault(NVGcontext* vg) {
     std::vector<ui::Hint> hints;
     if (!m_vault_saves.empty()) hints.push_back({ui::glyph::X, m.copy_now, HidNpadButton_X});
     if (!copies.empty()) hints.push_back({ui::glyph::A, m.restore, HidNpadButton_A});
+    if (!m_vault_saves.empty() && !m_vault_saves[size_t(m_vault_focus)].none) hints.push_back({ui::glyph::Y, m.mark, HidNpadButton_Y});
     if (!m_vault_saves.empty()) hints.push_back({ui::glyph::Plus, tt.sv_more, HidNpadButton_Plus});
     hints.push_back({ui::glyph::ZL, tt.sv_kind, HidNpadButton_ZL});
     if (m_vault_users.size() > 1 && m_vault_kind == 0) hints.push_back({ui::glyph::ZR, m.user_word, HidNpadButton_ZR});
@@ -315,11 +352,11 @@ void App::DrawVault(NVGcontext* vg) {
     if (m_vault_menu) DrawVaultMenu(vg);
 }
 
-// The menu of +: Copy all, Delete the save.
+// The menu of +: Copy all (or the games marked), Delete the save.
 void App::DrawVaultMenu(NVGcontext* vg) {
     const Theme& t = m_theme;
     const Tools& tt = TrT();
-    const float w = 360, row = 50, x = kLeftW - 40, y = 160;
+    const float w = 460, row = 50, x = kLeftW - 40, y = 160;
     const float h = 50 + 2 * row + 12;
     AddHit(0, 73, kWidth, kHeight - 73 - 56, HitKind::FilesMenuBack);
     const float pop = ui::EaseOutBack(ui::Appear(m_list_at, 0.28f));
@@ -332,9 +369,16 @@ void App::DrawVaultMenu(NVGcontext* vg) {
     nvgScissor(vg, x + 18, y + 8, w - 36, 36);
     ui::Text(vg, x + 22, y + 28, 15, t.muted, game.c_str());
     nvgRestore(vg);
-    char count[48];
-    std::snprintf(count, sizeof(count), tt.sv_games_fmt, int(m_vault_saves.size()));
-    const char* labels[2] = {tt.sv_copy_all, tt.sv_delete};
+    // with games marked with Y, only those (#7); each game gets its own copy either way
+    const int marked = VaultMarked();
+    char count[48] = {}, all[160];
+    if (marked) {
+        std::snprintf(all, sizeof(all), tt.sv_copy_marked_fmt, marked);
+    } else {
+        std::snprintf(all, sizeof(all), "%s", tt.sv_copy_all);
+        std::snprintf(count, sizeof(count), tt.sv_games_fmt, int(m_vault_saves.size()));
+    }
+    const char* labels[2] = {all, tt.sv_delete};
     const char* rights[2] = {count, ""};
     for (int i = 0; i < 2; i++) {
         const float ry = y + 50 + i * row;
@@ -368,12 +412,18 @@ void App::VaultMenuDo(int row) {
         return it != installed.end() ? unsigned(it->second.patch) : 0u;
     };
     if (row == 0) {
-        // every save of this kind (and user), one after the other
+        // every save of this kind (and user), or only those marked with Y, one after the other:
+        // a copy of its own for each game, restored by itself
+        const bool marked = VaultMarked() > 0;
         std::vector<Vault::Item> items;
-        for (const auto& sv : m_vault_saves) {
-            if (!sv.none) items.push_back({user, m_vault_kind, sv.app_id, version(sv.app_id)});
+        for (size_t i = 0; i < m_vault_saves.size(); i++) {
+            const auto& sv = m_vault_saves[i];
+            if (sv.none || (marked && !(i < m_vault_marks.size() && m_vault_marks[i]))) continue;
+            items.push_back({user, m_vault_kind, sv.app_id, version(sv.app_id)});
         }
-        m_vault->StartBackupAll(url, c.key, std::move(items), TrT().sv_all_note, false);
+        if (m_vault->StartBackupAll(url, c.key, std::move(items), marked ? TrT().sv_marked_note : TrT().sv_all_note, false)) {
+            std::fill(m_vault_marks.begin(), m_vault_marks.end(), 0);
+        }
         return;
     }
     // deleting: always after a question, Cancel in focus; a copy first
@@ -425,15 +475,13 @@ void App::UpdateVault(u64 down, u64 held) {
         if (Repeat(down, held, HidNpadButton_AnyDown) && m_vault_copy < std::min(n, 6) - 1) m_vault_copy++;
     }
     if (down & HidNpadButton_ZL) {
-        // the kind of save: a user's, the console's, BCAT
-        m_vault_kind = (m_vault_kind + 1) % 3;
-        OpenVault();
+        // the kind of save: a user's, the console's, BCAT; from the lists read already (#7)
+        SetVaultKind((m_vault_kind + 1) % 3);
         return;
     }
     if ((down & HidNpadButton_ZR) && m_vault_users.size() > 1 && m_vault_kind == 0) {
         m_vault_user = (m_vault_user + 1) % int(m_vault_users.size());
-        m_vault_saves = m_vault->Saves(m_vault_users[size_t(m_vault_user)], m_vault_kind);
-        AddSavesWithoutSave();
+        LoadVaultSaves();
         m_vault_focus = m_vault_copy = 0;
     }
     const Config c = m_link.CurrentConfig();
@@ -449,6 +497,11 @@ void App::UpdateVault(u64 down, u64 held) {
         return;
     }
     const auto& save = m_vault_saves[size_t(m_vault_focus)];
+    if ((down & HidNpadButton_Y) && !save.none) {
+        // marked for Copy marked of + (#7)
+        m_vault_marks.resize(m_vault_saves.size(), 0);
+        m_vault_marks[size_t(m_vault_focus)] ^= 1;
+    }
     const Vault::User user = m_vault_users.empty() ? Vault::User{} : m_vault_users[size_t(m_vault_user)];
     if ((down & HidNpadButton_X) && !save.none) {
         std::string note;
@@ -488,13 +541,16 @@ void App::AddSavesWithoutSave() {
     m_vault_listed_seen = v.listed;
     const Vault::User user = m_vault_users.empty() ? Vault::User{} : m_vault_users[size_t(m_vault_user)];
     std::vector<Vault::Save> extra;
+    // the folders of copies on the SD card in one listing, and the names of Space once (#7)
+    const auto sd_titles = Vault::SdTitles();
+    const auto space_apps = m_space ? m_space->Snapshot().apps : std::vector<InstalledApp>{};
     for (const auto& [app, state] : m_queue->Installed()) {
         if (!state.base) continue;
         if (std::any_of(m_vault_saves.begin(), m_vault_saves.end(), [app = app](const Vault::Save& s) { return s.app_id == app; })) continue;
         // a copy of the library, or of the SD card (of this user), for this game and kind
         const std::string tid = TitleHex(app);
         bool copy = std::any_of(v.library.begin(), v.library.end(), [&](const LibrarySave& l) { return l.title_id == tid && Vault::KindOf(l) == m_vault_kind; });
-        if (!copy) {
+        if (!copy && sd_titles.count(app)) {
             for (const auto& c : Vault::SdCopies(app, m_vault_kind)) {
                 if (m_vault_kind == 0 && !c.who.empty() && c.who != user.name) continue;
                 copy = true;
@@ -505,10 +561,8 @@ void App::AddSavesWithoutSave() {
         Vault::Save s;
         s.app_id = app;
         s.none = true;
-        if (m_space) {
-            for (const auto& a : m_space->Snapshot().apps) {
-                if (a.app_id == app) s.name = a.name;
-            }
+        for (const auto& a : space_apps) {
+            if (a.app_id == app) s.name = a.name;
         }
         if (s.name.empty()) {
             for (const auto& g : m_games) {
@@ -520,6 +574,8 @@ void App::AddSavesWithoutSave() {
     }
     std::sort(extra.begin(), extra.end(), [](const Vault::Save& a, const Vault::Save& b) { return a.name < b.name; });
     m_vault_saves.insert(m_vault_saves.end(), extra.begin(), extra.end());
+    // the rows without a save come last: the marks of those before stay where they were
+    if (!m_vault_marks.empty()) m_vault_marks.resize(m_vault_saves.size(), 0);
 }
 
 } // namespace nxdock

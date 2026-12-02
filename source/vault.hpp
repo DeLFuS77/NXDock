@@ -5,7 +5,9 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -102,15 +104,21 @@ public:
         unsigned long long size = 0;
     };
     static std::vector<SdCopy> SdCopies(unsigned long long app_id, int kind);
+    // The games with a folder of copies on the SD card: one listing of the folder, not one per game.
+    static std::set<unsigned long long> SdTitles();
     // What a copy of the library is for (its account): a user's, the console's or BCAT.
     static int KindOf(const LibrarySave& copy);
 
     Vault();
     ~Vault();
 
-    std::vector<User> Users();
-    // The saves of a kind: 0 of `user`, 1 of the console (device), 2 BCAT.
+    // The users of the console, read once and kept; `again` reads them anew.
+    std::vector<User> Users(bool again = false);
+    // The saves of a kind: 0 of `user`, 1 of the console (device), 2 BCAT. The names of the games
+    // are kept: the console is asked only for those not known yet, all in one go.
     std::vector<Save> Saves(const User& user, int kind = 0);
+    // Names of games already read elsewhere (Space), so the console is not asked for them.
+    void KnowNames(const std::map<unsigned long long, std::string>& names);
 
     // On a thread; false while something else runs.
     bool StartList(const std::string& url, const std::string& key);
@@ -146,6 +154,10 @@ private:
     std::mutex m_mutex;
     View m_view;
     bool m_busy = false;
+    // kept while NXDock runs; on the thread of the screen only
+    std::vector<User> m_users;
+    bool m_users_read = false;
+    std::map<unsigned long long, std::string> m_names;
 };
 
 } // namespace nxdock
