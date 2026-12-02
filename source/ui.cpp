@@ -153,7 +153,9 @@ float Chip(NVGcontext* vg, const Theme& t, float x, float y, const char* label, 
 }
 
 void Focus(NVGcontext* vg, const Theme& t, float x, float y, float w, float h, float r, double time) {
-    const float pulse = 0.75f + 0.25f * float(std::sin(time * 3.0));
+    // it breathes with full animations, a little with gentle ones, and stays still without them
+    const float swing = Lively() ? 0.25f : Still() ? 0.f : 0.1f;
+    const float pulse = (1.f - swing) + swing * float(std::sin(time * 3.0));
     if (t.style == kStyleHuntress) {
         // the visor locks on: a thin frame and its corners, which breathe, with a mark on top
         const float breathe = Lively() ? 0.5f + 0.5f * float(std::sin(time * 3.0)) : 0.6f;

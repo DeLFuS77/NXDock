@@ -1143,7 +1143,8 @@ void App::DrawArrival(NVGcontext* vg) {
         ui::FillRound(vg, sx, sy, sw, sh, 3, nvgRGB(0x2b, 0x2f, 0x36));
         ui::FillRound(vg, sx + 7, sy + 7, sw - 14, sh - 14, 2, nvgRGB(0x11, 0x13, 0x17));
         NVGcolor glow = t.work;
-        glow.a = current ? 0.35f + 0.15f * float(std::sin(m_time * 3)) : 0.12f;
+        const float breathe = ui::Lively() ? 0.15f : ui::Still() ? 0.f : 0.06f;
+        glow.a = current ? 0.4f + breathe * float(std::sin(m_time * 3)) : 0.12f;
         NVGcolor clear = t.work;
         clear.a = 0;
         nvgBeginPath(vg);
