@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Improvements
+
+- Lists show a scroll bar, the focus glides and they scroll smoothly; queue rows slide to their new place.
+- Installed: the Console, Session and History pill glides, the history shows covers already kept, and empty screens have a drawing.
+- Reading the console shows placeholder rows instead of a spinner.
+
+### Fixes
+
+- The Shops list scrolls past eight shops.
+- Animations set to none stop every moving picture; better contrast, colours that follow the style and larger touch targets.
+
 ## 1.0.0-rc.6
 
 Sixth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
