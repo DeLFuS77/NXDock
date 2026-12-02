@@ -90,7 +90,7 @@ float CompactError(NVGcontext* vg, const Theme& t, float x, float y, float w, co
     if (!e.code.empty()) {
         char line[96];
         std::snprintf(line, sizeof(line), TrM().code_line, e.code.c_str());
-        ui::Text(vg, x, y + h + 7, 12, t.muted, line);
+        ui::Text(vg, x, y + h + 7, 13, t.muted, line);
         h += 16;
     }
     return h;

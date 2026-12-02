@@ -36,7 +36,8 @@ struct Hint {
 // A place on screen that answers to touch, in 1280x720 coordinates.
 struct HitRect {
     float x, y, w, h;
-    u64 button; // pressed when tapped (0: the caller decides)
+    u64 button;    // pressed when tapped (0: the caller decides)
+    float r = 10;  // the corner of what is drawn there, for the wave of a finger
     bool Contains(float px, float py) const { return px >= x && px < x + w && py >= y && py < y + h; }
 };
 
@@ -63,6 +64,9 @@ void Brand(NVGcontext* vg, float x, float y, float s, float card = 1, float bar 
 // The dock alone (no background) in a square of side `s`, with what falls into its slot drawn by
 // `inside` between its back and its front, cut at the slot (10A); `bar` lights its bar.
 void Dock(NVGcontext* vg, float x, float y, float s, float bar, void (*inside)(NVGcontext*, void*), void* data);
+
+// The corners of the interface: a row of a list (its panel, its focus and its press), and a panel.
+inline constexpr float kRowR = 12, kPanelR = 14;
 
 void FillRound(NVGcontext* vg, float x, float y, float w, float h, float r, NVGcolor c);
 void StrokeRound(NVGcontext* vg, float x, float y, float w, float h, float r, NVGcolor c, float width);

@@ -295,11 +295,20 @@ void App::DrawFilesMenu(NVGcontext* vg) {
     const Tools& tt = TrT();
     const auto rows = FilesMenuRows();
     m_files_menu_focus = std::clamp(m_files_menu_focus, 0, std::max(0, int(rows.size()) - 1));
-    // a tap anywhere else closes it
+    // what is behind goes a little dark, as behind the menu of +; a tap there closes it
+    nvgBeginPath(vg);
+    nvgRect(vg, 0, 73, kWidth, kHeight - 73 - 56);
+    nvgFillColor(vg, nvgRGBAf(0, 0, 0, 0.3f * ui::EaseOut(ui::Appear(m_list_at, 0.2f))));
+    nvgFill(vg);
     AddHit(0, 73, kWidth, kHeight - 73 - 56, HitKind::FilesMenuBack);
-    // above the bar, growing out of the + that opened it (1A); with many rows they are a little lower
-    const float pitch = std::clamp((kHeight - 56 - 12 - 76 - 66) / float(std::max<size_t>(1, rows.size())), 42.f, kMenuRow);
-    const float h = 52 + float(rows.size()) * pitch + 14, x = kWidth - 24 - kMenuW, y = std::max(76.f, kHeight - 56 - 12 - h);
+    // above the bar, growing out of the + that opened it (1A); with many rows they are a little
+    // lower, never under 48 px for a finger: past what fits, the rows scroll with the focus
+    const int count = int(rows.size());
+    const float room = kHeight - 56 - 12 - 76 - 66;
+    const float pitch = std::clamp(room / float(std::max(1, count)), 48.f, kMenuRow);
+    const int shown = std::min(count, std::max(1, int(room / pitch)));
+    const int first = std::clamp(m_files_menu_focus - shown + 1, 0, std::max(0, count - shown));
+    const float h = 52 + float(shown) * pitch + 14, x = kWidth - 24 - kMenuW, y = std::max(76.f, kHeight - 56 - 12 - h);
     nvgSave(vg);
     const float alpha = GrowFromPlus(vg, m_list_at, x, y, kMenuW, h);
     nvgBeginPath(vg);
@@ -312,12 +321,12 @@ void App::DrawFilesMenu(NVGcontext* vg) {
     char head[160];
     std::snprintf(head, sizeof(head), tt.fm_title_fmt, int(chosen.size()), draw::Size(m_files_count.bytes).c_str());
     ui::Text(vg, x + 22, y + 28, 15, t.muted, head);
-    for (size_t i = 0; i < rows.size(); i++) {
-        const auto& r = rows[i];
-        const float ry = y + 50 + float(i) * pitch, rc = ry + (pitch - 4) / 2;
+    for (int i = first; i < first + shown; i++) {
+        const auto& r = rows[size_t(i)];
+        const float ry = y + 50 + float(i - first) * pitch, rc = ry + (pitch - 4) / 2;
         nvgSave(vg);
-        const float ra = RowComesIn(vg, m_list_at, int(i), alpha);
-        if (int(i) == m_files_menu_focus) {
+        const float ra = RowComesIn(vg, m_list_at, i - first, alpha);
+        if (i == m_files_menu_focus) {
             ui::FillRound(vg, x + 8, ry, kMenuW - 16, pitch - 4, 10, t.panel2);
             ui::Focus(vg, t, x + 8, ry, kMenuW - 16, pitch - 4, 10, m_time);
         }

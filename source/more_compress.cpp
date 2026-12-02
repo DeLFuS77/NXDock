@@ -447,7 +447,7 @@ void App::DrawCompress(NVGcontext* vg) {
             const char* filter = m_compress_all ? m.cz_show_all : m.cz_only_some;
             const float fw = ui::TextWidth(vg, 14, filter);
             ui::Text(vg, rx + rw - 22, 114, 14, t.work, filter, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-            AddHit(rx + rw - 34 - fw, 92, fw + 24, 46, HitKind::CompressFilter);
+            AddHit(rx + rw - 34 - fw, 90, fw + 24, 48, HitKind::CompressFilter);
         }
         if (!c.analyzing && rows.empty() && !m_compress_all) {
             draw::Box(vg, rx + 40, 260, rw - 80, 16, t.muted, m.cz_none_possible);
@@ -575,9 +575,9 @@ void App::DrawCompress(NVGcontext* vg) {
             }
             float x = ui::Text(vg, nx, ry + 38, 13, t.muted, sub.c_str());
             if (tag) {
-                const float w = ui::TextWidth(vg, 11, tag) + 12;
-                ui::StrokeRound(vg, x + 8, ry + 30, w, 16, 8, tag_col, 1.f);
-                ui::Text(vg, x + 8 + w / 2, ry + 38, 11, tag_col, tag, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                const float w = ui::TextWidth(vg, 13, tag) + 12;
+                ui::StrokeRound(vg, x + 8, ry + 29, w, 18, 9, tag_col, 1.f);
+                ui::Text(vg, x + 8 + w / 2, ry + 38, 13, tag_col, tag, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
                 x += 8 + w;
             }
             if (!e.dlcs.empty()) {

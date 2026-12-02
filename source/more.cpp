@@ -795,8 +795,8 @@ void App::DrawFiles(NVGcontext* vg) {
             }
         }
         const char* kind_tag = kind == 0 ? m.game_word : kind == 1 ? m.ic_update_word : m.ic_dlc_word;
-        const float kind_w = titled ? ui::TextWidth(vg, 12, kind_tag) + 14 : 0, kind_x = lx + lw - 170 - kind_w;
-        const float state_w = state_label ? ui::TextWidth(vg, 12, state_label) + (state_tick ? 34 : 18) : 0;
+        const float kind_w = titled ? ui::TextWidth(vg, 13, kind_tag) + 14 : 0, kind_x = lx + lw - 170 - kind_w;
+        const float state_w = state_label ? ui::TextWidth(vg, 13, state_label) + (state_tick ? 34 : 18) : 0;
         const float state_max = kind_x - 10 - state_w;
         const float name_right = std::min(lx + lw - (titled ? 340 : 220), state_label ? state_max - 8 : 1e9f);
         if (dim) nvgGlobalAlpha(vg, in * (1 - 0.45f * tag_in));
@@ -814,7 +814,7 @@ void App::DrawFiles(NVGcontext* vg) {
             // what it is, as the numbers alone do not say it
             const NVGcolor col = kind == 0 ? t.work : kind == 1 ? t.cyan : t.violet;
             ui::StrokeRound(vg, kind_x, cy - 9, kind_w, 18, 9, col, 1.f);
-            ui::Text(vg, kind_x + kind_w / 2, cy, 12, col, kind_tag, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            ui::Text(vg, kind_x + kind_w / 2, cy, 13, col, kind_tag, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         }
         if (state_label) {
             const float px = std::max(std::min(nx + 12, state_max), lx + 90);
@@ -833,7 +833,7 @@ void App::DrawFiles(NVGcontext* vg) {
                 ui::CheckMark(vg, sx + 5, cy, 10, state_col, 2.f);
                 sx += 16;
             }
-            ui::Text(vg, sx, cy, 12, state_col, state_label);
+            ui::Text(vg, sx, cy, 13, state_col, state_label);
             nvgRestore(vg);
         }
         if (!e.dir) {

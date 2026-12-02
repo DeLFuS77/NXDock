@@ -336,16 +336,12 @@ void App::DrawPrepare(NVGcontext* vg) {
         ui::HintBar(vg, t, nullptr, {{ui::glyph::B, Tr().back, HidNpadButton_B}}, m_hint_rects);
         return;
     }
-    // the consoles to take from, as chips
+    // the consoles to take from, as chips (48 px for a finger)
     float x = ui::Text(vg, 48, 172, 14, t.muted, tt.pr_from) + 12;
     for (int i = 0; i < int(names.size()); i++) {
-        const bool on = i == m_prep_src;
-        const float w = ui::TextWidth(vg, 13, names[size_t(i)].c_str()) + 22;
-        if (on) ui::FillRound(vg, x, 160, w, 24, 12, t.work);
-        else ui::StrokeRound(vg, x, 160, w, 24, 12, t.line, 1);
-        ui::Text(vg, x + w / 2, 172, 13, on ? t.on_work : t.muted, names[size_t(i)].c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        AddHit(x, 156, w, 32, HitKind::PrepSource, i);
-        x += w + 8;
+        const float w = ui::Chip(vg, t, x, 155, names[size_t(i)].c_str(), i == m_prep_src);
+        AddHit(x - 4, 148, w + 8, 48, HitKind::PrepSource, i, 17);
+        x += w + 10;
     }
     const auto rows = PrepRows();
     const int n = int(rows.size());

@@ -82,9 +82,9 @@ void Paragraph(NVGcontext* vg, float x, float y, float w, float size, NVGcolor c
 }
 
 float Tag(NVGcontext* vg, float x, float cy, const char* text, NVGcolor color) {
-    const float w = ui::TextWidth(vg, 12, text) + 14;
+    const float w = ui::TextWidth(vg, 13, text) + 14;
     ui::StrokeRound(vg, x, cy - 9, w, 18, 9, color, 1.f);
-    ui::Text(vg, x + w / 2, cy, 12, color, text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    ui::Text(vg, x + w / 2, cy, 13, color, text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
     return x + w + 8;
 }
 
@@ -484,12 +484,12 @@ void App::DrawConsoleGrid(NVGcontext* vg, const Space::View& v, bool library) {
         for (const auto& ct : a.contents) newer = newer || NeedsNewer(a, ct);
         float by = y + 10;
         const auto badge = [&](const char* text, NVGcolor color) {
-            const float w = std::min(cover - 16, ui::TextWidth(vg, 11, text) + 14);
+            const float w = std::min(cover - 16, ui::TextWidth(vg, 13, text) + 14);
             ui::FillRound(vg, x + 8, by, w, 18, 9, nvgRGBAf(0, 0, 0, 0.7f));
             ui::StrokeRound(vg, x + 8, by, w, 18, 9, color, 1.f);
             nvgSave(vg);
             nvgIntersectScissor(vg, x + 8, by, w, 18);
-            ui::Text(vg, x + 8 + w / 2, by + 9, 11, color, text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            ui::Text(vg, x + 8 + w / 2, by + 9, 13, color, text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgRestore(vg);
             by += 22;
         };

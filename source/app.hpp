@@ -748,8 +748,9 @@ private:
     bool m_list_drag = false;
     int m_drag_steps = 0, m_drag_pending = 0;
 
-    void AddHit(float x, float y, float w, float h, HitKind kind, int index = 0) {
-        m_hits.push_back({{x, y, w, h, 0}, kind, index});
+    // r: the corner of what is drawn there, which the wave of a finger follows
+    void AddHit(float x, float y, float w, float h, HitKind kind, int index = 0, float r = 10) {
+        m_hits.push_back({{x, y, w, h, 0, r}, kind, index});
     }
     void AddHints(const std::vector<ui::HitRect>& rects);
 

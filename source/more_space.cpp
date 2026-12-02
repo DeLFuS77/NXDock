@@ -452,7 +452,7 @@ void App::DrawPicker(NVGcontext* vg, const Space::View& v) {
         const int i = m_pick_first + r;
         const auto& a = v.apps[size_t(m_pick_rows[size_t(i)].first)];
         const float y = top + r * pitch, cy = y + 23;
-        AddHit(40, y, kWidth - 80, 46, HitKind::PickRow, i);
+        AddHit(40, y, kWidth - 80, pitch, HitKind::PickRow, i); // the whole row: 48 px or more for a finger
         float x = 56;
         if (m_pick_kind == 0) {
             draw::TickBox(vg, t, x, cy, m_pick_marks[size_t(i)], "pick:" + std::to_string(a.app_id));
