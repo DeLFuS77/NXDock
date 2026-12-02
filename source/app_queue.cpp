@@ -988,6 +988,7 @@ void App::DrawQueue(NVGcontext* vg) {
         nvgGlobalAlpha(vg, waiting ? 0.55f : 1.f);
         ui::Cover(vg, t, 62, y, 44, PlaceholderColor(j.color_key), Initial(j.game).c_str(), nullptr, false, false, 8, m_covers.Get(j.cover));
         CoverLoading(vg, 62, y, 44, j.cover);
+        nvgGlobalAlpha(vg, 1.f);
         nvgSave(vg);
         nvgScissor(vg, 122, y, 600, 44);
         ui::Marquee(vg, 122, y + 22, 590, 17, t.text, FileLabel(j).c_str(), m_time);

@@ -159,13 +159,14 @@ void App::InstalledBadge(NVGcontext* vg, const Game& g, float x, float y, float 
         nvgFillColor(vg, fill);
         nvgFill(vg);
     };
+    // dark ink on the light colours of the dark theme, white on the deep ones of the light theme
+    const NVGcolor ink = t.dark ? t.bg : nvgRGB(255, 255, 255);
     mark(t.ok);
-    ui::CheckMark(vg, cx, cy + 0.5f, r * 1.05f, nvgRGB(255, 255, 255), s < 110 ? 2.f : 2.6f);
+    ui::CheckMark(vg, cx, cy + 0.5f, r * 1.05f, ink, s < 110 ? 2.f : 2.6f);
     const bool update = g.UpdateAvailable(), dlc = g.MissingDlc();
     if (!update && !dlc) return;
     cy += 2 * r + 6;
-    mark(Hex(0x22bfe3));
-    const NVGcolor ink = Hex(0x082430);
+    mark(t.cyan);
     const float k = r * 0.45f;
     nvgBeginPath(vg);
     if (update) {

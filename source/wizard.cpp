@@ -494,7 +494,7 @@ void App::DrawWizard(NVGcontext* vg) {
     // the picture: a soft gradient, an orbit of dots, the blob with the picture of the step
     nvgBeginPath(vg);
     nvgRect(vg, 0, 0, kArtW, 664);
-    nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, kArtW, 664, nvgLerpRGBA(t.bg, t.work, 0.22f), nvgLerpRGBA(t.bg, Hex(0x6a4ae0), 0.26f)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, kArtW, 664, nvgLerpRGBA(t.bg, t.work, 0.22f), nvgLerpRGBA(t.bg, t.violet, 0.26f)));
     nvgFill(vg);
     NVGcolor glow = t.work;
     glow.a = 0.35f;
@@ -523,7 +523,7 @@ void App::DrawWizard(NVGcontext* vg) {
     nvgFill(vg);
     nvgBeginPath(vg);
     nvgRoundedRect(vg, acx - bs / 2, acy - bs / 2 + bob, bs, bs, bs * 0.46f);
-    nvgFillPaint(vg, nvgLinearGradient(vg, acx - bs / 2, acy - bs / 2, acx + bs / 2, acy + bs / 2, t.work, Hex(0x6a4ae0)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, acx - bs / 2, acy - bs / 2, acx + bs / 2, acy + bs / 2, t.work, t.violet));
     nvgFill(vg);
     nvgGlobalAlpha(vg, in);
     StepPicture(vg, m_wiz_step, acx, acy + bob, m_time);

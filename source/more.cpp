@@ -268,7 +268,7 @@ void App::DrawTiles(NVGcontext* vg) {
         nvgGlobalAlpha(vg, std::min(1.f, ui::Appear(since, 0.3f) * 1.2f));
         draw::Panel(vg, t, x, y, tile_w, kTileH, 16);
         // a touch of the colour of its group from the top (13A)
-        const NVGcolor group = row == 0 ? Hex(0x2a8fe0) : Hex(0x6a4ae0);
+        const NVGcolor group = row == 0 ? t.work : t.violet;
         NVGcolor wash = group;
         wash.a = t.dark ? 0.10f : 0.06f;
         nvgBeginPath(vg);
@@ -283,10 +283,6 @@ void App::DrawTiles(NVGcontext* vg) {
                 const float gx = x + p * tile_w;
                 nvgSave(vg);
                 nvgIntersectScissor(vg, x, y, tile_w, kTileH);
-                nvgBeginPath(vg);
-                nvgRect(vg, x, y, tile_w, kTileH);
-                nvgFillPaint(vg, nvgLinearGradient(vg, gx - 60, y, gx + 60, y + kTileH * 0.4f, nvgRGBAf(1, 1, 1, 0), nvgRGBAf(1, 1, 1, 0)));
-                nvgFill(vg);
                 nvgBeginPath(vg);
                 nvgMoveTo(vg, gx - 30, y);
                 nvgLineTo(vg, gx + 10, y);
@@ -318,8 +314,9 @@ void App::DrawTiles(NVGcontext* vg) {
         nvgFill(vg);
         nvgBeginPath(vg);
         nvgRoundedRect(vg, bx, by, bs, bs, 15);
-        nvgFillPaint(vg, row == 0 ? nvgLinearGradient(vg, bx, by, bx + bs, by + bs, Hex(0x4fc8f5), Hex(0x2a6fe0))
-                                  : nvgLinearGradient(vg, bx, by, bx + bs, by + bs, Hex(0xa58cff), Hex(0x5a3fd0)));
+        // in the colours of the style, a little darker below so the white picture reads on any
+        const NVGcolor hue = row == 0 ? t.work : t.violet, black = nvgRGB(0, 0, 0);
+        nvgFillPaint(vg, nvgLinearGradient(vg, bx, by, bx + bs, by + bs, nvgLerpRGBA(hue, black, 0.05f), nvgLerpRGBA(hue, black, 0.4f)));
         nvgFill(vg);
         nvgBeginPath(vg);
         nvgMoveTo(vg, bx + 12, by + 1.2f);

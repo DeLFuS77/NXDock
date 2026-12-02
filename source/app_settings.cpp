@@ -922,10 +922,11 @@ void App::DrawSpeedPanel(NVGcontext* vg, float x, float y, float w, float h) {
         const float vw = ui::Text(vg, px + pw, ly, 16, value > 0 ? t.text : t.muted, text, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         (void)vw;
         if (i < 3 && v.stage == SpeedTest::Stage::Done && i == best && l.value > 0) {
-            const float bw = ui::TextWidth(vg, 12, s.best) + 14;
+            // dark ink on the light green of the dark theme, white on the deep green of the light one
+            const float bw = ui::TextWidth(vg, 13, s.best) + 14;
             const float tx = px + ui::TextWidth(vg, 16, l.label) + 10;
             ui::FillRound(vg, tx, ly - 11, bw, 22, 6, t.ok);
-            ui::Text(vg, tx + bw / 2, ly, 12, nvgRGB(255, 255, 255), s.best, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            ui::Text(vg, tx + bw / 2, ly, 13, t.dark ? t.bg : nvgRGB(255, 255, 255), s.best, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         }
         ui::Progress(vg, t, px, ly + 18, pw, 8, float(value / top), l.color, m_time, now);
         ly += 66;
