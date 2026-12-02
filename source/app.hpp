@@ -1019,6 +1019,15 @@ private:
     int m_installed_focus = 0;
     std::vector<HistoryEntry> m_history;
     unsigned m_history_version = ~0u;
+    // the cover path of each entry of the history, from the games of the library (7A of the polish)
+    std::vector<std::string> m_history_cover;
+    unsigned m_history_cover_epoch = ~0u, m_history_cover_version = ~0u;
+    void HistoryCovers();
+    // Installed: the pill of the view that glides, and the view that comes in from its side
+    ui::Glide m_inst_chip_x, m_inst_chip_w;
+    int m_inst_view_shown = -1;
+    float m_inst_view_dir = 1, m_view_alpha = 1;
+    double m_inst_view_at = -100;
     // the question shown over everything, if any
     enum class DialogKind { None, Nand, Undo, ClearHistory, HistoryInfo, UpdateAll, Verify, Push, Share, Where, Risk, PreCheck, MtpNand, VaultRestore, VaultError, SaveCopyAsk, ModsAsk, Versions, Downgrade, WebCancel, Resume, CompressGo, CompressUndo, CompressInfo, CompressDone, CompressStop, SpaceClean, SpaceArchive, SpaceMove, SpaceCard, SpaceDump, ShopRemove, ConsoleRemove, Reinstall, Preflight, DlcNeeds, QueueCancel, Quit, Forget, ResumeDiscard, HomeAdd, HomeRemove,
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete,
@@ -1302,6 +1311,8 @@ private:
     std::string m_finish_cover, m_finish_key, m_finish_name;
     // 14A: the shape of the library while it is read the first time
     void DrawSkeleton(NVGcontext* vg, const char* line, float frac, bool known);
+    // rows of a list being read (the console), as the skeleton of the Library, with `line` under them
+    void DrawSkeletonRows(NVGcontext* vg, float top, float pitch, int rows, const char* line);
     // the short notice above the hint bar (Notice), in the tabs and in the wizard alike
     void DrawNotice(NVGcontext* vg);
     // 15A: what a finger presses sinks and a wave comes out of the finger

@@ -1414,11 +1414,57 @@ void App::DrawNotice(NVGcontext* vg) {
     nvgGlobalAlpha(vg, 1.f);
 }
 
+namespace {
+
+// The colour of the shapes of something being read (14A).
+NVGcolor Ghost(const Theme& t) {
+    NVGcolor ghost = nvgLerpRGBA(t.panel, t.muted, 0.16f);
+    ghost.a = 0.9f;
+    return ghost;
+}
+
+// A soft light crossing a shape being read, one after another by `delay`: only with full
+// animations (gentle ones keep the shapes still, as they do without animations).
+void Shine(NVGcontext* vg, const Theme& t, float x, float y, float w, float h, float r, double time, double delay) {
+    if (!ui::Lively()) return;
+    const float p = float(std::fmod(time * 0.7 + delay, 1.6)) - 0.3f;
+    const float gx = x + p * w * 1.4f, bw = std::min(w, 360.f) * 0.35f;
+    nvgSave(vg);
+    nvgIntersectScissor(vg, x, y, w, h);
+    const NVGcolor clear = nvgRGBAf(1, 1, 1, 0), light = nvgRGBAf(1, 1, 1, t.dark ? 0.08f : 0.55f);
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, w, h, r);
+    nvgFillPaint(vg, nvgLinearGradient(vg, gx - bw, y, gx, y, clear, light));
+    nvgFill(vg);
+    nvgBeginPath(vg);
+    nvgRect(vg, gx, y, bw, h);
+    nvgFillPaint(vg, nvgLinearGradient(vg, gx, y, gx + bw, y, light, clear));
+    nvgFill(vg);
+    nvgRestore(vg);
+}
+
+} // namespace
+
+void App::DrawSkeletonRows(NVGcontext* vg, float top, float pitch, int rows, const char* line) {
+    // the shape of a list while it is read (5A of the polish): a cover and two lines a row
+    const Theme& t = m_theme;
+    const NVGcolor ghost = Ghost(t);
+    NVGcolor faint = ghost;
+    faint.a = 0.55f;
+    for (int r = 0; r < rows; r++) {
+        const float y = top + r * pitch;
+        ui::FillRound(vg, 62, y + 5, 56, 56, 9, ghost);
+        ui::FillRound(vg, 134, y + 16, 320 - 40 * (r % 3), 14, 7, faint);
+        ui::FillRound(vg, 134, y + 40, 180 + 30 * (r % 2), 10, 5, faint);
+        Shine(vg, t, 48, y, kWidth - 96, pitch - 6, ui::kRowR, m_time, r * 0.08);
+    }
+    ui::Text(vg, 62, top + rows * pitch + 18, 16, t.muted, line);
+}
+
 void App::DrawSkeleton(NVGcontext* vg, const char* line, float frac, bool known) {
     // 14A: the shape of the library while it is read, a light running over it, and below how far
     const Theme& t = m_theme;
-    NVGcolor ghost = nvgLerpRGBA(t.panel, t.muted, 0.16f);
-    ghost.a = 0.9f;
+    const NVGcolor ghost = Ghost(t);
     const float widths[] = {110, 140, 120, 170, 80};
     float x = kGridX;
     for (float w : widths) {
@@ -1432,22 +1478,8 @@ void App::DrawSkeleton(NVGcontext* vg, const char* line, float frac, bool known)
         for (int c = 0; c < g_columns; c++) {
             const float cx = kGridX + c * (g_cover + kGridGap), cy = kGridTop + r * g_row_pitch;
             ui::FillRound(vg, cx, cy, g_cover, g_cover, 10, ghost);
-            if (ui::Still()) continue;
             // the light: a soft band that crosses each cover, one after another
-            const float p = float(std::fmod(m_time * 0.7 + (r + c) * 0.08, 1.6)) - 0.3f;
-            const float gx = cx + p * g_cover * 1.4f, bw = g_cover * 0.35f;
-            nvgSave(vg);
-            nvgIntersectScissor(vg, cx, cy, g_cover, g_cover);
-            const NVGcolor clear = nvgRGBAf(1, 1, 1, 0), light = nvgRGBAf(1, 1, 1, t.dark ? 0.08f : 0.55f);
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, cx, cy, g_cover, g_cover, 10);
-            nvgFillPaint(vg, nvgLinearGradient(vg, gx - bw, cy, gx, cy, clear, light));
-            nvgFill(vg);
-            nvgBeginPath(vg);
-            nvgRect(vg, gx, cy, bw, g_cover);
-            nvgFillPaint(vg, nvgLinearGradient(vg, gx, cy, gx + bw, cy, light, clear));
-            nvgFill(vg);
-            nvgRestore(vg);
+            Shine(vg, t, cx, cy, g_cover, g_cover, 10, m_time, (r + c) * 0.08);
         }
     }
     const float by = kGridTop + g_view_h + 16;

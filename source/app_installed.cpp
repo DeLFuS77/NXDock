@@ -4,6 +4,8 @@
 // Installed: what this session installed (and undoing it) and the history.
 #include "app_shared.hpp"
 
+#include <string_view>
+
 namespace nxdock {
 
 using namespace appui;
@@ -82,13 +84,39 @@ void App::DrawInstalled(NVGcontext* vg) {
     const char* names[] = {TrM().ic_console, s.this_session, s.history};
     const int counts[] = {int(listed.apps.size()), session, int(m_history.size())};
     float x = 48;
+    char chips[3][64];
+    float chip_x[3], chip_w[3];
     for (int i = 0; i < 3; i++) {
-        char chip[64];
-        std::snprintf(chip, sizeof(chip), "%s · %d", names[i], counts[i]);
-        const float w = ui::Chip(vg, t, x, 92, chip, i == m_installed_view);
-        AddHit(x - 4, 82, w + 8, 54, HitKind::InstalledView, i);
-        x += w + 10;
+        std::snprintf(chips[i], sizeof(chips[i]), "%s · %d", names[i], counts[i]);
+        chip_x[i] = x;
+        chip_w[i] = ui::Chip(vg, t, x, 92, chips[i], false);
+        AddHit(x - 4, 82, chip_w[i] + 8, 54, HitKind::InstalledView, i, 27);
+        x += chip_w[i] + 10;
     }
+    // the pill of the view shown glides to it, as the filters of the Library (3A of the polish)
+    const int on = std::clamp(m_installed_view, 0, 2);
+    const float px = m_inst_chip_x.Step(chip_x[on]), pw = m_inst_chip_w.Step(chip_w[on]);
+    ui::FillRound(vg, px, 92, pw, 34, 17, t.work);
+    nvgSave(vg);
+    nvgIntersectScissor(vg, px, 92, pw, 34);
+    ui::Text(vg, chip_x[on] + chip_w[on] / 2, 109, 16, t.on_work, chips[on], NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    nvgRestore(vg);
+    // the new view comes in from the side it is on, 30 px, fading in, as a tab does
+    if (m_installed_view != m_inst_view_shown) {
+        if (m_inst_view_shown >= 0) {
+            m_inst_view_dir = (m_installed_view - m_inst_view_shown + 3) % 3 == 1 ? 1.f : -1.f;
+            m_inst_view_at = m_time;
+            m_console_list_at = m_time; // the rows of the console come in one after another
+        }
+        m_inst_view_shown = m_installed_view;
+        m_glide_inst_focus = {};
+        m_glide_inst_scroll = {};
+    }
+    const float e = ui::EaseOut(ui::Appear(m_inst_view_at, 0.26f));
+    m_view_alpha = e;
+    nvgSave(vg);
+    nvgGlobalAlpha(vg, e);
+    if (e < 1) nvgTranslate(vg, 30 * m_inst_view_dir * (1 - e) * (1 - e), 0);
     if (m_installed_view == 0) {
         DrawConsole(vg, console);
     } else if (m_installed_view == 1) {
@@ -96,6 +124,8 @@ void App::DrawInstalled(NVGcontext* vg) {
     } else {
         DrawHistory(vg);
     }
+    nvgRestore(vg);
+    m_view_alpha = 1;
 }
 
 void App::DrawSession(NVGcontext* vg) {
@@ -103,8 +133,7 @@ void App::DrawSession(NVGcontext* vg) {
     const auto& s = Tr();
     const auto items = m_queue->Session();
     if (items.empty()) {
-        ui::Text(vg, kWidth / 2, 330, 22, t.text, s.session_empty, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        ui::Text(vg, kWidth / 2, 366, 16, t.muted, s.session_empty_hint, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        ui::EmptyState(vg, t, kWidth / 2, 300, s.session_empty, s.session_empty_hint, std::max(m_tab_at, m_inst_view_at));
         ui::HintBar(vg, t, nullptr, {{ViewGlyphs(), s.view_switch, HidNpadButton_ZR}, {ui::glyph::B, s.back, HidNpadButton_B}}, m_hint_rects);
         return;
     }
@@ -113,16 +142,21 @@ void App::DrawSession(NVGcontext* vg) {
     const int visible = 5;
     ListArea(48, top, kWidth - 96, visible * pitch, pitch);
     const int first = std::clamp(m_installed_focus - visible + 1, 0, std::max(0, int(items.size()) - visible));
-    for (int r = first; r < int(items.size()) && r < first + visible; r++) {
+    // the list scrolls smoothly and the focus glides from row to row (2A of the polish)
+    const float scroll = m_glide_inst_scroll.Step(first * pitch);
+    nvgSave(vg);
+    nvgScissor(vg, 0, top - 10, kWidth, visible * pitch + 4);
+    const float fy = top + m_glide_inst_focus.Step(m_installed_focus * pitch) - scroll;
+    ui::FillRound(vg, 48, fy, kWidth - 96, pitch - 6, ui::kRowR, t.panel2);
+    ui::Focus(vg, t, 48, fy, kWidth - 96, pitch - 6, ui::kRowR, m_time);
+    const int from = std::max(0, int(scroll / pitch));
+    for (int r = from; r < int(items.size()) && r <= from + visible; r++) {
         const SessionItem& i = items[r];
-        const float y = top + (r - first) * pitch;
-        if (r == m_installed_focus) {
-            ui::FillRound(vg, 48, y, kWidth - 96, pitch - 6, 12, t.panel2);
-            ui::Focus(vg, t, 48, y, kWidth - 96, pitch - 6, 12, m_time);
-        }
-        AddHit(48, y, kWidth - 96, pitch - 6, HitKind::InstalledRow, r);
+        const float y = top + r * pitch - scroll;
+        const float hy = std::max(y, top), hb = std::min(y + pitch - 6, top + visible * pitch);
+        if (hb > hy) AddHit(48, hy, kWidth - 96, hb - hy, HitKind::InstalledRow, r, ui::kRowR);
         const bool gone = i.state == SessionItem::State::Removed;
-        nvgGlobalAlpha(vg, gone ? 0.5f : 1.f);
+        nvgGlobalAlpha(vg, (gone ? 0.5f : 1.f) * m_view_alpha);
         ui::Cover(vg, t, 62, y + 5, 56, PlaceholderColor(i.color_key), Initial(i.game).c_str(), nullptr, false, false, 9, m_covers.Get(i.cover));
         CoverLoading(vg, 62, y + 5, 56, i.cover);
         nvgSave(vg);
@@ -160,8 +194,10 @@ void App::DrawSession(NVGcontext* vg) {
                 ui::Text(vg, 1218, ry, 15, t.err, s.remove_failed, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
                 break;
         }
-        nvgGlobalAlpha(vg, 1.f);
+        nvgGlobalAlpha(vg, m_view_alpha);
     }
+    nvgRestore(vg);
+    ui::ScrollThumb(vg, t, kWidth - 38, top, visible * pitch - 6, scroll, visible * pitch, float(items.size()) * pitch, "session");
 
     // Undo all, below the list
     std::vector<SessionItem> left;
@@ -200,7 +236,7 @@ void App::DrawHistory(NVGcontext* vg) {
     const Theme& t = m_theme;
     const auto& s = Tr();
     if (m_history.empty()) {
-        ui::Text(vg, kWidth / 2, 340, 22, t.muted, s.history_empty, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        ui::EmptyState(vg, t, kWidth / 2, 300, s.history_empty, s.history_empty_hint, std::max(m_tab_at, m_inst_view_at));
         ui::HintBar(vg, t, nullptr, {{ViewGlyphs(), s.view_switch, HidNpadButton_ZR}, {ui::glyph::B, s.back, HidNpadButton_B}}, m_hint_rects);
         return;
     }
@@ -253,21 +289,30 @@ void App::DrawHistory(NVGcontext* vg) {
     const int visible = 7;
     ListArea(48, list_top, kWidth - 96, visible * pitch, pitch);
     const int first = std::clamp(m_installed_focus - visible + 1, 0, std::max(0, int(m_history.size()) - visible));
-    for (int r = first; r < int(m_history.size()) && r < first + visible; r++) {
+    // the list scrolls smoothly and the focus glides from row to row (2A of the polish)
+    const float scroll = m_glide_inst_scroll.Step(first * pitch);
+    const float fy = list_top + m_glide_inst_focus.Step(m_installed_focus * pitch) - scroll;
+    HistoryCovers();
+    nvgSave(vg);
+    nvgScissor(vg, 0, list_top - 10, kWidth, visible * pitch + 4);
+    ui::FillRound(vg, 48, fy, kWidth - 96, pitch - 6, ui::kRowR, t.panel2);
+    ui::Focus(vg, t, 48, fy, kWidth - 96, pitch - 6, ui::kRowR, m_time);
+    const int from = std::max(0, int(scroll / pitch));
+    for (int r = from; r < int(m_history.size()) && r <= from + visible; r++) {
         const HistoryEntry& e = m_history[r];
-        const float y = list_top + (r - first) * pitch, cy = y + pitch / 2 - 3;
-        if (r == m_installed_focus) {
-            ui::FillRound(vg, 48, y, kWidth - 96, pitch - 6, 10, t.panel2);
-            ui::Focus(vg, t, 48, y, kWidth - 96, pitch - 6, 10, m_time);
-        } else if (r > first) {
+        const float y = list_top + r * pitch - scroll, cy = y + pitch / 2 - 3;
+        if (r > from && r != m_installed_focus && r - 1 != m_installed_focus) {
             nvgBeginPath(vg);
             nvgRect(vg, 58, y - 3, kWidth - 116, 1);
             nvgFillColor(vg, t.line);
             nvgFill(vg);
         }
-        AddHit(48, y, kWidth - 96, pitch - 6, HitKind::InstalledRow, r);
+        const float hy = std::max(y, list_top), hb = std::min(y + pitch - 6, list_top + visible * pitch);
+        if (hb > hy) AddHit(48, hy, kWidth - 96, hb - hy, HitKind::InstalledRow, r, ui::kRowR);
         ui::Text(vg, c_date, cy, 15, t.muted, WhenText(e.when).c_str());
-        ui::Cover(vg, t, c_cover, cy - 22, 44, PlaceholderColor(e.game), Initial(e.game).c_str(), nullptr, false, false, 8, 0);
+        // its cover when the cache already holds it (nothing is fetched for the history), else its initial
+        const int image = size_t(r) < m_history_cover.size() ? m_covers.Peek(m_history_cover[size_t(r)]) : 0;
+        ui::Cover(vg, t, c_cover, cy - 22, 44, PlaceholderColor(e.game), Initial(e.game).c_str(), nullptr, false, false, 8, image);
         nvgSave(vg);
         nvgScissor(vg, c_name, y, c_where - c_name - 16, pitch);
         ui::Text(vg, c_name, cy - 10, 16, t.text, e.game.c_str());
@@ -289,10 +334,33 @@ void App::DrawHistory(NVGcontext* vg) {
         ui::Text(vg, c_result + 26, cy, 15, ResultColor(t, e.result), ResultText(e.result));
         nvgRestore(vg);
     }
+    nvgRestore(vg);
+    ui::ScrollThumb(vg, t, kWidth - 38, list_top, visible * pitch - 6, scroll, visible * pitch, float(m_history.size()) * pitch, "history");
     ui::HintBar(vg, t, nullptr,
                 {{ui::glyph::A, s.details, HidNpadButton_A}, {ui::glyph::Plus, TrT().fm_actions, HidNpadButton_Plus},
                  {ViewGlyphs(), s.view_switch, HidNpadButton_ZR}, {ui::glyph::B, s.back, HidNpadButton_B}},
                 m_hint_rects);
+}
+
+void App::HistoryCovers() {
+    // the cover of each game of the history, by its name in the library: worked out again only when
+    // the history or the games change; the images themselves are only looked up in the cache
+    if (m_history_cover_epoch == m_games_epoch && m_history_cover_version == m_history_version && m_history_cover.size() == m_history.size()) {
+        return;
+    }
+    m_history_cover_epoch = m_games_epoch;
+    m_history_cover_version = m_history_version;
+    std::map<std::string_view, const std::string*> by_name;
+    for (const auto& h : m_history) by_name.emplace(h.game, nullptr);
+    for (const auto& g : m_games) {
+        const auto it = by_name.find(g.name);
+        if (it != by_name.end() && !it->second && !g.cover.empty()) it->second = &g.cover;
+    }
+    m_history_cover.assign(m_history.size(), {});
+    for (size_t i = 0; i < m_history.size(); i++) {
+        const auto it = by_name.find(m_history[i].game);
+        if (it != by_name.end() && it->second) m_history_cover[i] = *it->second;
+    }
 }
 
 void App::AskUndo(std::vector<int> jobs) {
