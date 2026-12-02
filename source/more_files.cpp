@@ -337,6 +337,7 @@ void App::DrawFilesMenu(NVGcontext* vg) {
         if (!r.right.empty()) ui::Text(vg, x + kMenuW - 24, rc, 14, t.muted, r.right.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         nvgRestore(vg);
     }
+    ui::ScrollThumb(vg, t, x + kMenuW - 5, y + 50, shown * pitch - 4, float(first), float(shown), float(count), "filesmenu");
     nvgRestore(vg);
     std::vector<ui::HitRect> rects;
     ui::HintBar(vg, t, nullptr, {{ui::glyph::A, Tr().choose, HidNpadButton_A}, {ui::glyph::B, Tr().close, HidNpadButton_B}}, rects);

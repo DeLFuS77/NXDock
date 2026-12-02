@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include "brand.hpp"
 #include "gfx.hpp"
@@ -318,6 +319,67 @@ void Spinner(NVGcontext* vg, float cx, float cy, float r, NVGcolor c, double tim
     nvgStrokeColor(vg, c);
     nvgLineCap(vg, NVG_ROUND);
     nvgStroke(vg);
+}
+
+void ScrollThumb(NVGcontext* vg, const Theme& t, float x, float y, float h, float first, float visible, float total, const char* key) {
+    if (total <= visible + 0.01f || total <= 0 || h <= 0) return;
+    // where each list was and when it last moved: a few lists, the one least drawn of late given up
+    struct Slot {
+        const char* key;
+        float last;
+        double moved, used;
+    };
+    static Slot slots[8] = {};
+    const double now = Now();
+    Slot* s = nullptr;
+    Slot* oldest = &slots[0];
+    for (auto& slot : slots) {
+        if (slot.key && std::strcmp(slot.key, key) == 0) {
+            s = &slot;
+            break;
+        }
+        if (slot.used < oldest->used) oldest = &slot;
+    }
+    if (!s) {
+        s = oldest;
+        *s = {key, first, -100, now};
+    }
+    s->used = now;
+    if (std::fabs(first - s->last) > 0.01f) {
+        s->last = first;
+        s->moved = now;
+    }
+    const float th = std::max(28.f, h * visible / total);
+    const float ty = y + (h - th) * std::clamp(first / (total - visible), 0.f, 1.f);
+    // lit while it moves and a moment after, then back to grey: fading, or at once without animations
+    const double since = now - s->moved;
+    const float lit = Still() ? (since < 0.6 ? 1.f : 0.f) : float(std::clamp(1.0 - (since - 0.35) / 0.5, 0.0, 1.0));
+    FillRound(vg, x - 2, ty, 4, th, 2, nvgLerpRGBA(Alpha(t.muted, 0.45f), Alpha(t.work, 0.95f), lit));
+}
+
+void EmptyState(NVGcontext* vg, const Theme& t, float cx, float cy, const char* title, const char* hint, double since) {
+    const float bw = 128, bh = 62, bx = cx - bw / 2, by = cy - 6; // the dock, its slot on top
+    // the game comes down into the slot: from higher and with a bounce with full animations, a
+    // shorter way with gentle ones, already in place without them; then, lively, it floats a little
+    float drop = 0;
+    if (!Still()) {
+        const float k = Lively() ? EaseOutBack(Appear(since, 0.7f)) : EaseOut(Appear(since, 0.4f));
+        drop = (Lively() ? -70.f : -24.f) * (1 - k);
+        const double after = Now() - since - 0.7;
+        if (Lively() && after > 0) drop += 3.f * float(std::sin(after * 1.6));
+    }
+    const float gw = 46, gh = 64, gx = cx - gw / 2, gy = by - gh + 22 + drop;
+    nvgSave(vg);
+    nvgGlobalAlpha(vg, std::min(1.f, Appear(since, 0.3f)));
+    nvgIntersectScissor(vg, gx - 4, by - 160, gw + 8, 160); // what is in the dock is not seen
+    StrokeRound(vg, gx, gy, gw, gh, 7, t.violet, 3);
+    FillRound(vg, gx + 11, gy + 11, gw - 22, 3, 1.5f, t.violet);
+    nvgRestore(vg);
+    StrokeRound(vg, bx, by, bw, bh, 12, t.work, 3);
+    FillRound(vg, cx - 34, by - 2.5f, 68, 5, 2.5f, t.work);
+    FillRound(vg, cx - 30, by + bh - 20, 60, 7, 3.5f, Alpha(t.work, 0.5f));
+    Title(vg, cx, by + bh + 40, 22, t.text, title, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    if (hint && *hint) Text(vg, cx, by + bh + 72, 15, t.muted, hint, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
 }
 
 void Qr(NVGcontext* vg, float x, float y, float s, const std::string& text) {

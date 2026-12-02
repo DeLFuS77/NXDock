@@ -358,16 +358,21 @@ void App::DrawPrepare(NVGcontext* vg) {
         games++;
         saves += r.save;
     }
-    for (int i = first; i < n && i < first + visible; i++) {
+    // the list scrolls smoothly and the focus glides from row to row (2A of the polish)
+    const float scroll = m_glide_prep_scroll.Step(first * pitch);
+    const int from = std::max(0, int(scroll / pitch));
+    nvgSave(vg);
+    nvgScissor(vg, 0, top - 10, kWidth, visible * pitch + 2);
+    for (int i = from; i < n && i <= from + visible; i++) {
         const auto& r = rows[size_t(i)];
-        const float y = top + (i - first) * pitch;
-        const float in = ui::EaseOut(ui::Appear(m_more_at + 0.05 * (i - first), 0.3f));
+        const float y = top + i * pitch - scroll;
+        const float in = ui::EaseOut(ui::Appear(m_more_at + 0.05 * (i - from), 0.3f));
         nvgSave(vg);
         nvgTranslate(vg, (1 - in) * 30, 0);
         nvgGlobalAlpha(vg, in);
-        draw::Panel(vg, t, 48, y, kWidth - 96, pitch - 8, 12);
-        if (i == m_prep_focus) ui::Focus(vg, t, 48, y, kWidth - 96, pitch - 8, 12, m_time);
-        AddHit(48, y, kWidth - 96, pitch - 8, HitKind::PrepRow, i);
+        draw::Panel(vg, t, 48, y, kWidth - 96, pitch - 8, ui::kRowR);
+        const float hy = std::max(y, top), hb = std::min(y + pitch - 8, top + visible * pitch);
+        if (hb > hy) AddHit(48, hy, kWidth - 96, hb - hy, HitKind::PrepRow, i, ui::kRowR);
         draw::TickBox(vg, t, 64, y + (pitch - 8) / 2, !m_prep_off.count(r.app), "prep:" + std::to_string(r.app));
         const Game* g = LibraryGame(r.app);
         const int image = g ? m_covers.Get(g->cover) : 0;
@@ -391,6 +396,13 @@ void App::DrawPrepare(NVGcontext* vg) {
         ui::Text(vg, kWidth - 64 - tw / 2, y + (pitch - 8) / 2, 13, tc, tag, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgRestore(vg);
     }
+    if (m_prep_focus < n) {
+        ui::Focus(vg, t, 48, top + m_glide_prep_focus.Step(m_prep_focus * pitch) - scroll, kWidth - 96, pitch - 8, ui::kRowR, m_time);
+    } else {
+        m_glide_prep_focus = {}; // on the button: back on the list, the focus starts from where it is
+    }
+    nvgRestore(vg);
+    ui::ScrollThumb(vg, t, kWidth - 38, top, visible * pitch - 8, scroll, visible * pitch, float(n) * pitch, "prepare");
     // what it all takes, whether it fits, and the button
     const bool fits = m_sd_free_bytes >= 0 && bytes + RoomMargin(m_sd_total_bytes) <= u64(m_sd_free_bytes);
     char total[300];

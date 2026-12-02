@@ -245,10 +245,11 @@ void App::DrawVault(NVGcontext* vg) {
     const int first = std::max(0, m_vault_focus - rows + 1);
     if (!m_vault_saves.empty()) {
         const float fy = m_glide_list.Step(top + (m_vault_focus - first) * 64.f);
-        ui::FillRound(vg, 14, fy, kLeftW - 28, 58, 10, t.panel2);
-        if (m_vault_side == 0) ui::Focus(vg, t, 14, fy, kLeftW - 28, 58, 10, m_time);
+        ui::FillRound(vg, 14, fy, kLeftW - 28, 58, ui::kRowR, t.panel2);
+        if (m_vault_side == 0) ui::Focus(vg, t, 14, fy, kLeftW - 28, 58, ui::kRowR, m_time);
     }
     ListArea(14, top, kLeftW - 28, rows * 64.f, 64);
+    ui::ScrollThumb(vg, t, kLeftW - 7, top, rows * 64.f - 6, float(first), float(rows), float(m_vault_saves.size()), "vault");
     for (int r = 0; r < rows && first + r < int(m_vault_saves.size()); r++) {
         const int i = first + r;
         const auto& sv = m_vault_saves[i];

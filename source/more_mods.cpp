@@ -139,10 +139,11 @@ void App::DrawMods(NVGcontext* vg) {
         const int first = std::max(0, m_mods_pick - 8);
         if (!rows.empty()) {
             const float fy = m_glide_list.Step(130 + (m_mods_pick - first) * 52.f);
-            ui::FillRound(vg, 40, fy, kWidth - 80, 46, 10, t.panel2);
-            ui::Focus(vg, t, 40, fy, kWidth - 80, 46, 10, m_time);
+            ui::FillRound(vg, 40, fy, kWidth - 80, 46, ui::kRowR, t.panel2);
+            ui::Focus(vg, t, 40, fy, kWidth - 80, 46, ui::kRowR, m_time);
         }
         ListArea(40, 130, kWidth - 80, 9 * 52.f, 52);
+        ui::ScrollThumb(vg, t, kWidth - 28, 130, 9 * 52.f - 6, float(first), 9, float(rows.size()), "mods");
         for (int r = 0; r < 9 && first + r < int(rows.size()); r++) {
             const auto& a = v.apps[size_t(rows[size_t(first + r)])];
             const float y = 130 + r * 52;
@@ -195,6 +196,7 @@ void App::DrawMods(NVGcontext* vg) {
         m_cheat_focus = std::clamp(m_cheat_focus, 0, std::max(0, n - 1));
         const int first = std::clamp(m_cheat_focus - visible + 1, 0, std::max(0, n - visible));
         if (m_mods_side == 0) ListArea(lx, 156, cw, visible * pitch, pitch);
+        ui::ScrollThumb(vg, t, lx + cw + 8, 156, visible * pitch - 6, float(first), float(visible), float(n), "cheats");
         for (int r = first; r < n && r < first + visible; r++) {
             const float y = 156 + (r - first) * pitch;
             const float in = ui::EaseOut(ui::Appear(m_more_at + 0.04 * (r - first), 0.3f));

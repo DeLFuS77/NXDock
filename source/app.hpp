@@ -509,6 +509,11 @@ private:
     // the animation pass: when the dialog, the notice, a list or a screen of More appeared
     double m_dialog_at = -100, m_notice_at = -100, m_more_at = -100, m_list_at = -100;
     ui::Glide m_glide_list, m_glide_side;
+    // the lists of the tabs, each with its own: the focus that glides (in the list, in pixels) and
+    // the scroll that follows it smoothly
+    ui::Glide m_glide_shop_scroll, m_glide_set_focus, m_glide_set_h, m_glide_set_scroll, m_glide_queue_focus;
+    ui::Glide m_glide_inst_focus, m_glide_inst_scroll, m_glide_console_focus, m_glide_console_scroll;
+    ui::Glide m_glide_prep_focus, m_glide_prep_scroll;
     int m_more_seen = -1; // the screen of More last drawn, to start its entrance
     std::vector<float> m_tile_lift; // how much each tile of More is lifted
     bool m_screen_off = false, m_lbl = false, m_screen_busy_before = false;
@@ -874,6 +879,14 @@ private:
     std::unique_ptr<InstallQueue> m_queue;
     unsigned m_queue_version = 0;
     int m_queue_focus = 0;          // row in focus on the queue screen
+    // where each job of the queue was drawn, and how far it still is from its new place: moved with
+    // L/R, finished, or scrolled, it slides there (6A of the polish); only the rows drawn are kept
+    struct RowSlide {
+        float y = 0, off = 0;
+        unsigned frame = 0;
+    };
+    std::map<int, RowSlide> m_queue_slide;
+    unsigned m_queue_frame = 0;
     // the Installed tab
     int m_installed_view = 0;       // 0: in the console, 1: this session, 2: the history
     // In the console: every game installed, and the page of one with what it has

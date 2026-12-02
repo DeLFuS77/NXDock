@@ -504,7 +504,9 @@ void App::DrawSettings(NVGcontext* vg) {
     m_settings_scroll = std::clamp(target, 0.f, std::max(0.f, list_h - (view_bottom - view_top)));
     nvgSave(vg);
     nvgScissor(vg, 0, view_top - 8, 600, view_bottom - view_top + 8);
-    const float y0 = view_top + 8 - m_settings_scroll;
+    // the rows glide to where they go, and the focus glides from row to row
+    const float shown = m_glide_set_scroll.Step(m_settings_scroll);
+    const float y0 = view_top + 8 - shown;
     int group = 0;
     for (int i = 0; i < kSettingRows; i++) {
         const float y = y0 + top_of[i];
@@ -520,14 +522,11 @@ void App::DrawSettings(NVGcontext* vg) {
                          (i == kRowHome && m_home.running_from) || (i == kRowSelfBack && !m_update_has_old) ||
                          (i == kRowReport && !linked) || (i == kRowHekate && !m_hekate_ok) || (i == kRowCrash && m_crash_count == 0);
         nvgGlobalAlpha(vg, dim ? 0.45f : 1.f);
-        Panel(vg, t, x, y, w, rh, 14);
-        if (i == m_setting) {
-            ui::Focus(vg, t, x, y, w, rh, 14, m_time);
-        }
+        Panel(vg, t, x, y, w, rh, ui::kRowR);
         // only the part in sight can be tapped
         const float hit_top = std::max(y, view_top - 8), hit_bottom = std::min(y + rh, view_bottom);
         if (hit_bottom > hit_top) {
-            AddHit(x, hit_top, w, hit_bottom - hit_top, HitKind::SettingsRow, i);
+            AddHit(x, hit_top, w, hit_bottom - hit_top, HitKind::SettingsRow, i, ui::kRowR);
         }
         const char* value = rows[i].value.c_str();
         float vsize = 16;
@@ -562,6 +561,7 @@ void App::DrawSettings(NVGcontext* vg) {
         nvgRestore(vg);
         nvgGlobalAlpha(vg, 1.f);
     }
+    ui::Focus(vg, t, x, y0 + m_glide_set_focus.Step(top_of[m_setting]), w, m_glide_set_h.Step(height(m_setting)), ui::kRowR, m_time);
     const float end_y = y0 + at;
     if (linked && !link.enabled) {
         TextBox(vg, x, end_y + 4, w, 15, t.warn, s.link_off_warning);
@@ -569,6 +569,7 @@ void App::DrawSettings(NVGcontext* vg) {
         TextBox(vg, x, end_y + 4, w, 15, t.muted, s.need_config);
     }
     nvgRestore(vg);
+    ui::ScrollThumb(vg, t, x + w + 14, view_top, view_bottom - view_top, shown, view_bottom - view_top, list_h, "settings");
 
     // on the right: the cards of Style, the help of the row in focus (S2 A), or the speed test for
     // the rows of the network; a short fade when it changes

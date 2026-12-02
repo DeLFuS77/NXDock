@@ -740,10 +740,11 @@ void App::DrawFiles(NVGcontext* vg) {
     if (!m_entries.empty()) {
         // the focus glides from row to row (3A)
         const float fy = m_glide_list.Step(kRowTop + (m_file_focus - m_file_first) * kRowPitch);
-        ui::FillRound(vg, lx, fy, lw, 44, 10, t.panel2);
-        if (!m_files_side && !m_files_noroom) ui::Focus(vg, t, lx, fy, lw, 44, 10, m_time);
+        ui::FillRound(vg, lx, fy, lw, 44, ui::kRowR, t.panel2);
+        if (!m_files_side && !m_files_noroom) ui::Focus(vg, t, lx, fy, lw, 44, ui::kRowR, m_time);
     }
     ListArea(lx, kRowTop, lw, visible * kRowPitch, kRowPitch);
+    ui::ScrollThumb(vg, t, kWidth - 14, kRowTop, visible * kRowPitch - 6, float(m_file_first), float(visible), float(m_entries.size()), "files");
     for (int r = 0; r < visible && m_file_first + r < int(m_entries.size()); r++) {
         const int i = m_file_first + r;
         const auto& e = m_entries[i];
