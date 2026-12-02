@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace nxdock::http {
 
@@ -15,6 +16,7 @@ struct Response {
     std::string body;
     std::string error; // why there was no answer
     long retry_after = 0; // seconds the app asks to wait (Retry-After), 0 when not said
+    std::string location{}; // where a redirect points (Location), for a shop's log; never followed
 };
 
 // The origin of an address, "scheme://host:port" in lower case with the port of the scheme when
@@ -46,9 +48,12 @@ Response PostJson(const std::string& url, const std::string& json, const std::st
 Response Send(const std::string& method, const std::string& url, const std::string& key, uint64_t size,
               const std::function<long(char*, size_t)>& read, const std::function<bool(uint64_t)>& progress = {},
               const char* type = "application/octet-stream");
-// Gives the body of a GET to `write` (false stops), up to `max_bytes`.
+// Gives the body of a GET to `write` (false stops), up to `max_bytes`. `headers` are added to the
+// request as whole lines ("Name: value", "Name;" for an empty one); one of them may replace the
+// User-Agent. An answer of 400 or more stops the transfer, with its code in `status`.
 Response Receive(const std::string& url, const std::string& key, uint64_t max_bytes,
-                 const std::function<bool(const char*, size_t)>& write, const std::function<bool(uint64_t)>& progress = {});
+                 const std::function<bool(const char*, size_t)>& write, const std::function<bool(uint64_t)>& progress = {},
+                 const std::vector<std::string>& headers = {});
 
 // Reads a field of a flat JSON object: a string, a number or a boolean. Enough for the
 // answers of the app, which never nest the fields NXDock reads.

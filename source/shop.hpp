@@ -35,8 +35,9 @@ struct ShopFile {
     unsigned version = 0;
 };
 
-// KeyChanged: an https shop answered with another key than the one kept the first time
-enum class ShopError { None, Encrypted, NotIndex, Auth, Network, Empty, KeyChanged };
+// KeyChanged: an https shop answered with another key than the one kept the first time;
+// Server: the shop answered with its own reason in place of the index ({"error": "…"})
+enum class ShopError { None, Encrypted, NotIndex, Auth, Network, Empty, KeyChanged, Server };
 
 // The bytes of an index to its JSON (unpacking a TINFOIL header); Encrypted or NotIndex.
 ShopError UnpackIndex(const std::string& bytes, std::string& json);
@@ -48,6 +49,25 @@ std::vector<Game> ShopGames(const std::vector<ShopFile>& files);
 // The user and password of a shop as one key for the install core (a unit separator between).
 std::string ShopKey(const ShopConfig& shop);
 
+// The headers of a request for an index (#9). Ownfoil gives its index only to the clients it
+// knows, and to anything else its web page or a redirect to its login: NXDock asks as CyberFoil
+// does, which gets the plain JSON index (Tinfoil's may come encrypted). Hauth and Uauth go
+// empty: over https Ownfoil compares Hauth with the one it keeps, and an empty one is never kept.
+// Other shops ignore them.
+const std::vector<std::string>& ShopIndexHeaders();
+// What an answer to the request for an index means: None for 200, Auth for 401 and 403 and for
+// a redirect to a login page, NotIndex for another redirect or 404, KeyChanged for an https
+// certificate that is not the one kept, Network for the rest.
+ShopError ShopStatusError(long status, const std::string& error, const std::string& location);
+// The reason a shop gives in place of an index ({"error": "…"} without "files"), on one line and
+// cut to a short text; empty when the JSON is an index.
+std::string ShopServerError(const std::string& json);
+// A line of shop.log for one request: the address without user, password or query, the code,
+// curl's reason, where a redirect points, the files read (-1: not an index) and then the start
+// of the answer. Never a password nor a header of the request.
+std::string ShopLogLine(const std::string& url, long status, const std::string& error, const std::string& location, long files,
+                        const std::string& body);
+
 // Reads a shop on a thread.
 class ShopLoader {
 public:
@@ -55,7 +75,8 @@ public:
     void Start(const ShopConfig& shop);
     bool Busy();
     // once, when it ends; `pin` the key of an https shop read the first time (to keep), or empty
-    bool Take(ShopError& error, std::vector<ShopFile>& files, std::string& pin);
+    // `message` the shop's own reason, with ShopError::Server
+    bool Take(ShopError& error, std::vector<ShopFile>& files, std::string& pin, std::string& message);
 
 private:
     std::thread m_thread;
@@ -63,7 +84,7 @@ private:
     std::mutex m_mutex;
     bool m_busy = false, m_done = false;
     ShopError m_error = ShopError::None;
-    std::string m_pin;
+    std::string m_pin, m_message;
     std::vector<ShopFile> m_files;
 };
 
