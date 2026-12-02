@@ -293,4 +293,92 @@ std::vector<Game> ShopGames(const std::vector<ShopFile>& files) {
     return out;
 }
 
+
+namespace {
+
+bool HasNoCase(const std::string& text, const char* word) {
+    return AsciiLower(text).find(word) != std::string::npos;
+}
+
+// A text of the server on one line: control bytes as spaces, spaces together, cut at `max`
+// bytes without breaking a UTF-8 letter.
+std::string OneLine(const std::string& text, size_t max) {
+    std::string out;
+    for (const char c : text) {
+        const bool space = (unsigned char)c < 0x20 || c == 0x7F || c == ' ';
+        if (space) {
+            if (!out.empty() && out.back() != ' ') out += ' ';
+            continue;
+        }
+        out += c;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    if (out.size() > max) {
+        size_t cut = max;
+        while (cut > 0 && ((unsigned char)out[cut] & 0xC0) == 0x80) cut--;
+        out.resize(cut);
+        out += "...";
+    }
+    return out;
+}
+
+// An address for the log: no user and password before the host, no query nor fragment.
+std::string LogUrl(const std::string& url) {
+    const size_t cut = url.find_first_of("?#");
+    std::string u = url.substr(0, cut);
+    const size_t scheme = u.find("://");
+    const size_t start = scheme == std::string::npos ? 0 : scheme + 3;
+    const size_t end = std::min(u.find('/', start), u.size());
+    const size_t at = u.rfind('@', end);
+    if (at != std::string::npos && at >= start && at < end) u.erase(start, at + 1 - start);
+    return cut != std::string::npos && url[cut] == '?' ? u + "?..." : u;
+}
+
+} // namespace
+
+const std::vector<std::string>& ShopIndexHeaders() {
+    // made once: the same lines for every shop
+    static const std::vector<std::string> headers = {
+        "User-Agent: cyberfoil", "Theme;", "Uid;", "Version;", "Revision;", "Language: en", "Hauth;", "Uauth;",
+    };
+    return headers;
+}
+
+ShopError ShopStatusError(long status, const std::string& error, const std::string& location) {
+    if (status == 200) return ShopError::None;
+    if (status == 401 || status == 403) return ShopError::Auth;
+    // Ownfoil, Flask and most web apps send to their login page when the request is not let in
+    if (status >= 300 && status < 400) return HasNoCase(location, "login") || HasNoCase(location, "auth") ? ShopError::Auth : ShopError::NotIndex;
+    if (status == 404) return ShopError::NotIndex;
+    // curl refused the certificate: not the key kept the first time
+    if (status == 0 && error.find("pinned") != std::string::npos) return ShopError::KeyChanged;
+    return ShopError::Network;
+}
+
+std::string ShopServerError(const std::string& json) {
+    // an index is not read twice: only an answer that names an error is
+    if (json.find("\"error\"") == std::string::npos) return {};
+    yyjson_doc* doc = yyjson_read(json.data(), json.size(), 0);
+    if (!doc) return {};
+    yyjson_val* root = yyjson_doc_get_root(doc);
+    std::string out;
+    yyjson_val* error = yyjson_obj_get(root, "error");
+    if (yyjson_is_str(error) && !yyjson_is_arr(yyjson_obj_get(root, "files"))) out = OneLine(yyjson_get_str(error), 160);
+    yyjson_doc_free(doc);
+    return out;
+}
+
+std::string ShopLogLine(const std::string& url, long status, const std::string& error, const std::string& location, long files,
+                        const std::string& body) {
+    std::string line = LogUrl(url) + " " + std::to_string(status);
+    if (!error.empty()) line += " curl: " + OneLine(error, 120);
+    if (status >= 300 && status < 400) line += " to " + (location.empty() ? std::string("?") : LogUrl(location));
+    if (files >= 0) {
+        line += " files " + std::to_string(files);
+    } else if (!body.empty()) {
+        line += " body: " + OneLine(body.substr(0, 120), 120);
+    }
+    return line;
+}
+
 } // namespace nxdock

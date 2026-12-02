@@ -9,6 +9,7 @@
 #include <zlib.h>
 #include <zstd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -87,6 +88,47 @@ int main() {
     // the pin of an https shop is kept with it
     CHECK(shops[0].pin.empty() && shops[1].pin == "sha256//abc=");
     CHECK(ShopKey(shops[0]) == std::string("me\x1fsecret") && ShopKey(shops[1]).empty());
+
+    // Ownfoil (#9): its index as it gives it to CyberFoil, a token and the name after #
+    const std::string own = R"({"success":"Welcome","files":[{"url":"/api/download/abc123#Game%20[0100000000010000][v0].nsp","size":42}]})";
+    CHECK(UnpackIndex(own, out) == ShopError::None && ShopServerError(out).empty());
+    const auto ownfiles = ParseIndex(out, "http://nas:8465/");
+    CHECK(ownfiles.size() == 1);
+    if (ownfiles.size() == 1) {
+        CHECK(ownfiles[0].url == "http://nas:8465/api/download/abc123" && ownfiles[0].title_id == 0x0100000000010000ull && ownfiles[0].size == 42);
+    }
+    // its refusals come as 200 with a reason: shown on one line, cut short
+    CHECK(ShopServerError(R"({"error":"Shop requires authentication.\nIncorrect password for user me."})") ==
+          "Shop requires authentication. Incorrect password for user me.");
+    CHECK(ShopServerError(R"({"error":"x","files":[]})").empty());
+    CHECK(ShopServerError(R"({"files":[]})").empty() && ShopServerError("not json").empty());
+    const std::string longer = ShopServerError("{\"error\":\"" + std::string(400, 'a') + "\"}");
+    CHECK(longer.size() == 163 && longer.compare(160, 3, "...") == 0);
+    // a cut never breaks a letter of UTF-8
+    const std::string accents = ShopServerError("{\"error\":\"" + std::string(159, 'a') + "\xc3\xa9\xc3\xa9\"}");
+    CHECK(accents == std::string(159, 'a') + "...");
+    // what the answer means: a user asked for, a login page, not a shop, the network
+    CHECK(ShopStatusError(200, "", "") == ShopError::None);
+    CHECK(ShopStatusError(401, "HTTP response code said error", "") == ShopError::Auth);
+    CHECK(ShopStatusError(403, "", "") == ShopError::Auth);
+    CHECK(ShopStatusError(302, "", "/login?next=%2F") == ShopError::Auth);
+    CHECK(ShopStatusError(301, "", "http://nas:8465/other/") == ShopError::NotIndex);
+    CHECK(ShopStatusError(404, "", "") == ShopError::NotIndex);
+    CHECK(ShopStatusError(0, "SSL: public key does not match pinned public key", "") == ShopError::KeyChanged);
+    CHECK(ShopStatusError(0, "Couldn't connect to server", "") == ShopError::Network);
+    CHECK(ShopStatusError(500, "", "") == ShopError::Network);
+    // the request for an index asks as CyberFoil, with an empty Hauth
+    const auto& headers = ShopIndexHeaders();
+    CHECK(std::find(headers.begin(), headers.end(), "User-Agent: cyberfoil") != headers.end());
+    CHECK(std::find(headers.begin(), headers.end(), "Hauth;") != headers.end());
+    CHECK(headers.size() == 8);
+    // the log: never the user and password of an address, nor its query
+    CHECK(ShopLogLine("http://me:secret@nas:8465/?token=x", 302, "", "http://nas:8465/login?next=%2F", -1, "<html>\n<a>") ==
+          "http://nas:8465/?... 302 to http://nas:8465/login?... body: <html> <a>");
+    CHECK(ShopLogLine("http://nas:8465/", 200, "", "", 3, "ignored") == "http://nas:8465/ 200 files 3");
+    CHECK(ShopLogLine("https://nas/", 0, "Couldn't connect", "", -1, "") == "https://nas/ 0 curl: Couldn't connect");
+    CHECK(ShopLogLine("http://nas/a@b", 200, "", "", 1, "") == "http://nas/a@b 200 files 1");
+    CHECK(ShopLogLine("http://nas/", 200, "", "", -1, std::string(300, 'x')).size() == std::string("http://nas/ 200 body: ").size() + 120);
 
     if (failures) {
         std::printf("shop_test: %d failures\n", failures);

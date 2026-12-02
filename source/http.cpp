@@ -40,23 +40,32 @@ bool AppendCapped(std::string& body, const char* data, size_t n, size_t max) {
 
 namespace {
 
-// Retry-After of a 503 that asks to come back later (the library preparing its catalog).
+// The header `name` (lower case, with its colon) of a line of headers: its value without spaces
+// and the line end, or false when the line is another header.
+bool HeaderValue(const char* data, size_t n, const char* name, size_t len, std::string& value) {
+    if (n <= len) return false;
+    for (size_t i = 0; i < len; i++) {
+        if (std::tolower(static_cast<unsigned char>(data[i])) != name[i]) return false;
+    }
+    size_t a = len, b = n;
+    while (a < b && (data[a] == ' ' || data[a] == '\t')) a++;
+    while (b > a && (data[b - 1] == '\r' || data[b - 1] == '\n' || data[b - 1] == ' ')) b--;
+    value.assign(data + a, b - a);
+    return true;
+}
+
+// Retry-After of a 503 that asks to come back later (the library preparing its catalog), and
+// Location of a redirect (a shop that sends to its login page), kept for the shop's log.
 size_t OnHeader(char* data, size_t size, size_t count, void* user) {
     auto* r = static_cast<Response*>(user);
     const size_t n = size * count;
-    static constexpr char kName[] = "retry-after:";
-    if (n > sizeof(kName) - 1) {
-        bool match = true;
-        for (size_t i = 0; i < sizeof(kName) - 1; i++) {
-            if (std::tolower(static_cast<unsigned char>(data[i])) != kName[i]) {
-                match = false;
-                break;
-            }
-        }
-        if (match) {
-            const long v = std::strtol(std::string(data + sizeof(kName) - 1, n - (sizeof(kName) - 1)).c_str(), nullptr, 10);
-            r->retry_after = std::clamp(v, 0L, 120L);
-        }
+    static constexpr char kRetry[] = "retry-after:", kLocation[] = "location:";
+    std::string value;
+    if (HeaderValue(data, n, kRetry, sizeof(kRetry) - 1, value)) {
+        const long v = std::strtol(value.c_str(), nullptr, 10);
+        r->retry_after = std::clamp(v, 0L, 120L);
+    } else if (HeaderValue(data, n, kLocation, sizeof(kLocation) - 1, value)) {
+        r->location = value.substr(0, 256);
     }
     return n;
 }
@@ -169,15 +178,22 @@ CURL* Prepare(const std::string& url, const std::string& key) {
     return curl;
 }
 
-Response Finish(CURL* curl, CURLcode res) {
+Response NoCurl() {
     Response r;
+    r.error = "curl";
+    return r;
+}
+
+void Finish(CURL* curl, CURLcode res, Response& r) {
     if (res == CURLE_OK) {
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &r.status);
     } else {
         r.error = curl_easy_strerror(res);
+        // a 4xx or 5xx that ended the transfer: its code is the answer (401 and 403 ask for a
+        // user); any other failure stays without one, even after a 200 (a transfer cut halfway)
+        if (res == CURLE_HTTP_RETURNED_ERROR) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &r.status);
     }
     curl_easy_cleanup(curl);
-    return r;
 }
 
 } // namespace
@@ -196,7 +212,7 @@ void SplitKey(const std::string& key, std::string& user, std::string& pass) {
 Response Send(const std::string& method, const std::string& url, const std::string& key, uint64_t size,
               const std::function<long(char*, size_t)>& read, const std::function<bool(uint64_t)>& progress, const char* type) {
     CURL* curl = Prepare(url, key);
-    if (!curl) return {0, {}, "curl"};
+    if (!curl) return NoCurl();
     std::string body;
     Stream s;
     s.read = &read;
@@ -218,15 +234,18 @@ Response Send(const std::string& method, const std::string& url, const std::stri
     }
     const CURLcode res = curl_easy_perform(curl);
     curl_slist_free_all(headers);
-    Response r = Finish(curl, res);
+    Response r;
+    Finish(curl, res, r);
     r.body = std::move(body);
     return r;
 }
 
 Response Receive(const std::string& url, const std::string& key, uint64_t max_bytes,
-                 const std::function<bool(const char*, size_t)>& write, const std::function<bool(uint64_t)>& progress) {
+                 const std::function<bool(const char*, size_t)>& write, const std::function<bool(uint64_t)>& progress,
+                 const std::vector<std::string>& headers) {
     CURL* curl = Prepare(url, key);
-    if (!curl) return {0, {}, "curl"};
+    if (!curl) return NoCurl();
+    Response r;
     Stream s;
     s.write = &write;
     s.progress = &progress;
@@ -234,7 +253,14 @@ Response Receive(const std::string& url, const std::string& key, uint64_t max_by
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, OnWrite);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &s);
     curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
-    return Finish(curl, curl_easy_perform(curl));
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, OnHeader);
+    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &r);
+    curl_slist* list = nullptr;
+    for (const auto& h : headers) list = curl_slist_append(list, h.c_str());
+    if (list) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, list);
+    Finish(curl, curl_easy_perform(curl), r);
+    curl_slist_free_all(list);
+    return r;
 }
 
 std::string Origin(const std::string& url) {

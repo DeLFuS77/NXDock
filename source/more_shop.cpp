@@ -96,8 +96,8 @@ void App::FollowShop() {
     if (!m_shop_loader) return;
     ShopError error;
     std::vector<ShopFile> files;
-    std::string pin;
-    if (!m_shop_loader->Take(error, files, pin)) return;
+    std::string pin, message;
+    if (!m_shop_loader->Take(error, files, pin, message)) return;
     // the key of an https shop, the first time it opened: kept with the shop, for the address it
     // opened by (the one at home or the one away)
     if (!pin.empty() && m_shop_opening >= 0 && m_shop_opening < int(m_shops.size())) {
@@ -126,6 +126,8 @@ void App::FollowShop() {
             case ShopError::Network: e = {m.e_network_t, m.e_network_w, m.e_network_d, {}}; break;
             case ShopError::Empty: e = {m.e_shop_empty, {}, m.e_shop_bad_d, {}}; break;
             case ShopError::KeyChanged: e = {m.e_shop_key_t, m.e_shop_key_w, m.e_shop_key_d, {}}; break;
+            // the shop's own words (#9): Ownfoil says why it does not let NXDock in
+            case ShopError::Server: e = {m.e_shop_server_t, message, m.e_shop_server_d, {}}; break;
             default: e = {m.e_shop_bad_t, m.e_shop_bad_w, m.e_shop_bad_d, {}}; break;
         }
         OpenDialog(DialogKind::VaultError);
