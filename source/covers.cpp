@@ -208,6 +208,15 @@ int Covers::Get(const std::string& path) {
     return 0;
 }
 
+int Covers::Peek(const std::string& path) {
+    if (path.empty()) return 0;
+    std::lock_guard lock(m_mutex);
+    const auto it = m_images.find(path);
+    if (it == m_images.end() || !it->second) return 0;
+    m_used[path] = m_frame;
+    return it->second;
+}
+
 int Covers::Upload(NVGcontext* vg) {
     {
         std::lock_guard lock(m_mutex);

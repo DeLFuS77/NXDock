@@ -509,6 +509,11 @@ private:
     // the animation pass: when the dialog, the notice, a list or a screen of More appeared
     double m_dialog_at = -100, m_notice_at = -100, m_more_at = -100, m_list_at = -100;
     ui::Glide m_glide_list, m_glide_side;
+    // the lists of the tabs, each with its own: the focus that glides (in the list, in pixels) and
+    // the scroll that follows it smoothly
+    ui::Glide m_glide_shop_scroll, m_glide_set_focus, m_glide_set_h, m_glide_set_scroll, m_glide_queue_focus;
+    ui::Glide m_glide_inst_focus, m_glide_inst_scroll, m_glide_console_focus, m_glide_console_scroll;
+    ui::Glide m_glide_prep_focus, m_glide_prep_scroll;
     int m_more_seen = -1; // the screen of More last drawn, to start its entrance
     std::vector<float> m_tile_lift; // how much each tile of More is lifted
     bool m_screen_off = false, m_lbl = false, m_screen_busy_before = false;
@@ -748,8 +753,9 @@ private:
     bool m_list_drag = false;
     int m_drag_steps = 0, m_drag_pending = 0;
 
-    void AddHit(float x, float y, float w, float h, HitKind kind, int index = 0) {
-        m_hits.push_back({{x, y, w, h, 0}, kind, index});
+    // r: the corner of what is drawn there, which the wave of a finger follows
+    void AddHit(float x, float y, float w, float h, HitKind kind, int index = 0, float r = 10) {
+        m_hits.push_back({{x, y, w, h, 0, r}, kind, index});
     }
     void AddHints(const std::vector<ui::HitRect>& rects);
 
@@ -873,6 +879,14 @@ private:
     std::unique_ptr<InstallQueue> m_queue;
     unsigned m_queue_version = 0;
     int m_queue_focus = 0;          // row in focus on the queue screen
+    // where each job of the queue was drawn, and how far it still is from its new place: moved with
+    // L/R, finished, or scrolled, it slides there (6A of the polish); only the rows drawn are kept
+    struct RowSlide {
+        float y = 0, off = 0;
+        unsigned frame = 0;
+    };
+    std::map<int, RowSlide> m_queue_slide;
+    unsigned m_queue_frame = 0;
     // the Installed tab
     int m_installed_view = 0;       // 0: in the console, 1: this session, 2: the history
     // In the console: every game installed, and the page of one with what it has
@@ -1005,6 +1019,15 @@ private:
     int m_installed_focus = 0;
     std::vector<HistoryEntry> m_history;
     unsigned m_history_version = ~0u;
+    // the cover path of each entry of the history, from the games of the library (7A of the polish)
+    std::vector<std::string> m_history_cover;
+    unsigned m_history_cover_epoch = ~0u, m_history_cover_version = ~0u;
+    void HistoryCovers();
+    // Installed: the pill of the view that glides, and the view that comes in from its side
+    ui::Glide m_inst_chip_x, m_inst_chip_w;
+    int m_inst_view_shown = -1;
+    float m_inst_view_dir = 1, m_view_alpha = 1;
+    double m_inst_view_at = -100;
     // the question shown over everything, if any
     enum class DialogKind { None, Nand, Undo, ClearHistory, HistoryInfo, UpdateAll, Verify, Push, Share, Where, Risk, PreCheck, MtpNand, VaultRestore, VaultError, SaveCopyAsk, ModsAsk, Versions, Downgrade, WebCancel, Resume, CompressGo, CompressUndo, CompressInfo, CompressDone, CompressStop, SpaceClean, SpaceArchive, SpaceMove, SpaceCard, SpaceDump, ShopRemove, ConsoleRemove, Reinstall, Preflight, DlcNeeds, QueueCancel, Quit, Forget, ResumeDiscard, HomeAdd, HomeRemove,
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete,
@@ -1288,6 +1311,10 @@ private:
     std::string m_finish_cover, m_finish_key, m_finish_name;
     // 14A: the shape of the library while it is read the first time
     void DrawSkeleton(NVGcontext* vg, const char* line, float frac, bool known);
+    // rows of a list being read (the console), as the skeleton of the Library, with `line` under them
+    void DrawSkeletonRows(NVGcontext* vg, float top, float pitch, int rows, const char* line);
+    // the short notice above the hint bar (Notice), in the tabs and in the wizard alike
+    void DrawNotice(NVGcontext* vg);
     // 15A: what a finger presses sinks and a wave comes out of the finger
     ui::HitRect m_press_rect{};
     HitKind m_press_kind = HitKind::Button;

@@ -168,10 +168,10 @@ void App::DrawCard(NVGcontext* vg) {
         nvgTranslate(vg, (1 - in) * 20, 0);
         nvgGlobalAlpha(vg, in);
         if (i == m_card_focus) {
-            ui::FillRound(vg, rx + 6, y, rw - 12, kCardRow - 4, 8, t.panel2);
-            ui::Focus(vg, t, rx + 6, y, rw - 12, kCardRow - 4, 8, m_time);
+            ui::FillRound(vg, rx + 6, y, rw - 12, kCardRow - 4, ui::kRowR, t.panel2);
+            ui::Focus(vg, t, rx + 6, y, rw - 12, kCardRow - 4, ui::kRowR, m_time);
         }
-        AddHit(rx + 6, y - 1, rw - 12, kCardRow, HitKind::CardRow, i);
+        AddHit(rx + 6, y - 1, rw - 12, kCardRow, HitKind::CardRow, i, ui::kRowR);
         draw::TickBox(vg, t, rx + 18, y + 21, m_card_pick[size_t(i)], "card:" + std::to_string(i));
         const std::string label = ContentLabel(c, m_card.app);
         nvgSave(vg);

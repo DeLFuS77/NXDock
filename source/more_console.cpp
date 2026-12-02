@@ -82,9 +82,9 @@ void Paragraph(NVGcontext* vg, float x, float y, float w, float size, NVGcolor c
 }
 
 float Tag(NVGcontext* vg, float x, float cy, const char* text, NVGcolor color) {
-    const float w = ui::TextWidth(vg, 12, text) + 14;
+    const float w = ui::TextWidth(vg, 13, text) + 14;
     ui::StrokeRound(vg, x, cy - 9, w, 18, 9, color, 1.f);
-    ui::Text(vg, x + w / 2, cy, 12, color, text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    ui::Text(vg, x + w / 2, cy, 13, color, text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
     return x + w + 8;
 }
 
@@ -202,13 +202,12 @@ void App::DrawConsole(NVGcontext* vg, const Space::View& raw) {
     const Space::View all = ConsoleApps(raw); // the counts of the filters, of what is listed
     const Space::View v = ConsoleViewOf(all);  // made from it: one copy of the list less per frame
     if (!v.scanned) {
-        ui::Spinner(vg, kWidth / 2, 320, 14, t.work, m_time);
-        ui::Text(vg, kWidth / 2, 366, 18, t.muted, m.ic_reading, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        DrawSkeletonRows(vg, 148, 72, 6, m.ic_reading);
         ui::HintBar(vg, t, nullptr, {{Glyphs(), s.view_switch, HidNpadButton_ZR}, {ui::glyph::B, s.back, HidNpadButton_B}}, m_hint_rects);
         return;
     }
     if (all.apps.empty()) {
-        ui::Text(vg, kWidth / 2, 340, 20, t.muted, m.ic_empty, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        ui::EmptyState(vg, t, kWidth / 2, 300, m.ic_empty, m.ic_empty_hint, std::max(m_tab_at, m_inst_view_at));
         ui::HintBar(vg, t, nullptr, {{Glyphs(), s.view_switch, HidNpadButton_ZR}, {ui::glyph::B, s.back, HidNpadButton_B}}, m_hint_rects);
         return;
     }
@@ -286,19 +285,28 @@ void App::DrawConsole(NVGcontext* vg, const Space::View& raw) {
     const int visible = 7;
     ListArea(48, top, kWidth - 96, visible * pitch, pitch);
     const int first = std::clamp(m_console_focus - visible / 2, 0, std::max(0, int(v.apps.size()) - visible));
-    for (int r = first; r < int(v.apps.size()) && r < first + visible; r++) {
+    // the list scrolls smoothly and the focus glides from row to row (2A of the polish)
+    const float scroll = m_glide_console_scroll.Step(first * pitch);
+    const int from = std::max(0, int(scroll / pitch));
+    nvgSave(vg);
+    nvgScissor(vg, 0, top - 10, kWidth, visible * pitch + 4);
+    {
+        const float fy = top + m_glide_console_focus.Step(m_console_focus * pitch) - scroll;
+        const float in = ui::EaseOut(ui::Appear(m_console_list_at + 0.04 * (m_console_focus - first), 0.3f));
+        nvgGlobalAlpha(vg, in);
+        ui::FillRound(vg, 48, fy, kWidth - 96, pitch - 6, ui::kRowR, t.panel2);
+        ui::Focus(vg, t, 48, fy, kWidth - 96, pitch - 6, ui::kRowR, m_time);
+        nvgGlobalAlpha(vg, 1.f);
+    }
+    for (int r = from; r < int(v.apps.size()) && r <= from + visible; r++) {
         const InstalledApp& a = v.apps[size_t(r)];
-        const float y = top + (r - first) * pitch;
+        const float y = top + r * pitch - scroll;
         // the rows come in one after another, after a new order or a filter
-        const float in = ui::EaseOut(ui::Appear(m_console_list_at + 0.04 * (r - first), 0.3f));
+        const float in = ui::EaseOut(ui::Appear(m_console_list_at + 0.04 * (r - from), 0.3f));
         nvgSave(vg);
         nvgTranslate(vg, -(1 - in) * 24, 0);
-        if (r == m_console_focus) {
-            nvgGlobalAlpha(vg, in);
-            ui::FillRound(vg, 48, y, kWidth - 96, pitch - 6, 12, t.panel2);
-            ui::Focus(vg, t, 48, y, kWidth - 96, pitch - 6, 12, m_time);
-        }
-        AddHit(48, y, kWidth - 96, pitch - 6, HitKind::InstalledRow, r);
+        const float hy = std::max(y, top), hb = std::min(y + pitch - 6, top + visible * pitch);
+        if (hb > hy) AddHit(48, hy, kWidth - 96, hb - hy, HitKind::InstalledRow, r, ui::kRowR);
         const Game* g = LibraryGame(a.app_id);
         int image = g && !g->cover.empty() ? m_covers.Get(g->cover) : 0;
         if (!image) image = m_covers.Get(IconPath(a.app_id));
@@ -363,6 +371,8 @@ void App::DrawConsole(NVGcontext* vg, const Space::View& raw) {
         nvgGlobalAlpha(vg, 1.f);
         nvgRestore(vg);
     }
+    nvgRestore(vg);
+    ui::ScrollThumb(vg, t, kWidth - 38, top, visible * pitch - 6, scroll, visible * pitch, float(v.apps.size()) * pitch, "console");
     // the names still being read, on a big list
     char left[160] = "";
     PickedText(v, left, sizeof(left));
@@ -484,12 +494,12 @@ void App::DrawConsoleGrid(NVGcontext* vg, const Space::View& v, bool library) {
         for (const auto& ct : a.contents) newer = newer || NeedsNewer(a, ct);
         float by = y + 10;
         const auto badge = [&](const char* text, NVGcolor color) {
-            const float w = std::min(cover - 16, ui::TextWidth(vg, 11, text) + 14);
+            const float w = std::min(cover - 16, ui::TextWidth(vg, 13, text) + 14);
             ui::FillRound(vg, x + 8, by, w, 18, 9, nvgRGBAf(0, 0, 0, 0.7f));
             ui::StrokeRound(vg, x + 8, by, w, 18, 9, color, 1.f);
             nvgSave(vg);
             nvgIntersectScissor(vg, x + 8, by, w, 18);
-            ui::Text(vg, x + 8 + w / 2, by + 9, 11, color, text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            ui::Text(vg, x + 8 + w / 2, by + 9, 13, color, text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgRestore(vg);
             by += 22;
         };

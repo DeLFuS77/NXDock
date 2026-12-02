@@ -191,11 +191,21 @@ void App::DrawShops(NVGcontext* vg) {
     draw::Box(vg, 48, 124, kWidth - 96, 14, t.muted, m.sh_note);
     const int rows = int(m_shops.size()) + 1; // the last row adds one
     m_shop_focus = std::clamp(m_shop_focus, 0, rows - 1);
-    for (int i = 0; i < rows && i < 8; i++) {
-        const float y = 160 + i * 64;
-        draw::Panel(vg, t, 48, y, kWidth - 96, 56, 12);
-
-        AddHit(48, y, kWidth - 96, 56, HitKind::ShopRow, i);
+    // as many rows as fit above the hint bar; the list scrolls smoothly to keep the focus in sight
+    const float top = 160, pitch = 64;
+    const int visible = 7;
+    const int first = std::clamp(m_shop_focus - visible + 1, 0, std::max(0, rows - visible));
+    const float scroll = m_glide_shop_scroll.Step(first * pitch);
+    ListArea(48, top, kWidth - 96, visible * pitch, pitch);
+    nvgSave(vg);
+    nvgScissor(vg, 0, top - 12, kWidth, visible * pitch + 8);
+    const int from = std::max(0, int(scroll / pitch));
+    for (int i = from; i < rows && i <= from + visible; i++) {
+        const float y = top + i * pitch - scroll;
+        draw::Panel(vg, t, 48, y, kWidth - 96, 56, ui::kRowR);
+        // only the part in sight can be tapped
+        const float hy = std::max(y, top - 4), hb = std::min(y + 56, top + visible * pitch);
+        if (hb > hy) AddHit(48, hy, kWidth - 96, hb - hy, HitKind::ShopRow, i, ui::kRowR);
         if (i == int(m_shops.size())) {
             ui::Text(vg, 76, y + 28, 22, t.work, "+", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             ui::Text(vg, 100, y + 20, 17, t.text, m.sh_add);
@@ -212,8 +222,10 @@ void App::DrawShops(NVGcontext* vg) {
         }
     }
     // the focus glides over the rows
-    ui::Focus(vg, t, 48, m_glide_list.Step(160 + m_shop_focus * 64.f), kWidth - 96, 56, 12, m_time);
-    if (m_shops.empty()) draw::Box(vg, 48, 240, kWidth - 96, 15, t.muted, m.sh_none);
+    ui::Focus(vg, t, 48, top + m_glide_list.Step(m_shop_focus * pitch) - scroll, kWidth - 96, 56, ui::kRowR, m_time);
+    nvgRestore(vg);
+    ui::ScrollThumb(vg, t, kWidth - 36, top, visible * pitch - 8, scroll, visible * pitch, rows * pitch, "shops");
+    if (m_shops.empty()) ui::EmptyState(vg, t, kWidth / 2, 380, m.sh_empty, m.sh_none, m_tab_at);
     std::vector<ui::Hint> hints;
     if (m_shop_focus < int(m_shops.size())) {
         hints.push_back({ui::glyph::A, m.open, HidNpadButton_A});

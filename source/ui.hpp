@@ -36,7 +36,8 @@ struct Hint {
 // A place on screen that answers to touch, in 1280x720 coordinates.
 struct HitRect {
     float x, y, w, h;
-    u64 button; // pressed when tapped (0: the caller decides)
+    u64 button;    // pressed when tapped (0: the caller decides)
+    float r = 10;  // the corner of what is drawn there, for the wave of a finger
     bool Contains(float px, float py) const { return px >= x && px < x + w && py >= y && py < y + h; }
 };
 
@@ -64,6 +65,9 @@ void Brand(NVGcontext* vg, float x, float y, float s, float card = 1, float bar 
 // `inside` between its back and its front, cut at the slot (10A); `bar` lights its bar.
 void Dock(NVGcontext* vg, float x, float y, float s, float bar, void (*inside)(NVGcontext*, void*), void* data);
 
+// The corners of the interface: a row of a list (its panel, its focus and its press), and a panel.
+inline constexpr float kRowR = 12, kPanelR = 14;
+
 void FillRound(NVGcontext* vg, float x, float y, float w, float h, float r, NVGcolor c);
 void StrokeRound(NVGcontext* vg, float x, float y, float w, float h, float r, NVGcolor c, float width);
 
@@ -86,6 +90,17 @@ void Cover(NVGcontext* vg, const Theme& t, float x, float y, float s, unsigned r
            const char* format, bool installed, bool update, float radius = 10.f, int image = 0);
 
 void Spinner(NVGcontext* vg, float cx, float cy, float r, NVGcolor c, double time);
+
+// The thumb of a list that does not fit (one rounded bar, thin, at x in [y, y + h]): `first` of
+// `total` with `visible` of them in sight, in any unit (rows or pixels). Lit in the blue of work for
+// a moment while the list moves, then back to grey; nothing when everything fits. `key` names the
+// list (a few are remembered, without allocating), so each one knows when it moved.
+void ScrollThumb(NVGcontext* vg, const Theme& t, float x, float y, float h, float first, float visible, float total, const char* key);
+
+// An empty list (4A of the polish): the dock in the blue of work, with the outline of a game in
+// violet that comes down into it and settles (with full animations it floats a little after), a
+// title and a line of help under it, centred on cx. Still without animations. Few strokes.
+void EmptyState(NVGcontext* vg, const Theme& t, float cx, float cy, const char* title, const char* hint, double since);
 void CheckMark(NVGcontext* vg, float cx, float cy, float s, NVGcolor c, float width);
 
 // Draws the bar on top; `tabs` receives the area of each tab (the full bar height, easy to tap).

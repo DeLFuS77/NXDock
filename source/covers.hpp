@@ -29,6 +29,8 @@ public:
     void Stop();
     // The image of a cover, or 0 while it is not ready (asking for it puts it in the line).
     int Get(const std::string& path);
+    // The image of a cover only if it is already made, without asking for it (0 otherwise).
+    int Peek(const std::string& path);
     // True while a cover is still on its way (not yet fetched, or fetched again after a failure).
     bool Loading(const std::string& path);
     // True when there is no cover for it: no address, or the library has none.

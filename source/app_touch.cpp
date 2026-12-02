@@ -710,7 +710,7 @@ void App::DrawTouchFeedback(NVGcontext* vg) {
         // nothing pressed, or its wave is gone
     } else {
         ui::HitRect r = m_press_rect;
-        float radius = 10;
+        float radius = r.r; // the corner of what was pressed
         if (m_press_kind == HitKind::Cover) {
             // the cover itself, not the gap around it
             r.x += kGridGap / 2;

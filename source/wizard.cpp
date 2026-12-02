@@ -59,7 +59,8 @@ void StepPicture(NVGcontext* vg, int step, float cx, float cy, double time) {
     nvgLineJoin(vg, NVG_ROUND);
     switch (step) {
         case 0: {
-            const float twinkle = 0.85f + 0.15f * float(std::sin(time * 2.2));
+            // it twinkles only with full animations (a gleam is a shimmer)
+            const float twinkle = ui::Lively() ? 0.85f + 0.15f * float(std::sin(time * 2.2)) : 1.f;
             Sparkle(vg, cx - 8, cy + 6, 46 * twinkle);
             Sparkle(vg, cx + 38, cy - 34, 18 / twinkle);
             Sparkle(vg, cx + 34, cy + 40, 11);
@@ -106,7 +107,8 @@ void StepPicture(NVGcontext* vg, int step, float cx, float cy, double time) {
             // a bell that swings a little
             nvgSave(vg);
             nvgTranslate(vg, cx, cy - 40);
-            nvgRotate(vg, 0.12f * float(std::sin(time * 3)));
+            const float swing = ui::Lively() ? 0.12f : ui::Still() ? 0.f : 0.05f;
+            nvgRotate(vg, swing * float(std::sin(time * 3)));
             nvgBeginPath(vg);
             nvgMoveTo(vg, -38, 52);
             nvgBezierTo(vg, -30, 40, -30, 30, -30, 14);
@@ -492,7 +494,7 @@ void App::DrawWizard(NVGcontext* vg) {
     // the picture: a soft gradient, an orbit of dots, the blob with the picture of the step
     nvgBeginPath(vg);
     nvgRect(vg, 0, 0, kArtW, 664);
-    nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, kArtW, 664, nvgLerpRGBA(t.bg, t.work, 0.22f), nvgLerpRGBA(t.bg, Hex(0x6a4ae0), 0.26f)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, kArtW, 664, nvgLerpRGBA(t.bg, t.work, 0.22f), nvgLerpRGBA(t.bg, t.violet, 0.26f)));
     nvgFill(vg);
     NVGcolor glow = t.work;
     glow.a = 0.35f;
@@ -503,14 +505,17 @@ void App::DrawWizard(NVGcontext* vg) {
     nvgRect(vg, 0, 0, kArtW, 664);
     nvgFillPaint(vg, nvgRadialGradient(vg, acx - 30, acy - 40, 20, 260, glow, clear));
     nvgFill(vg);
-    for (int i = 0; i < 36; i++) {
-        const float a = float(i) * 6.2831853f / 36 + float(m_time * 0.15);
-        nvgBeginPath(vg);
+    // the orbit: 18 dots, every third one bigger, in one path; it turns slowly with full
+    // animations, slower with gentle ones and stays still without them
+    const float turn = ui::Lively() ? float(m_time * 0.15) : ui::Still() ? 0.f : float(m_time * 0.06);
+    nvgBeginPath(vg);
+    for (int i = 0; i < 18; i++) {
+        const float a = float(i) * 6.2831853f / 18 + turn;
         nvgCircle(vg, acx + std::cos(a) * 150, acy + std::sin(a) * 150, i % 3 == 0 ? 2.6f : 1.6f);
-        nvgFillColor(vg, nvgRGBAf(1, 1, 1, 0.35f));
-        nvgFill(vg);
     }
-    const float bob = 6 * float(std::sin(m_time * 1.6));
+    nvgFillColor(vg, nvgRGBAf(1, 1, 1, 0.35f));
+    nvgFill(vg);
+    const float bob = (ui::Lively() ? 6.f : ui::Still() ? 0.f : 3.f) * float(std::sin(m_time * 1.6));
     const float bs = 190 * (0.92f + 0.08f * in);
     nvgBeginPath(vg);
     nvgRoundedRect(vg, acx - bs / 2 - 6, acy - bs / 2 + 22 + bob, bs + 12, bs, bs * 0.46f);
@@ -518,7 +523,7 @@ void App::DrawWizard(NVGcontext* vg) {
     nvgFill(vg);
     nvgBeginPath(vg);
     nvgRoundedRect(vg, acx - bs / 2, acy - bs / 2 + bob, bs, bs, bs * 0.46f);
-    nvgFillPaint(vg, nvgLinearGradient(vg, acx - bs / 2, acy - bs / 2, acx + bs / 2, acy + bs / 2, t.work, Hex(0x6a4ae0)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, acx - bs / 2, acy - bs / 2, acx + bs / 2, acy + bs / 2, t.work, t.violet));
     nvgFill(vg);
     nvgGlobalAlpha(vg, in);
     StepPicture(vg, m_wiz_step, acx, acy + bob, m_time);
@@ -604,12 +609,9 @@ void App::DrawWizard(NVGcontext* vg) {
             nvgRestore(vg);
             if (it.kind == WizKind::Toggle) {
                 // a switch on the right
-                const float sw = 46, sh = 26, sx = x + iw - 18 - sw, sy = iy + (ih - sh) / 2;
-                ui::FillRound(vg, sx, sy, sw, sh, sh / 2, it.on ? t.work : t.line);
-                nvgBeginPath(vg);
-                nvgCircle(vg, it.on ? sx + sw - 13 : sx + 13, sy + 13, 10);
-                nvgFillColor(vg, it.on ? t.on_work : nvgRGB(255, 255, 255));
-                nvgFill(vg);
+                char key[24];
+                std::snprintf(key, sizeof(key), "wiz%d", gi * 100 + ii);
+                draw::Toggle(vg, t, x + iw - 18 - 52, iy + ih / 2, it.on, key);
             } else if (it.kind == WizKind::Action) {
                 ui::Text(vg, x + iw - 18, iy + ih / 2, 15, t.work, it.sub.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
             }
@@ -725,7 +727,8 @@ void App::DrawTour(NVGcontext* vg) {
     nvgPathWinding(vg, NVG_HOLE);
     nvgFillColor(vg, nvgRGBAf(0, 0, 0, 0.6f));
     nvgFill(vg);
-    const float pulse = 0.7f + 0.3f * float(std::sin(m_time * 4));
+    const float swing = ui::Lively() ? 0.3f : ui::Still() ? 0.f : 0.12f;
+    const float pulse = (1.f - swing) + swing * float(std::sin(m_time * 4));
     NVGcolor ring = t.work;
     ring.a = pulse;
     ui::StrokeRound(vg, x - 3, y - 3, w + 6, h + 6, 22, ring, 3);

@@ -444,15 +444,16 @@ void App::DrawPicker(NVGcontext* vg, const Space::View& v) {
     unsigned long long marked = 0;
     if (!m_pick_rows.empty()) {
         const float fy = m_glide_list.Step(top + (m_pick_focus - m_pick_first) * pitch);
-        ui::FillRound(vg, 40, fy, kWidth - 80, 46, 10, t.panel2);
-        ui::Focus(vg, t, 40, fy, kWidth - 80, 46, 10, m_time);
+        ui::FillRound(vg, 40, fy, kWidth - 80, 46, ui::kRowR, t.panel2);
+        ui::Focus(vg, t, 40, fy, kWidth - 80, 46, ui::kRowR, m_time);
     }
     ListArea(40, top, kWidth - 80, rows * pitch, pitch);
+    ui::ScrollThumb(vg, t, kWidth - 28, top, rows * pitch - 6, float(m_pick_first), float(rows), float(m_pick_rows.size()), "pick");
     for (int r = 0; r < rows && m_pick_first + r < int(m_pick_rows.size()); r++) {
         const int i = m_pick_first + r;
         const auto& a = v.apps[size_t(m_pick_rows[size_t(i)].first)];
         const float y = top + r * pitch, cy = y + 23;
-        AddHit(40, y, kWidth - 80, 46, HitKind::PickRow, i);
+        AddHit(40, y, kWidth - 80, pitch, HitKind::PickRow, i); // the whole row: 48 px or more for a finger
         float x = 56;
         if (m_pick_kind == 0) {
             draw::TickBox(vg, t, x, cy, m_pick_marks[size_t(i)], "pick:" + std::to_string(a.app_id));
@@ -831,6 +832,7 @@ void App::DrawTickets(NVGcontext* vg) {
     if (m_ticket_focus < m_ticket_first) m_ticket_first = m_ticket_focus;
     if (m_ticket_focus >= m_ticket_first + rows) m_ticket_first = m_ticket_focus - rows + 1;
     ListArea(48, top, kWidth - 96, rows * pitch, pitch);
+    ui::ScrollThumb(vg, t, kWidth - 38, top, rows * pitch - 6, float(m_ticket_first), float(rows), float(m_tickets.size()), "tickets");
     for (int r = 0; r < rows && m_ticket_first + r < int(m_tickets.size()); r++) {
         const int i = m_ticket_first + r;
         const TicketRow& row = m_tickets[size_t(i)];

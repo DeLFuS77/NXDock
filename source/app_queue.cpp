@@ -783,8 +783,8 @@ void App::DrawQueue(NVGcontext* vg) {
     const auto& s = Tr();
     const auto& rows = QueueRows();
     if (rows.empty()) {
-        ui::Text(vg, kWidth / 2, 320, 22, t.text, s.queue_empty, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        ui::Text(vg, kWidth / 2, 356, 16, t.muted, s.queue_empty_hint, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        m_queue_slide.clear();
+        ui::EmptyState(vg, t, kWidth / 2, 300, s.queue_empty, s.queue_empty_hint, m_tab_at);
         ui::HintBar(vg, t, nullptr, {{ui::glyph::B, s.back, HidNpadButton_B}}, m_hint_rects);
         return;
     }
@@ -959,6 +959,8 @@ void App::DrawQueue(NVGcontext* vg) {
     const int skip = std::max(0, focus_in_list - visible + 1);
     bool shown_waiting = false, shown_done = false;
     int drawn = 0;
+    float focus_y = -1;
+    m_queue_frame++;
     for (int r = first_row; r < int(rows.size()); r++) {
         const InstallJob& j = rows[r];
         if (r - first_row < skip) {
@@ -981,13 +983,22 @@ void App::DrawQueue(NVGcontext* vg) {
         if (y + 44 > list_bottom) {
             break;
         }
-        if (r == m_queue_focus) {
-            ui::Focus(vg, t, 54, y - 5, kWidth - 108, 54, 10, m_time);
-        }
-        AddHit(54, y - 5, kWidth - 108, 54, HitKind::QueueRow, r);
+        if (r == m_queue_focus) focus_y = y - 5; // drawn over the rows, gliding
+        AddHit(54, y - 5, kWidth - 108, 54, HitKind::QueueRow, r, ui::kRowR);
+        // the row slides from where it was drawn last frame to its new place
+        RowSlide& slide = m_queue_slide[j.id];
+        if (slide.frame + 1 == m_queue_frame && slide.y != y) slide.off += slide.y - y;
+        slide.off = ui::Still() ? 0.f : slide.off * (ui::Lively() ? 0.78f : 0.6f);
+        if (std::fabs(slide.off) < 0.5f) slide.off = 0;
+        slide.y = y;
+        slide.frame = m_queue_frame;
+        nvgSave(vg);
+        nvgTranslate(vg, 0, slide.off);
+        // a game that waits: its cover dimmed, its text as readable as the rest
         nvgGlobalAlpha(vg, waiting ? 0.55f : 1.f);
         ui::Cover(vg, t, 62, y, 44, PlaceholderColor(j.color_key), Initial(j.game).c_str(), nullptr, false, false, 8, m_covers.Get(j.cover));
         CoverLoading(vg, 62, y, 44, j.cover);
+        nvgGlobalAlpha(vg, 1.f);
         nvgSave(vg);
         nvgScissor(vg, 122, y, 600, 44);
         ui::Marquee(vg, 122, y + 22, 590, 17, t.text, FileLabel(j).c_str(), m_time);
@@ -1043,9 +1054,16 @@ void App::DrawQueue(NVGcontext* vg) {
             default: break;
         }
         nvgGlobalAlpha(vg, 1.f);
+        nvgRestore(vg);
         y += pitch;
         drawn++;
     }
+    for (auto it = m_queue_slide.begin(); it != m_queue_slide.end();) {
+        it = it->second.frame != m_queue_frame ? m_queue_slide.erase(it) : std::next(it);
+    }
+    if (focus_y >= 0) ui::Focus(vg, t, 54, m_glide_queue_focus.Step(focus_y), kWidth - 108, 54, ui::kRowR, m_time);
+    ui::ScrollThumb(vg, t, kWidth - 38, list_top, list_bottom - list_top - 10, float(skip), float(visible),
+                    float(int(rows.size()) - first_row), "queue");
 
     const InstallJob& f = rows[m_queue_focus];
     std::vector<ui::Hint> hints;

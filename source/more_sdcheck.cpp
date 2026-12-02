@@ -255,8 +255,9 @@ void App::DrawSdCheck(NVGcontext* vg) {
         if (next <= read) c = t.ok;
         const bool now = v.running && ((v.phase <= 1 && at <= wrote && wrote < next) || (v.phase == 2 && at <= read && read < next));
         if (now) {
+            // the cell at work, steady (no blinking): in full colour, with a ring around it
             c = v.phase <= 1 ? t.work : t.ok;
-            c.a = 0.55f + 0.45f * float(0.5 + 0.5 * std::sin(m_time * 8));
+            ui::StrokeRound(vg, x - 2, y - 2, cell + 4, cell + 4, 5, c, 1.5f);
         }
         if (result && (at >= bad_from || (bad_at >= at && bad_at < next))) {
             // the red spreads from where the card fails (16A of the result)

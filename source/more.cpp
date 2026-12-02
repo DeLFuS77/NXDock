@@ -268,7 +268,7 @@ void App::DrawTiles(NVGcontext* vg) {
         nvgGlobalAlpha(vg, std::min(1.f, ui::Appear(since, 0.3f) * 1.2f));
         draw::Panel(vg, t, x, y, tile_w, kTileH, 16);
         // a touch of the colour of its group from the top (13A)
-        const NVGcolor group = row == 0 ? Hex(0x2a8fe0) : Hex(0x6a4ae0);
+        const NVGcolor group = row == 0 ? t.work : t.violet;
         NVGcolor wash = group;
         wash.a = t.dark ? 0.10f : 0.06f;
         nvgBeginPath(vg);
@@ -283,10 +283,6 @@ void App::DrawTiles(NVGcontext* vg) {
                 const float gx = x + p * tile_w;
                 nvgSave(vg);
                 nvgIntersectScissor(vg, x, y, tile_w, kTileH);
-                nvgBeginPath(vg);
-                nvgRect(vg, x, y, tile_w, kTileH);
-                nvgFillPaint(vg, nvgLinearGradient(vg, gx - 60, y, gx + 60, y + kTileH * 0.4f, nvgRGBAf(1, 1, 1, 0), nvgRGBAf(1, 1, 1, 0)));
-                nvgFill(vg);
                 nvgBeginPath(vg);
                 nvgMoveTo(vg, gx - 30, y);
                 nvgLineTo(vg, gx + 10, y);
@@ -318,8 +314,9 @@ void App::DrawTiles(NVGcontext* vg) {
         nvgFill(vg);
         nvgBeginPath(vg);
         nvgRoundedRect(vg, bx, by, bs, bs, 15);
-        nvgFillPaint(vg, row == 0 ? nvgLinearGradient(vg, bx, by, bx + bs, by + bs, Hex(0x4fc8f5), Hex(0x2a6fe0))
-                                  : nvgLinearGradient(vg, bx, by, bx + bs, by + bs, Hex(0xa58cff), Hex(0x5a3fd0)));
+        // in the colours of the style, a little darker below so the white picture reads on any
+        const NVGcolor hue = row == 0 ? t.work : t.violet, black = nvgRGB(0, 0, 0);
+        nvgFillPaint(vg, nvgLinearGradient(vg, bx, by, bx + bs, by + bs, nvgLerpRGBA(hue, black, 0.05f), nvgLerpRGBA(hue, black, 0.4f)));
         nvgFill(vg);
         nvgBeginPath(vg);
         nvgMoveTo(vg, bx + 12, by + 1.2f);
@@ -743,10 +740,11 @@ void App::DrawFiles(NVGcontext* vg) {
     if (!m_entries.empty()) {
         // the focus glides from row to row (3A)
         const float fy = m_glide_list.Step(kRowTop + (m_file_focus - m_file_first) * kRowPitch);
-        ui::FillRound(vg, lx, fy, lw, 44, 10, t.panel2);
-        if (!m_files_side && !m_files_noroom) ui::Focus(vg, t, lx, fy, lw, 44, 10, m_time);
+        ui::FillRound(vg, lx, fy, lw, 44, ui::kRowR, t.panel2);
+        if (!m_files_side && !m_files_noroom) ui::Focus(vg, t, lx, fy, lw, 44, ui::kRowR, m_time);
     }
     ListArea(lx, kRowTop, lw, visible * kRowPitch, kRowPitch);
+    ui::ScrollThumb(vg, t, kWidth - 14, kRowTop, visible * kRowPitch - 6, float(m_file_first), float(visible), float(m_entries.size()), "files");
     for (int r = 0; r < visible && m_file_first + r < int(m_entries.size()); r++) {
         const int i = m_file_first + r;
         const auto& e = m_entries[i];
@@ -798,8 +796,8 @@ void App::DrawFiles(NVGcontext* vg) {
             }
         }
         const char* kind_tag = kind == 0 ? m.game_word : kind == 1 ? m.ic_update_word : m.ic_dlc_word;
-        const float kind_w = titled ? ui::TextWidth(vg, 12, kind_tag) + 14 : 0, kind_x = lx + lw - 170 - kind_w;
-        const float state_w = state_label ? ui::TextWidth(vg, 12, state_label) + (state_tick ? 34 : 18) : 0;
+        const float kind_w = titled ? ui::TextWidth(vg, 13, kind_tag) + 14 : 0, kind_x = lx + lw - 170 - kind_w;
+        const float state_w = state_label ? ui::TextWidth(vg, 13, state_label) + (state_tick ? 34 : 18) : 0;
         const float state_max = kind_x - 10 - state_w;
         const float name_right = std::min(lx + lw - (titled ? 340 : 220), state_label ? state_max - 8 : 1e9f);
         if (dim) nvgGlobalAlpha(vg, in * (1 - 0.45f * tag_in));
@@ -817,7 +815,7 @@ void App::DrawFiles(NVGcontext* vg) {
             // what it is, as the numbers alone do not say it
             const NVGcolor col = kind == 0 ? t.work : kind == 1 ? t.cyan : t.violet;
             ui::StrokeRound(vg, kind_x, cy - 9, kind_w, 18, 9, col, 1.f);
-            ui::Text(vg, kind_x + kind_w / 2, cy, 12, col, kind_tag, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            ui::Text(vg, kind_x + kind_w / 2, cy, 13, col, kind_tag, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         }
         if (state_label) {
             const float px = std::max(std::min(nx + 12, state_max), lx + 90);
@@ -836,7 +834,7 @@ void App::DrawFiles(NVGcontext* vg) {
                 ui::CheckMark(vg, sx + 5, cy, 10, state_col, 2.f);
                 sx += 16;
             }
-            ui::Text(vg, sx, cy, 12, state_col, state_label);
+            ui::Text(vg, sx, cy, 13, state_col, state_label);
             nvgRestore(vg);
         }
         if (!e.dir) {
@@ -1143,7 +1141,8 @@ void App::DrawArrival(NVGcontext* vg) {
         ui::FillRound(vg, sx, sy, sw, sh, 3, nvgRGB(0x2b, 0x2f, 0x36));
         ui::FillRound(vg, sx + 7, sy + 7, sw - 14, sh - 14, 2, nvgRGB(0x11, 0x13, 0x17));
         NVGcolor glow = t.work;
-        glow.a = current ? 0.35f + 0.15f * float(std::sin(m_time * 3)) : 0.12f;
+        const float breathe = ui::Lively() ? 0.15f : ui::Still() ? 0.f : 0.06f;
+        glow.a = current ? 0.4f + breathe * float(std::sin(m_time * 3)) : 0.12f;
         NVGcolor clear = t.work;
         clear.a = 0;
         nvgBeginPath(vg);
