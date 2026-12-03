@@ -65,6 +65,9 @@ struct InstallJob {
     bool merged = false;   // merged with the game
     u64 merge_saved = 0;   // what that saved
     std::string merge_error; // why it was not (the update stays installed, for Compress games)
+    // installed, with something to tell (packed as an error): a file some tool changed, which went
+    // in because the console has sigpatches (#10)
+    std::string notice;
     // a file of the SD card or a USB disk: deleted once it is installed and checked (4A of the test of
     // the new tools); a failed or cancelled install keeps it
     bool delete_after = false;

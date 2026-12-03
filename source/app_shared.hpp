@@ -200,8 +200,10 @@ inline std::string ErrorTitle(const std::string& packed) {
 }
 
 // The error card (1A): the title in red, what happened, what to do, and the code, small.
-// Returns its height; draws nothing when `draw` is false.
-inline float ErrorCard(NVGcontext* vg, const Theme& t, float x, float y, float w, const std::string& packed, bool draw) {
+// Returns its height; draws nothing when `draw` is false. A `notice` (an install that went well,
+// with something to tell) has its title in orange, with a "!".
+inline float ErrorCard(NVGcontext* vg, const Theme& t, float x, float y, float w, const std::string& packed, bool draw,
+                       bool notice = false) {
     const ErrorText e = UnpackError(packed);
     const More& m = TrM();
     const float pad = 18, iw = w - 2 * pad;
@@ -225,12 +227,12 @@ inline float ErrorCard(NVGcontext* vg, const Theme& t, float x, float y, float w
     if (!e.title.empty()) {
         nvgBeginPath(vg);
         nvgCircle(vg, x + pad + 10, title_y, 10);
-        nvgFillColor(vg, t.err);
+        nvgFillColor(vg, notice ? t.orange : t.err);
         nvgFill(vg);
-        ui::Text(vg, x + pad + 10, title_y + 1, 15, t.panel, "\xC3\x97", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        ui::Text(vg, x + pad + 10, title_y + 1, 15, t.panel, notice ? "!" : "\xC3\x97", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgSave(vg);
         nvgScissor(vg, x + pad + 28, title_y - 16, iw - 28, 32);
-        ui::Text(vg, x + pad + 30, title_y, 19, t.err, e.title.c_str());
+        ui::Text(vg, x + pad + 30, title_y, 19, notice ? t.orange : t.err, e.title.c_str());
         nvgRestore(vg);
     }
     if (!e.what.empty()) {

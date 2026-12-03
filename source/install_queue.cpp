@@ -48,6 +48,12 @@ double Now() {
     return double(armTicksToNs(armGetSystemTick())) / 1e9;
 }
 
+// asked only when the signature of an NCA header does not match: with sigpatches the console
+// takes a file some tool changed, so it is installed, as DBI does (#10)
+bool SigpatchesPresent() {
+    return FindSigpatches("sdmc:", AtmosphereEmbedsPatches()).found;
+}
+
 // The download-only check, for an emulator that cannot install: every NCA of the NSP is read
 // through the same source and its SHA-256 compared with the content id in its name. Nothing is
 // written. Turned on with download_test=1 in config.ini.
@@ -837,6 +843,7 @@ void InstallQueue::Run() {
                 j.merged = job.merged;
                 j.merge_saved = job.merge_saved;
                 j.merge_error = job.merge_error;
+                j.notice = job.notice;
             }
         }
         m_jobs_rev++;
@@ -993,6 +1000,8 @@ void InstallQueue::RunJob(InstallJob& job) {
                 config.sd_card_install = !job.nand;
                 // the check before installing warned and the user went on anyway (2A)
                 config.allow_newer_firmware = job.firmware_ok;
+                // a file some tool changed goes in only with sigpatches (#10)
+                config.modified_header_ok = SigpatchesPresent;
                 // going back to an older version, asked for on the page of the game (20A)
                 if (job.downgrade) config.allow_downgrade = true;
                 // the ticket of what is installed, put back: its parts are there and are kept (7A)
@@ -1047,6 +1056,8 @@ void InstallQueue::RunJob(InstallJob& job) {
     job.saved = box.SavedBytes();
     if (R_SUCCEEDED(rc)) {
         job.state = InstallJob::State::Done;
+        // installed with sigpatches, although some tool changed the file: told on its card (#10)
+        if (box.ModifiedHeader()) job.notice = PackError(ModifiedNotice());
     } else {
         job.state = R_DESCRIPTION(rc) == u32(NXDockResult::TransferCancelled) && R_MODULE(rc) == Module_NXDock ? InstallJob::State::Cancelled
                                                                                                                  : InstallJob::State::Failed;

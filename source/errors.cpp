@@ -76,8 +76,10 @@ ErrorText ExplainError(unsigned rc, const ErrorContext& ctx) {
             case NXDockResult::ServerRefused: set(m.e_refused_t, m.e_refused_w, m.e_refused_d); break;
             case NXDockResult::ServerChanged: set(m.e_changed_t, m.e_changed_w, m.e_changed_d); break;
             case NXDockResult::YatiInvalidNcaSha256:
-            case NXDockResult::NcaFailedNcaHeaderHashVerify:
             case NXDockResult::YatiInvalidNcaReadSize: set(m.e_sha_t, m.e_sha_w, m.e_sha_d); break;
+            // the signature of an NCA header does not match: a file some tool changed, refused
+            // without sigpatches (with them it is installed, with ModifiedNotice) (#10)
+            case NXDockResult::NcaFailedNcaHeaderHashVerify: set(m.e_modified_t, m.e_modified_w, m.e_modified_d); break;
             case NXDockResult::YatiNczSectionNotFound:
             case NXDockResult::YatiInvalidNczSectionCount:
             case NXDockResult::YatiNczBlockNotFound:
@@ -149,6 +151,14 @@ ErrorText ExplainError(unsigned rc, const ErrorContext& ctx) {
     if (ctx.install && !cancelled) {
         e.what += std::string(" ") + m.nothing_installed;
     }
+    return e;
+}
+
+ErrorText ModifiedNotice() {
+    const More& m = TrM();
+    ErrorText e;
+    e.title = m.n_modified_t;
+    e.what = m.n_modified_w;
     return e;
 }
 

@@ -118,6 +118,10 @@ struct ConfigOverride {
     // check before installing warned about it and the user went on.
     bool allow_newer_firmware{};
 
+    // NXDock: asked only when the fixed-key signature of an NCA header does not match (a file
+    // some tool changed): true installs it anyway, as the console has sigpatches. Null refuses it.
+    bool (*modified_header_ok)(){};
+
     // NXDock: reads the CNMTs only (they are small) and tells in the box what the contents need:
     // the firmware, and for a DLC the version of its game. Nothing is installed.
     bool check_only{};

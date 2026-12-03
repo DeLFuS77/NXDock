@@ -942,15 +942,18 @@ void App::DrawQueue(NVGcontext* vg) {
     const int first_row = running ? 1 : 0;
     // a failed row in focus shows what happened and what to do under the list (1A)
     const InstallJob& focused = rows[m_queue_focus];
-    // or, installed but not merged with its game, why (25G)
-    const std::string& card_text = focused.state == InstallJob::State::Done ? focused.merge_error : focused.error;
+    // or, installed but not merged with its game, why (25G); or installed with a notice (#10)
+    const bool done_notice = focused.state == InstallJob::State::Done && focused.merge_error.empty() && !focused.notice.empty();
+    const std::string& card_text = focused.state != InstallJob::State::Done ? focused.error
+                                   : done_notice                          ? focused.notice
+                                                                          : focused.merge_error;
     const bool card = (focused.state == InstallJob::State::Failed || focused.state == InstallJob::State::Done) && !card_text.empty();
-    const float card_h = card ? ErrorCard(vg, t, 48, 0, kWidth - 96, card_text, false) : 0;
+    const float card_h = card ? ErrorCard(vg, t, 48, 0, kWidth - 96, card_text, false, done_notice) : 0;
     const float list_top = y, list_bottom = card ? std::max(y + 100, 650 - card_h - 12) : 640;
     if (card) {
-        ErrorCard(vg, t, 48, 650 - card_h, kWidth - 96, card_text, true);
+        ErrorCard(vg, t, 48, 650 - card_h, kWidth - 96, card_text, true, done_notice);
         // what went wrong, to the library in a report from the card itself (4A); + has it too
-        if (CanSendReport()) DrawReportButton(vg, kWidth - 48 - 14, 650 - card_h + 30);
+        if (CanSendReport() && !done_notice) DrawReportButton(vg, kWidth - 48 - 14, 650 - card_h + 30);
     }
     const float pitch = 54;
     ListArea(48, 98, kWidth - 96, list_bottom - 98, pitch);
@@ -1020,6 +1023,12 @@ void App::DrawQueue(NVGcontext* vg) {
             nvgSave(vg);
             nvgScissor(vg, 730, y, 340, 44);
             ui::Text(vg, 1070, y + 22, 14, t.orange, ErrorTitle(j.merge_error).c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            nvgRestore(vg);
+        } else if (j.state == InstallJob::State::Done && !j.notice.empty()) {
+            // installed with a notice (a file some tool changed, #10): its title in place of the figures
+            nvgSave(vg);
+            nvgScissor(vg, 730, y, 340, 44);
+            ui::Text(vg, 1070, y + 22, 14, t.orange, ErrorTitle(j.notice).c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
             nvgRestore(vg);
         } else if (j.state == InstallJob::State::Failed || j.state == InstallJob::State::Cancelled) {
             // why, in place of the figures
