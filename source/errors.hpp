@@ -28,6 +28,10 @@ std::string ErrorCode(unsigned rc);
 // The explanation of a result, in the console language.
 ErrorText ExplainError(unsigned rc, const ErrorContext& ctx);
 
+// The notice of an install that went well with a file some tool changed: the signature of an NCA
+// header did not match, and it was installed because the console has sigpatches (#10).
+ErrorText ModifiedNotice();
+
 // An error is kept in a job and in the history as one line: the four parts with a unit
 // separator between them. A line without one (older history) is only "what happened".
 std::string PackError(const ErrorText& e);

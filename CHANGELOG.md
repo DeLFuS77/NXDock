@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Files changed by another tool (their header signature does not match) install with sigpatches, with a notice, and without them the message says why instead of a damaged part. Thanks to @SwedishGojira for the report (#10)
+
 ## 1.0.0-rc.8
 
 Eighth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.

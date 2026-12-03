@@ -62,7 +62,21 @@ int main() {
         CHECK(closed.title != ExplainError(MAKERESULT(123, 45), {}).title);
         CHECK(closed.title != ExplainError(MAKERESULT(2, 1), {}).title);
     }
+    // a file some tool changed (#10): its own words, not those of a damaged part; and the notice
+    // of one installed because the console has sigpatches
+    for (g_lang = 0; g_lang < 11; g_lang++) {
+        const auto modified = ExplainError(Result_NcaFailedNcaHeaderHashVerify, {});
+        const auto damaged = ExplainError(Result_YatiInvalidNcaSha256, {});
+        CHECK(modified.title != damaged.title && modified.what != damaged.what && modified.todo != damaged.todo);
+        const auto notice = ModifiedNotice();
+        CHECK(!notice.title.empty() && !notice.what.empty() && notice.code.empty());
+        CHECK(notice.title != modified.title);
+        const auto back = UnpackError(PackError(notice));
+        CHECK(back.title == notice.title && back.what == notice.what);
+    }
     g_lang = 0;
+    CHECK(ExplainError(Result_NcaFailedNcaHeaderHashVerify, {}).todo.find("sigpatches") != std::string::npos);
+    CHECK(ModifiedNotice().what.find("sigpatches") != std::string::npos);
     CHECK(ExplainError(0x1FB402, {}).what.find("sigpatches") != std::string::npos);
 
     // the figures go in

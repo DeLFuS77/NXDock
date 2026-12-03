@@ -394,6 +394,8 @@ struct Yati {
     Config config{};
     // NXDock: see ConfigOverride::allow_newer_firmware.
     bool allow_newer_firmware{};
+    // NXDock: see ConfigOverride::modified_header_ok.
+    bool (*modified_header_ok)(){};
     // NXDock: see ConfigOverride::resume.
     ConfigOverride::Resume resume{};
     keys::Keys keys{};
@@ -1023,8 +1025,18 @@ Result Yati::decompressFuncInternal(ThreadData* t) {
 
                 if (!config.skip_rsa_header_fixed_key_verify) {
                     log_write("verifying nca fixed key\n");
-                    R_TRY(nca::VerifyFixedKey(header));
-                    log_write("nca fixed key is ok! type: %u\n", header.content_type);
+                    const Result sig_rc = nca::VerifyFixedKey(header);
+                    if (R_SUCCEEDED(sig_rc)) {
+                        log_write("nca fixed key is ok! type: %u\n", header.content_type);
+                    } else if (sig_rc == Result_NcaFailedNcaHeaderHashVerify && modified_header_ok && modified_header_ok()) {
+                        // NXDock: a file some tool changed (#10). The console takes it with
+                        // sigpatches, as DBI installs it; the end of the job says so.
+                        log_write("[NXDock] %s: header signature does not match: modified file, installed because sigpatches are present\n",
+                                  t->nca->name.c_str());
+                        pbox->NoteModifiedHeader();
+                    } else {
+                        return sig_rc;
+                    }
                 } else {
                     log_write("skipping nca verification\n");
                 }
@@ -1433,6 +1445,7 @@ Result Yati::Setup(const ConfigOverride& override) {
     config.title_ids = override.title_ids;
     config.repair = override.repair.value_or(false);
     allow_newer_firmware = override.allow_newer_firmware;
+    modified_header_ok = override.modified_header_ok;
     resume = override.resume;
     storage_id = config.sd_card_install ? NcmStorageId_SdCard : NcmStorageId_BuiltInUser;
 

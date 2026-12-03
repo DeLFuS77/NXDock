@@ -56,6 +56,8 @@ public:
         m_fw_seen = firmware;
         m_dlc_needs = dlc_needs;
     }
+    // an NCA whose header signature did not match was installed, as sigpatches are there (#10)
+    bool ModifiedHeader() const { return m_modified.load(); }
     std::string Current() {
         std::lock_guard lock(m_mutex);
         return m_what;
@@ -92,6 +94,7 @@ public:
     void AddReady(u64 bytes) { m_ready += bytes; }
     void NcaChecked() { m_checked++; }
     void AddSaved(u64 bytes) { m_saved += bytes; }
+    void NoteModifiedHeader() { m_modified = true; }
     void AddRegistered(const NcmContentMetaKey& key) {
         std::lock_guard lock(m_mutex);
         m_registered.push_back(key);
@@ -99,7 +102,7 @@ public:
 
 private:
     UEvent m_cancel_event{};
-    std::atomic<bool> m_cancel{false};
+    std::atomic<bool> m_cancel{false}, m_modified{false};
     std::atomic<Phase> m_phase{Phase::Starting};
     std::atomic<u64> m_net{0}, m_ready{0}, m_done_bytes{0}, m_current{0}, m_total{0}, m_needed{0}, m_saved{0};
     std::atomic<u32> m_checked{0}, m_ncas{0}, m_needed_fw{0}, m_fw_seen{0}, m_dlc_needs{0};
