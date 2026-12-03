@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.8
+
+Eighth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
+
+### Fixes
+
+- The buttons of the dialogs and of the + menu show the button that really runs them. Thanks to @gosseux for reporting it (#11)
+
 ## 1.0.0-rc.7
 
 Seventh release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
@@ -119,7 +127,6 @@ issue with the report NXDock makes.
 
 ## Unreleased
 
-- The buttons of the dialogs and of the + menu show the button that really runs them. Thanks to @gosseux for reporting it (#11)
 - Compress games: a game whose first section starts before 0x4000 (some tools put it at 0xC00) comes out with its
   sections from 0x4000, as Nintendo lays them out
 
