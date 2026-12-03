@@ -162,6 +162,11 @@ ErrorText ModifiedNotice() {
     return e;
 }
 
+ErrorText RefusedModified(ErrorText e) {
+    e.todo = TrM().md_refused_d;
+    return e;
+}
+
 std::string PackError(const ErrorText& e) {
     return e.title + kSep + e.what + kSep + e.todo + kSep + e.code;
 }

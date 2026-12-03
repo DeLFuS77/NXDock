@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- Files changed by another tool show an orange warning while they install, and an orange «!» in place of the green tick in the queue and in Installed. Settings › Installing › Modified files chooses whether they are refused, installed with a warning (the default) or allowed without one; the content is always checked. Thanks to @gosseux for the idea (#10)
+
 ## 1.0.0-rc.9
 
 Ninth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.

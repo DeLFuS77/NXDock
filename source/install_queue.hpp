@@ -93,6 +93,7 @@ struct SessionItem {
     std::vector<NcmContentMetaKey> keys; // what it registered
     State state = State::Installed;
     std::string error;                   // why it could not be removed
+    std::string notice;                  // installed with a warning: a file some tool changed (#10)
 };
 
 // The install queue: one job at a time, on its own thread, while the interface goes on.
@@ -127,14 +128,15 @@ public:
         int connections = 0;
         double net_rate = 0, ready_rate = 0, write_rate = 0; // MB/s
         double elapsed = 0;
+        bool modified = false; // a file some tool changed, going in with a warning (#10)
     };
 
     InstallQueue();
     ~InstallQueue();
 
-    // How many connections each download uses (from the speed test), and the download-only check
-    // for an emulator, set from the config.
-    void SetOptions(int connections, bool download_test);
+    // How many connections each download uses (from the speed test), the download-only check for
+    // an emulator, and what is done with a file some tool changed (InstallPrefs::modified, #10).
+    void SetOptions(int connections, bool download_test, int modified);
 
     // Adds a job; false if the same file is already waiting or installing.
     bool Add(InstallJob job);
@@ -231,6 +233,8 @@ private:
     int m_next_id = 1;
     int m_connections = 4;
     bool m_download_test = false;
+    int m_modified = 1;     // InstallPrefs::modified
+    int m_run_modified = 1; // that of the job installing
     bool m_paused = false;
     std::atomic<unsigned> m_version{0};
     unsigned m_jobs_rev = 0; // each change of m_jobs, under m_mutex

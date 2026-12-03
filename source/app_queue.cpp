@@ -706,7 +706,7 @@ void App::FollowQueue() {
             if (v.net[best == 1 ? 0 : best == 2 ? 1 : 2] > 0 && best != m_prefs.connections) {
                 m_prefs.connections = best;
                 m_prefs.Save();
-                m_queue->SetOptions(m_prefs.connections, m_prefs.download_test);
+                m_queue->SetOptions(m_prefs.connections, m_prefs.download_test, m_prefs.modified);
             }
         }
     }
@@ -840,6 +840,7 @@ void App::DrawQueue(NVGcontext* vg) {
                           left >= 0 ? (std::string(" · ") + s.left + " ").c_str() : "", left >= 0 ? Duration(left).c_str() : "");
         }
         const float ew = ui::Text(vg, cx, py + 70, 16, t.muted, eta) - cx;
+        float line_end = cx + ew; // where the line of figures ends
         if (live.saved > 0 && !live.merging) {
             // what the console had already, in the green of what went well (16A)
             char saved[64];
@@ -849,7 +850,17 @@ void App::DrawQueue(NVGcontext* vg) {
             nvgCircle(vg, sx + 4, py + 70, 4);
             nvgFillColor(vg, t.ok);
             nvgFill(vg);
-            ui::Text(vg, sx + 14, py + 70, 16, t.ok, saved);
+            line_end = ui::Text(vg, sx + 14, py + 70, 16, t.ok, saved);
+        }
+        if (live.modified && !live.merging) {
+            // a file some tool changed, going in with sigpatches: said while it installs, after the
+            // figures, in orange (#10)
+            const float mx = line_end + 16;
+            nvgSave(vg);
+            nvgScissor(vg, mx - 2, py + 56, std::max(0.f, px + pw - 24 - mx), 28);
+            WarnMark(vg, t, mx + 8, py + 70, 8);
+            ui::Text(vg, mx + 22, py + 70, 16, t.orange, TrM().md_live);
+            nvgRestore(vg);
         }
         ui::Progress(vg, t, cx, py + 88, pw - 168 - 24, 12, frac, live.merging ? t.violet : t.work, m_time);
 
@@ -1046,6 +1057,12 @@ void App::DrawQueue(NVGcontext* vg) {
                 break;
             case InstallJob::State::Done: {
                 const float cw = ui::TextWidth(vg, 15, s.checked);
+                if (!j.notice.empty()) {
+                    // installed with a warning (#10): an orange "!" in place of the tick
+                    ui::Text(vg, 1218, y + 22, 15, t.orange, s.checked, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+                    WarnMark(vg, t, 1218 - cw - 14, y + 22);
+                    break;
+                }
                 ui::Text(vg, 1218, y + 22, 15, t.ok, s.checked, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
                 nvgBeginPath(vg);
                 nvgCircle(vg, 1218 - cw - 14, y + 22, 9);

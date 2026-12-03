@@ -169,6 +169,13 @@ void TestHistory(const char* dir) {
     Check(kept.size() == nxdock::History::kKeep, "history: kept to the newest entries");
     Check(!kept.empty() && kept.front().when == int64_t(nxdock::History::kKeep + 4), "history: the newest stays");
 
+    // installed with a warning (#10): still "ok" in the file, older versions read it as installed,
+    // with the warning where a failure keeps why
+    nxdock::HistoryEntry warned;
+    Check(nxdock::History::Parse("1\t1\tsd\t1\t1\t1\tok\tnsp\ta\tb\tModified file, installed\x1F" "changed", warned) &&
+              warned.result == nxdock::HistoryEntry::Result::Installed && warned.error.find("Modified") == 0,
+          "history: installed with a warning");
+
     nxdock::HistoryEntry bad;
     Check(!nxdock::History::Parse("not a line", bad) && !nxdock::History::Parse("2\t1\tsd\t1\t1\t1\tok\tnsp\ta\tb\t", bad), "history: other lines are skipped");
     h.Clear();

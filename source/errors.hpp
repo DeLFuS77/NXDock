@@ -32,6 +32,10 @@ ErrorText ExplainError(unsigned rc, const ErrorContext& ctx);
 // header did not match, and it was installed because the console has sigpatches (#10).
 ErrorText ModifiedNotice();
 
+// The same file refused because Settings › Installing › Modified files says so, although the
+// console has sigpatches: `e` (its explanation) with what to do then (#10).
+ErrorText RefusedModified(ErrorText e);
+
 // An error is kept in a job and in the history as one line: the four parts with a unit
 // separator between them. A line without one (older history) is only "what happened".
 std::string PackError(const ErrorText& e);

@@ -136,7 +136,7 @@ bool App::Init() {
     InitRumble();
     perf::Mark("rumble");
     m_queue = std::make_unique<InstallQueue>();
-    m_queue->SetOptions(m_prefs.connections, m_prefs.download_test);
+    m_queue->SetOptions(m_prefs.connections, m_prefs.download_test, m_prefs.modified);
     // a merge cut between deleting the records of its game and pushing them: pushed again
     RecoverRecords();
     // the files of an SD card check cut half way the last time (NXDock closed, the console off)
@@ -1078,6 +1078,7 @@ void App::FollowFinish() {
             if (j.state == InstallJob::State::Done) {
                 m_batch_done++;
                 m_batch_bytes += j.size;
+                if (!j.notice.empty()) m_batch_warned++;
                 // the last game installed falls into the dock (10A)
                 m_finish_cover = j.cover;
                 m_finish_key = j.color_key;
@@ -1091,10 +1092,14 @@ void App::FollowFinish() {
             char text[160];
             if (m_batch_failed > 0) {
                 std::snprintf(text, sizeof(text), s.finish_some_failed, m_batch_done, m_batch_failed);
+            } else if (m_batch_warned > 0) {
+                // some went in with a warning: said in orange, not in the green of all well (#10)
+                std::snprintf(text, sizeof(text), TrM().md_finish_fmt, m_batch_done, m_batch_warned);
             } else {
                 std::snprintf(text, sizeof(text), s.finish_all, m_batch_done, SizeText(m_batch_bytes).c_str());
             }
             if (m_batch_failed > 0) Notice(text);
+            else if (m_batch_warned > 0) NoticeWarn(text);
             else NoticeOk(text);
             m_notice_until = m_time + 5;
             if (m_ui.finish_effect && m_batch_failed == 0 && ui::Lively()) {
@@ -1111,7 +1116,7 @@ void App::FollowFinish() {
                 }
             }
         }
-        m_batch_done = m_batch_failed = 0;
+        m_batch_done = m_batch_failed = m_batch_warned = 0;
         m_batch_bytes = 0;
     }
     m_queue_was_busy = busy;
@@ -1183,7 +1188,7 @@ void App::Notice(const std::string& text) {
     m_notice = text;
     m_notice_at = m_time;
     m_notice_until = m_time + 3.5;
-    m_notice_ok = m_notice_busy = m_notice_err = false;
+    m_notice_ok = m_notice_busy = m_notice_err = m_notice_warn = false;
 }
 
 void App::NoticeOk(const std::string& text) {
@@ -1197,6 +1202,12 @@ void App::NoticeBusy(const std::string& text) {
     Notice(text);
     m_notice_busy = true;
     m_notice_until = m_time + 3600;
+}
+
+void App::NoticeWarn(const std::string& text) {
+    Notice(text);
+    m_notice_warn = true;
+    m_notice_until = m_time + 6;
 }
 
 void App::NoticeError(const std::string& text) {
@@ -1381,7 +1392,7 @@ void App::DrawNotice(NVGcontext* vg) {
     // a short notice above the hint bar, the same in the wizard and in the tabs
     if (m_time >= m_notice_until || m_notice.empty()) return;
     // something done: a green tick before it; at work: a ring that spins; not done: a red mark
-    const bool marked = m_notice_ok || m_notice_busy || m_notice_err;
+    const bool marked = m_notice_ok || m_notice_busy || m_notice_err || m_notice_warn;
     const float mark = marked ? 28.f : 0.f;
     // a long one (an error says what to do) is cut to the screen
     const float w = std::min(float(kWidth) - 64, ui::TextWidth(vg, 16, m_notice.c_str()) + 48 + mark);
@@ -1390,16 +1401,17 @@ void App::DrawNotice(NVGcontext* vg) {
     const float x = (kWidth - w) / 2, y = 600 + (1 - rise) * 34;
     nvgGlobalAlpha(vg, float(std::min(1.0, (m_notice_until - m_time) * 3)) * std::min(1.f, rise * 1.5f));
     NVGcolor fill = m_theme.panel2;
-    const NVGcolor edge = m_notice_ok ? m_theme.ok : m_notice_err ? m_theme.err : m_theme.work;
-    if (m_notice_ok || m_notice_err) {
+    const NVGcolor edge = m_notice_ok ? m_theme.ok : m_notice_err ? m_theme.err : m_notice_warn ? m_theme.orange : m_theme.work;
+    if (m_notice_ok || m_notice_err || m_notice_warn) {
         fill = edge;
-        fill.a = m_notice_err ? 0.14f : 0.18f;
+        fill.a = m_notice_ok ? 0.18f : 0.14f;
         ui::FillRound(vg, x, y, w, 44, 22, m_theme.panel2);
     }
     ui::FillRound(vg, x, y, w, 44, 22, fill);
     ui::StrokeRound(vg, x + .5f, y + .5f, w - 1, 43, 22, edge, 1.5f);
     if (m_notice_ok) ui::CheckMark(vg, x + 30, y + 22, 14, m_theme.ok, 2.6f);
     if (m_notice_busy) ui::Spinner(vg, x + 30, y + 22, 9, m_theme.work, m_time);
+    if (m_notice_warn) WarnMark(vg, m_theme, x + 30, y + 22, 10);
     if (m_notice_err) {
         nvgBeginPath(vg);
         nvgCircle(vg, x + 30, y + 22, 10);

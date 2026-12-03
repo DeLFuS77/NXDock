@@ -761,8 +761,14 @@ App::Fill App::DialogAppText(DialogContent& dc) {
             if (e.written) dc.lines.push_back({s.col_written, "", SizeText(e.written), t.text});
             if (e.seconds > 0) dc.lines.push_back({s.col_time, "", Duration(e.seconds), t.text});
             if (e.result == HistoryEntry::Result::Installed) dc.lines.push_back({s.col_speed, "", SpeedText(e.Speed()), t.text});
-            dc.lines.push_back({s.col_result, "", ResultText(e.result), ResultColor(t, e.result)});
+            // installed with a warning keeps it where a failure keeps why: in orange (#10)
+            const bool warned = e.result == HistoryEntry::Result::Installed && !e.error.empty();
+            dc.lines.push_back({s.col_result, "", ResultText(e.result), warned ? t.orange : ResultColor(t, e.result)});
             if (e.result == HistoryEntry::Result::Failed) dc.error = e.error;
+            if (warned) {
+                const ErrorText n = UnpackError(e.error);
+                dc.warn = n.title + (n.what.empty() ? "" : ". " + n.what);
+            }
             break;
         }
         default: return Fill::NotMine;

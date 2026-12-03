@@ -591,6 +591,7 @@ private:
     void NoticeOk(const std::string& text); // in green, with a tick: something was done
     void NoticeBusy(const std::string& text);  // with a ring that spins, until another notice: something at work
     void NoticeError(const std::string& text); // in red, with its mark: something could not be done
+    void NoticeWarn(const std::string& text);  // in orange, with a "!": done, with something to tell (#10)
     // The report for the library (4A, report.hpp, app_report.cpp): from Settings › Help and the
     // error cards of the queue and of Compress games; sent on a thread of its own while a notice spins.
     bool CanSendReport(); // a library is paired
@@ -811,6 +812,7 @@ private:
     std::string m_notice;
     double m_notice_until = 0;
     bool m_notice_ok = false, m_notice_busy = false, m_notice_err = false;
+    bool m_notice_warn = false; // done, with something to tell: an orange "!" (#10)
     int m_pair_focus = 0; // row in focus on the pairing screen
     std::string m_manual_url; // typed in Settings, until the key is typed too
     SpeedTest m_speed;
@@ -870,6 +872,7 @@ private:
     bool m_queue_was_busy = false;
     std::vector<int> m_counted_jobs;   // finished jobs already counted in a batch
     int m_batch_done = 0, m_batch_failed = 0;
+    int m_batch_warned = 0; // installed with a warning: a file some tool changed (#10)
     u64 m_batch_bytes = 0;
     double m_finish_at = -100;
     HidVibrationDeviceHandle m_vib_handheld[2]{}, m_vib_dual[2]{}, m_vib_full[1]{};

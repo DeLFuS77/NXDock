@@ -151,7 +151,7 @@ inline bool AskText(const char* guide, const std::string& initial, bool secret, 
 // report for the library, the code and the license), NXDock, the HOME menu, connecting by hand.
 enum SettingRow {
     kRowLibrary, kRowForget, kRowShare, kRowUpdates, kRowVersionsList, kRowSpeed,
-    kRowDest, kRowPick, kRowScreen, kRowSigpatch, kRowHosts, // Nintendo blocked (6A of 01/12)
+    kRowDest, kRowPick, kRowScreen, kRowSigpatch, kRowModified, kRowHosts, // Nintendo blocked (6A of 01/12)
     kRowSaveCopy, kRowSaveAuto, // a group of their own (S1 A of 14/11)
     kRowFinish, kRowBattery, kRowNotifyDone,
     kRowLanguage, kRowTheme, kRowStyle, kRowSounds, kRowAnim, kRowFocusView, kRowTouchRumble,
@@ -197,6 +197,16 @@ using draw::BoxHeight;
 inline std::string ErrorTitle(const std::string& packed) {
     const ErrorText e = UnpackError(packed);
     return e.title.empty() ? e.what : e.title;
+}
+
+// The orange "!" of something installed with a warning (a file some tool changed, #10), where a
+// green tick says it went well.
+inline void WarnMark(NVGcontext* vg, const Theme& t, float cx, float cy, float r = 9) {
+    nvgBeginPath(vg);
+    nvgCircle(vg, cx, cy, r);
+    nvgFillColor(vg, t.orange);
+    nvgFill(vg);
+    ui::Text(vg, cx, cy + 1, r * 1.5f, t.panel, "!", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
 }
 
 // The error card (1A): the title in red, what happened, what to do, and the code, small.
