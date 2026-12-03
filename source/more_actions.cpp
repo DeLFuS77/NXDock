@@ -10,6 +10,7 @@
 #include "app.hpp"
 
 #include "atmos.hpp"
+#include "button_glyphs.hpp"
 #include "sdfile.hpp"
 #include "console_order.hpp"
 #include "file_match.hpp"
@@ -227,6 +228,10 @@ const char* SortLabel(const More& m, int sort) {
         default: return m.so_name;
     }
 }
+
+// what A, B, + and − do inside the menu: choose the row in focus, close it; a row of one of
+// them shows no glyph (#11)
+constexpr u64 kActMenuButtons = HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus | HidNpadButton_Minus;
 
 const char* GlyphOf(u64 button) {
     switch (button) {
@@ -635,7 +640,14 @@ void App::UpdateActions(u64 down, u64 held) {
     if (Repeat(down, held, HidNpadButton_AnyUp)) m_act_focus = (m_act_focus + n - 1) % n;
     if (Repeat(down, held, HidNpadButton_AnyDown)) m_act_focus = (m_act_focus + 1) % n;
     m_act_focus = std::clamp(m_act_focus, 0, n - 1);
-    if ((down & HidNpadButton_A) && rows[size_t(m_act_focus)].enabled) ActDo(rows[size_t(m_act_focus)]);
+    if ((down & HidNpadButton_A) && rows[size_t(m_act_focus)].enabled) {
+        ActDo(rows[size_t(m_act_focus)]);
+        return;
+    }
+    // the button a row shows runs that row, as on its screen (#11); the press stays here: this
+    // frame goes no further than the menu, so the screen below does not get it too
+    const int pressed = ActRowOfPress(rows, down, kActMenuButtons);
+    if (pressed >= 0) ActDo(rows[size_t(pressed)]);
 }
 
 void App::ActPress(u64 button) {
@@ -916,8 +928,8 @@ void App::DrawActions(NVGcontext* vg) {
         nvgGlobalAlpha(vg, (r.enabled ? 1.f : 0.45f) * ra);
         Icon(vg, r.enabled ? (r.danger ? t.warn : t.work) : t.muted, r.icon, x + 24, rc);
         float right = x + kActW - 24;
-        if (const char* g = GlyphOf(r.button)) {
-            // the button that does the same, so it is learnt (2A)
+        if (const char* g = GlyphOf(ActGlyphButton(r.button, kActMenuButtons))) {
+            // the button that does the same, so it is learnt (2A); it runs the row here too (#11)
             ui::Symbol(vg, t, right - 12, rc, 22, g, t.muted, r.button);
             right -= 36;
         }

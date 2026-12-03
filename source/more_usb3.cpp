@@ -10,6 +10,7 @@
 // of the file first, the line changed in place, then "Reboot now", which waits for the queue.
 #include "app.hpp"
 
+#include "button_glyphs.hpp"
 #include "draw.hpp"
 #include "i18n.hpp"
 #include "i18n_more.hpp"
@@ -47,12 +48,13 @@ int SheetState(const Usb30State& s, int speed) {
 std::vector<SheetButton> SheetButtons(int state) {
     const Tools& tt = TrT();
     switch (state) {
-        case 0: return {{ui::glyph::B, tt.u3_not_now, HidNpadButton_B, kClose, false}, {ui::glyph::A, tt.u3_turn_on, 0, kTurnOn, true}};
-        case 1: return {{ui::glyph::X, tt.u3_turn_off, HidNpadButton_X, kTurnOff, false}, {ui::glyph::A, Tr().close, 0, kClose, true}};
+        // the glyph of the button that presses each one; A is drawn on the one in focus instead (#11)
+        case 0: return {{ui::glyph::B, tt.u3_not_now, HidNpadButton_B, kClose, false}, {nullptr, tt.u3_turn_on, 0, kTurnOn, true}};
+        case 1: return {{ui::glyph::X, tt.u3_turn_off, HidNpadButton_X, kTurnOff, false}, {ui::glyph::B, Tr().close, HidNpadButton_B, kClose, true}};
         default:
             return {{ui::glyph::X, tt.u3_undo, HidNpadButton_X, kUndo, false},
                     {ui::glyph::B, tt.u3_not_now, HidNpadButton_B, kClose, false},
-                    {ui::glyph::A, tt.u3_reboot_now, 0, kReboot, true}};
+                    {nullptr, tt.u3_reboot_now, 0, kReboot, true}};
     }
 }
 
@@ -372,11 +374,15 @@ void App::DrawUsb3Sheet(NVGcontext* vg) {
                 ui::StrokeRound(vg, bx + 1, by + 1, bw - 2, 54, 14, t.line, 2);
             }
             const NVGcolor fg = b.primary ? t.on_work : t.text;
-            const float lw = ui::TextWidth(vg, 17, b.label) + 34, lx = bx + std::max(12.f, (bw - lw) / 2);
-            ui::Symbol(vg, t, lx + 12, by + 28, 22, b.glyph, fg, b.mask ? b.mask : u64(HidNpadButton_A));
+            // A presses the one in focus, so A is drawn there; the others keep their own button
+            const bool focused = int(i) == m_dialog.focus;
+            const char* glyph = focused ? ui::glyph::A : b.glyph;
+            const float gw = glyph ? 34.f : 2.f;
+            const float lw = ui::TextWidth(vg, 17, b.label) + gw, lx = bx + std::max(12.f, (bw - lw) / 2);
+            if (glyph) ui::Symbol(vg, t, lx + 12, by + 28, 22, glyph, fg, DialogGlyphButton(focused, b.mask, HidNpadButton_A));
             nvgSave(vg);
-            nvgIntersectScissor(vg, lx + 30, by, bx + bw - lx - 36, 56);
-            ui::Text(vg, lx + 32, by + 28, 17, fg, b.label);
+            nvgIntersectScissor(vg, lx + gw - 4, by, bx + bw - lx - gw - 2, 56);
+            ui::Text(vg, lx + gw - 2, by + 28, 17, fg, b.label);
             nvgRestore(vg);
             AddHit(bx, by, bw, 56, HitKind::DialogButton, int(i));
         }

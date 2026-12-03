@@ -3,6 +3,7 @@
 //
 // The dialogs over any screen: drawn, moved through and confirmed.
 #include "app_shared.hpp"
+#include "button_glyphs.hpp"
 #include "dialog_fit.hpp"
 #include "console_order.hpp"
 
@@ -372,7 +373,8 @@ void App::DrawDialog(NVGcontext* vg) {
                                                                      : m.rs_discard;
         buttons.push_back({extra_mask == HidNpadButton_Y ? ui::glyph::Y : ui::glyph::X, label, false, extra, extra_mask});
     }
-    if (!info) buttons.push_back({ui::glyph::A, primary, true, 1, HidNpadButton_A});
+    // the action has no button of its own: A, when it is in focus (#11)
+    if (!info) buttons.push_back({nullptr, primary, true, 1, 0});
     // three long labels that do not fit get a smaller size
     float all = 14 * float(buttons.size() - 1);
     for (const auto& b : buttons) all += ui::TextWidth(vg, 18, b.label.c_str()) + 78;
@@ -382,9 +384,13 @@ void App::DrawDialog(NVGcontext* vg) {
         bx -= bw;
         const bool enabled = !it->primary || can;
         nvgGlobalAlpha(vg, (enabled ? 1.f : 0.4f) * std::min(1.f, pop * 1.4f));
-        if (m_dialog.focus == it->index && m_dialog.tick_focus < 0) {
+        // A presses the button in focus, so A is drawn there; the others keep their own button
+        const bool focused = m_dialog.focus == it->index && m_dialog.tick_focus < 0;
+        if (focused) {
             ui::Focus(vg, t, bx, by, bw, bh, 12, m_time);
         }
+        const char* glyph = focused ? ui::glyph::A : it->glyph;
+        const u64 glyph_mask = DialogGlyphButton(focused, it->mask, HidNpadButton_A);
         // an action that deletes is not filled: its words in red (2bA)
         const bool filled = it->primary && !dc.danger;
         if (filled) {
@@ -394,8 +400,12 @@ void App::DrawDialog(NVGcontext* vg) {
             ui::StrokeRound(vg, bx + 1, by + 1, bw - 2, bh - 2, 12, t.line, 2);
         }
         const NVGcolor fg = filled ? t.on_work : it->primary ? t.err : t.text;
-        ui::Symbol(vg, t, bx + (small ? 27 : 34), by + bh / 2, small ? 21 : 24, it->glyph, fg, it->mask);
-        ui::Text(vg, bx + (small ? 45 : 56), by + bh / 2, small ? 15 : 18, fg, it->label.c_str());
+        if (glyph) {
+            ui::Symbol(vg, t, bx + (small ? 27 : 34), by + bh / 2, small ? 21 : 24, glyph, fg, glyph_mask);
+            ui::Text(vg, bx + (small ? 45 : 56), by + bh / 2, small ? 15 : 18, fg, it->label.c_str());
+        } else {
+            ui::Text(vg, bx + bw / 2, by + bh / 2, small ? 15 : 18, fg, it->label.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        }
         nvgGlobalAlpha(vg, 1.f);
         if (enabled) {
             AddHit(bx, by, bw, bh, HitKind::DialogButton, it->index);
