@@ -32,9 +32,12 @@ std::string FreedText(const std::vector<SessionItem>& items) {
     return out;
 }
 
-// A round mark before a result: a tick, a cross, or nothing.
-void ResultMark(NVGcontext* vg, const Theme& t, float cx, float cy, HistoryEntry::Result r) {
-    if (r == HistoryEntry::Result::Installed) {
+// A round mark before a result: a tick, an orange "!" when installed with a warning (#10), a
+// cross, or nothing.
+void ResultMark(NVGcontext* vg, const Theme& t, float cx, float cy, HistoryEntry::Result r, bool warned = false) {
+    if (r == HistoryEntry::Result::Installed && warned) {
+        WarnMark(vg, t, cx, cy);
+    } else if (r == HistoryEntry::Result::Installed) {
         nvgBeginPath(vg);
         nvgCircle(vg, cx, cy, 9);
         nvgFillColor(vg, t.ok);
@@ -164,6 +167,8 @@ void App::DrawSession(NVGcontext* vg) {
         ui::Text(vg, 134, y + 23, 18, t.text, i.game.c_str());
         if (i.state == SessionItem::State::Failed && !i.error.empty()) {
             ui::Text(vg, 134, y + 47, 14, t.err, ErrorTitle(i.error).c_str()); // why it could not be removed
+        } else if (i.state == SessionItem::State::Installed && !i.notice.empty()) {
+            ui::Text(vg, 134, y + 47, 14, t.orange, ErrorTitle(i.notice).c_str()); // installed with a warning (#10)
         } else {
             ui::Text(vg, 134, y + 47, 14, t.muted, (i.label + " · " + AsciiUpper(i.format)).c_str());
         }
@@ -177,8 +182,9 @@ void App::DrawSession(NVGcontext* vg) {
         switch (i.state) {
             case SessionItem::State::Installed: {
                 const float w = ui::TextWidth(vg, 15, s.res_installed);
-                ui::Text(vg, 1218, ry, 15, t.ok, s.res_installed, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-                ResultMark(vg, t, 1218 - w - 14, ry, HistoryEntry::Result::Installed);
+                const bool warned = !i.notice.empty();
+                ui::Text(vg, 1218, ry, 15, warned ? t.orange : t.ok, s.res_installed, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+                ResultMark(vg, t, 1218 - w - 14, ry, HistoryEntry::Result::Installed, warned);
                 break;
             }
             case SessionItem::State::Removing: {
@@ -316,8 +322,12 @@ void App::DrawHistory(NVGcontext* vg) {
         nvgSave(vg);
         nvgScissor(vg, c_name, y, c_where - c_name - 16, pitch);
         ui::Text(vg, c_name, cy - 10, 16, t.text, e.game.c_str());
+        // installed with a warning keeps it where a failure keeps why (#10)
+        const bool warned = e.result == HistoryEntry::Result::Installed && !e.error.empty();
         if (e.result == HistoryEntry::Result::Failed && !e.error.empty()) {
             ui::Text(vg, c_name, cy + 12, 13, t.err, ErrorTitle(e.error).c_str());
+        } else if (warned) {
+            ui::Text(vg, c_name, cy + 12, 13, t.orange, ErrorTitle(e.error).c_str());
         } else {
             ui::Text(vg, c_name, cy + 12, 13, t.muted, (e.label + " · " + AsciiUpper(e.format)).c_str());
         }
@@ -328,10 +338,10 @@ void App::DrawHistory(NVGcontext* vg) {
         ui::Text(vg, c_time, cy, 15, t.muted, e.seconds > 0 && e.result != HistoryEntry::Result::Removed ? ShortDuration(e.seconds).c_str() : "—",
                  NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         ui::Text(vg, c_speed, cy, 15, t.muted, done ? SpeedText(e.Speed()).c_str() : "—", NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-        ResultMark(vg, t, c_result + 9, cy, e.result);
+        ResultMark(vg, t, c_result + 9, cy, e.result, warned);
         nvgSave(vg);
         nvgScissor(vg, c_result + 24, y, 1232 - c_result - 24, pitch);
-        ui::Text(vg, c_result + 26, cy, 15, ResultColor(t, e.result), ResultText(e.result));
+        ui::Text(vg, c_result + 26, cy, 15, warned ? t.orange : ResultColor(t, e.result), ResultText(e.result));
         nvgRestore(vg);
     }
     nvgRestore(vg);

@@ -30,6 +30,7 @@ const char* SettingHelp(int row) {
         case kRowPick: return tt.h_pick;
         case kRowScreen: return tt.h_screen;
         case kRowSigpatch: return TrM().sg_help;
+        case kRowModified: return TrM().md_help;
         case kRowSaveCopy: return tt.h_save_copy;
         case kRowSaveAuto: return tt.h_save_auto;
         case kRowFinish: return tt.h_finish;
@@ -259,6 +260,12 @@ void App::ActivateSetting(int row) {
             m_ui.sigpatch_notice = !m_ui.sigpatch_notice;
             m_ui.Save();
             break;
+        case kRowModified:
+            // a file some tool changed: warn (the default), allow without a mark, refuse (#10)
+            m_prefs.modified = (m_prefs.modified + 1) % 3;
+            m_prefs.Save();
+            if (m_queue) m_queue->SetOptions(m_prefs.connections, m_prefs.download_test, m_prefs.modified);
+            break;
         case kRowFinish:
             m_ui.finish_effect = !m_ui.finish_effect;
             m_ui.Save();
@@ -452,6 +459,7 @@ void App::DrawSettings(NVGcontext* vg) {
         {m.st_pick, picks[std::clamp(m_ui.pick, 0, 2)], true},
         {m.st_screen, screens[m_ui.screen_off_auto ? 2 : m_ui.saver ? 1 : 0], m_ui.saver || m_ui.screen_off_auto},
         {m.sg_row, yes(m_ui.sigpatch_notice), m_ui.sigpatch_notice},
+        {m.md_row, m_prefs.modified == 0 ? m.md_refuse : m_prefs.modified == 2 ? m.md_allow : m.md_warn, m_prefs.modified == 1},
         {TrT().hb_set_row, m_hosts_blocked ? TrT().hb_set_on : TrT().hb_set_off, m_hosts_blocked},
         {m.sc_row, yes(m_ui.save_copy), m_ui.save_copy},
         {TrT().sv_auto_row, save_auto, m_ui.save_auto_days > 0},

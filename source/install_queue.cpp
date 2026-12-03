@@ -234,10 +234,11 @@ InstallQueue::~InstallQueue() {
     if (m_read_thread.joinable()) m_read_thread.join();
 }
 
-void InstallQueue::SetOptions(int connections, bool download_test) {
+void InstallQueue::SetOptions(int connections, bool download_test, int modified) {
     std::lock_guard lock(m_mutex);
     m_connections = connections;
     m_download_test = download_test;
+    m_modified = modified;
 }
 
 bool InstallQueue::Add(InstallJob job) {
@@ -749,6 +750,7 @@ InstallQueue::Live InstallQueue::GetLive() {
     l.installed_bytes = m_installed_bytes;
     l.installed_seconds = m_installed_seconds;
     l.threads = m_box->Threads();
+    l.modified = m_run_modified == 1 && m_box->ModifiedHeader();
     l.connections = m_connections;
     const double now = Now();
     l.elapsed = now - m_started;
@@ -855,6 +857,7 @@ void InstallQueue::RunJob(InstallJob& job) {
     ProgressBox box;
     int connections;
     bool test;
+    int modified;
     {
         std::lock_guard lock(m_mutex);
         m_box = &box;
@@ -865,6 +868,7 @@ void InstallQueue::RunJob(InstallJob& job) {
         m_rate_net = m_rate_ready = m_rate_written = 0;
         connections = m_connections;
         test = m_download_test;
+        modified = m_run_modified = m_modified;
         if (m_quit) {
             box.RequestCancel();
         }
@@ -1000,8 +1004,9 @@ void InstallQueue::RunJob(InstallJob& job) {
                 config.sd_card_install = !job.nand;
                 // the check before installing warned and the user went on anyway (2A)
                 config.allow_newer_firmware = job.firmware_ok;
-                // a file some tool changed goes in only with sigpatches (#10)
-                config.modified_header_ok = SigpatchesPresent;
+                // a file some tool changed goes in only with sigpatches, and not when Settings say
+                // to refuse it (#10)
+                if (modified != 0) config.modified_header_ok = SigpatchesPresent;
                 // going back to an older version, asked for on the page of the game (20A)
                 if (job.downgrade) config.allow_downgrade = true;
                 // the ticket of what is installed, put back: its parts are there and are kept (7A)
@@ -1056,14 +1061,20 @@ void InstallQueue::RunJob(InstallJob& job) {
     job.saved = box.SavedBytes();
     if (R_SUCCEEDED(rc)) {
         job.state = InstallJob::State::Done;
-        // installed with sigpatches, although some tool changed the file: told on its card (#10)
-        if (box.ModifiedHeader()) job.notice = PackError(ModifiedNotice());
+        // installed with sigpatches, although some tool changed the file: told on its card, unless
+        // Settings say to allow it without a warning (#10)
+        if (box.ModifiedHeader() && modified == 1) job.notice = PackError(ModifiedNotice());
     } else {
         job.state = R_DESCRIPTION(rc) == u32(NXDockResult::TransferCancelled) && R_MODULE(rc) == Module_NXDock ? InstallJob::State::Cancelled
                                                                                                                  : InstallJob::State::Failed;
         const s64 free_bytes = StorageFreeSpace(job.nand ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard);
         // "nothing was installed" only when nothing was: a version registered stays
         job.error = InstallErrorText(rc, box.NeededBytes(), box.NeededFirmware(), free_bytes, job.nand, box.Registered().empty());
+        if (modified == 0 && R_MODULE(rc) == Module_NXDock && R_DESCRIPTION(rc) == u32(NXDockResult::NcaFailedNcaHeaderHashVerify) &&
+            SigpatchesPresent()) {
+            // refused because of Settings, not for want of sigpatches: what to do then (#10)
+            job.error = PackError(RefusedModified(UnpackError(job.error)));
+        }
     }
     if (job.state == InstallJob::State::Done && !test && job.forget_merged) {
         // the original is installed: it is not merged again by itself, and can be merged anew
@@ -1097,7 +1108,8 @@ void InstallQueue::RunJob(InstallJob& job) {
     entry.written = job.written;
     entry.seconds = job.seconds;
     entry.result = HistoryResult(job.state);
-    entry.error = job.error;
+    // installed with a warning: the warning, where a failure keeps why (#10)
+    entry.error = job.state == InstallJob::State::Done ? job.notice : job.error;
     if (!test) {
         History(HistoryPath()).Append(entry);
     }
@@ -1115,6 +1127,7 @@ void InstallQueue::RunJob(InstallJob& job) {
         item.size = job.written;
         item.when = entry.when;
         item.keys = box.Registered();
+        item.notice = job.notice;
         if (!item.keys.empty()) {
             m_session.push_back(std::move(item));
         }

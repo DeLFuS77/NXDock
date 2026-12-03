@@ -74,7 +74,14 @@ int main() {
         const auto back = UnpackError(PackError(notice));
         CHECK(back.title == notice.title && back.what == notice.what);
     }
+    // refused because Settings › Installing › Modified files says so: what to do is to change it
+    for (g_lang = 0; g_lang < 11; g_lang++) {
+        const auto modified = ExplainError(Result_NcaFailedNcaHeaderHashVerify, {});
+        const auto refused = RefusedModified(modified);
+        CHECK(refused.title == modified.title && refused.what == modified.what && !refused.todo.empty() && refused.todo != modified.todo);
+    }
     g_lang = 0;
+    CHECK(RefusedModified(ExplainError(Result_NcaFailedNcaHeaderHashVerify, {})).todo.find("Refuse") != std::string::npos);
     CHECK(ExplainError(Result_NcaFailedNcaHeaderHashVerify, {}).todo.find("sigpatches") != std::string::npos);
     CHECK(ModifiedNotice().what.find("sigpatches") != std::string::npos);
     CHECK(ExplainError(0x1FB402, {}).what.find("sigpatches") != std::string::npos);
