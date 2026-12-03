@@ -88,6 +88,8 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$src:/src" -w /src devkitpro/devkita64 sh
   /tmp/style_test
   # the rows a dialog shows so its buttons stay on the screen, and "1 update, 2 DLC"
   g++ -std=c++20 -Wall -Wextra -O1 -Isource -o /tmp/dialog_fit_test tests/dialog_fit_test.cpp && /tmp/dialog_fit_test
+  # every glyph tells what its button does: A on the button in focus, the rows of + run by theirs
+  g++ -std=c++20 -Wall -Wextra -O1 -Isource -o /tmp/button_glyphs_test tests/button_glyphs_test.cpp && /tmp/button_glyphs_test
   # the mark on a cover while its game installs or waits in the queue, and its place
   g++ -std=c++23 -Wall -Wextra -O1 -Isource -o /tmp/queue_mark_test tests/queue_mark_test.cpp
   /tmp/queue_mark_test
