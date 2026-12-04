@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.12
+
+Twelfth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
+
+### Fixes
+
+- Games of a shop with a user and password, like a private Ownfoil, install again: the download now sends them too. Thanks to @h3llb3nt (#9)
+
 ## 1.0.0-rc.11
 
 Eleventh release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
