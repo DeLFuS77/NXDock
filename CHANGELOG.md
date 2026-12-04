@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.15
+
+Fifteenth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
+
+### Improvements
+
+- A mod made to go on top of another one can now be turned on over it: NXDock asks first, keeps a copy of the files it replaces and puts them back when it is turned off. Turning off a mod with another one on top turns off both, the top one first. Thanks to @dc-ode-r (#14)
+
 ## 1.0.0-rc.14
 
 Fourteenth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
