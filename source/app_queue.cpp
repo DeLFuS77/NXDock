@@ -109,11 +109,16 @@ InstallJob App::JobFor(const Game& g, const CatalogFile& f) {
     const bool path = !f.url.empty() && f.url[0] == '/' && f.url.rfind("//", 0) != 0 && f.url.find('@') == std::string::npos;
     job.url = whole ? f.url : c.url + f.url;
     // a key goes only to the server it belongs to: a file elsewhere comes without it
-    if (m_shop_active) job.key = http::SameOrigin(job.url, m_shop_url) ? m_shop_key : "";
-    // a file of the shop on another https server: an authority the console trusts must vouch for
-    // that server (the shop's own is pinned; a CDN is not, its key changes)
-    if (m_shop_active && !http::SameOrigin(job.url, m_shop_url)) tls::RequireAuthority(job.url);
-    else job.key = (whole ? http::SameOrigin(job.url, c.url) : path) ? c.key : "";
+    if (m_shop_active) {
+        // a file of the shop takes the shop's user and password, never the library's key (#9)
+        const bool own = http::SameOrigin(job.url, m_shop_url);
+        job.key = own ? m_shop_key : "";
+        // a file of the shop on another https server: an authority the console trusts must vouch
+        // for that server (the shop's own is pinned; a CDN is not, its key changes)
+        if (!own) tls::RequireAuthority(job.url);
+    } else {
+        job.key = (whole ? http::SameOrigin(job.url, c.url) : path) ? c.key : "";
+    }
     job.format = f.format;
     job.kind = f.kind;
     job.title_id = f.title_id;
