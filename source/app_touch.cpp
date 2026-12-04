@@ -626,6 +626,12 @@ bool App::Tap(float x, float y, u64& down) {
                 m_vault_focus = it->index;
                 down |= HidNpadButton_Y;
                 break;
+            case HitKind::VaultCopyMark:
+                // the box of a copy (#7): it marks, as Y does
+                m_vault_side = 1;
+                m_vault_copy = it->index;
+                down |= HidNpadButton_Y;
+                break;
             case HitKind::VaultCopy:
                 if (m_vault_side == 1 && m_vault_copy == it->index) {
                     down |= HidNpadButton_A;

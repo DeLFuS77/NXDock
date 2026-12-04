@@ -80,7 +80,7 @@ public:
     };
     // Whether the console has this save (2A of 01/12): without one, restoring makes it first.
     static bool SaveExists(const unsigned char uid[16], unsigned long long app_id, int kind);
-    enum class Stage { Idle, Reading, Copying, Sending, Receiving, Restoring };
+    enum class Stage { Idle, Reading, Copying, Sending, Receiving, Restoring, Deleting };
     struct View {
         Stage stage = Stage::Idle;
         unsigned long long done = 0, total = 0;
@@ -90,6 +90,10 @@ public:
         bool listed = false; // the copies of the library were read
         int copied = 0;      // saves copied by the last Copy all
         bool last_delete = false;
+        // the last Delete copies (#7): how many went, were pinned in the library, could not be
+        // deleted, and whether the library is too old to delete them from the console
+        bool last_copies = false, copies_old = false;
+        int copies_gone = 0, copies_pinned = 0, copies_failed = 0;
         std::vector<LibrarySave> library;
         unsigned list_version = 0;
     };
@@ -122,6 +126,14 @@ public:
 
     // On a thread; false while something else runs.
     bool StartList(const std::string& url, const std::string& key);
+    // Copies deleted (#7): one of the SD card with its note, one of the library with a DELETE,
+    // which never deletes a pinned one. One after the other, on the thread of the vault.
+    struct CopyRef {
+        bool sd = false;
+        std::string path;         // of the SD card
+        std::string title_id, id; // of the library
+    };
+    bool StartDeleteCopies(const std::string& url, const std::string& key, std::vector<CopyRef> copies);
     // An empty `url` copies to the SD card (9A).
     bool StartBackup(const std::string& url, const std::string& key, const User& user, unsigned long long app_id, unsigned version,
                      const std::string& note, int kind = 0);
