@@ -89,6 +89,89 @@ std::vector<std::string> OwnedByOthers(const std::string& state_dir, unsigned lo
     return out;
 }
 
+// #14: a package turned on over the files of another (an add-on on top of its base) writes down,
+// in <name>.over, each file it replaced and whose it was ("" when it was there before any mod),
+// and keeps a copy of it under <name>.backup/; turning it off puts them back.
+std::string OverFile(const std::string& state_dir, unsigned long long title_id, const std::string& pkg) {
+    return state_dir + "/" + Hex(title_id) + "/" + pkg + ".over";
+}
+
+std::string BackupPath(const std::string& state_dir, unsigned long long title_id, const std::string& pkg, const std::string& target) {
+    return state_dir + "/" + Hex(title_id) + "/" + pkg + ".backup/" + target;
+}
+
+std::vector<std::pair<std::string, std::string>> ReadOver(const std::string& path) {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const auto& l : ReadList(path)) {
+        const size_t tab = l.find('\t');
+        out.push_back({l.substr(0, tab), tab == std::string::npos ? std::string() : l.substr(tab + 1)});
+    }
+    return out;
+}
+
+bool WriteOver(const std::string& path, const std::vector<std::pair<std::string, std::string>>& lines) {
+    if (lines.empty()) return std::remove(path.c_str()) == 0 || !Exists(path);
+    MakeDirs(path);
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    for (const auto& [target, owner] : lines) std::fprintf(f, "%s\t%s\n", target.c_str(), owner.c_str());
+    return std::fclose(f) == 0;
+}
+
+bool CopyFile(const std::string& from, const std::string& to) {
+    FILE* in = std::fopen(from.c_str(), "rb");
+    if (!in) return false;
+    MakeDirs(to);
+    FILE* out = std::fopen(to.c_str(), "wb");
+    if (!out) {
+        std::fclose(in);
+        return false;
+    }
+    std::vector<char> buffer(64 * 1024); // only while it copies
+    bool ok = true;
+    size_t n;
+    while (ok && (n = std::fread(buffer.data(), 1, buffer.size(), in)) > 0) ok = std::fwrite(buffer.data(), 1, n, out) == n;
+    ok = !std::ferror(in) && ok;
+    std::fclose(in);
+    if (std::fclose(out) != 0) ok = false;
+    if (!ok) std::remove(to.c_str());
+    return ok;
+}
+
+// The packages of the game with a list, by name (without .txt), but `pkg`.
+std::vector<std::string> OtherPackages(const std::string& state_dir, unsigned long long title_id, const std::string& pkg) {
+    std::vector<std::string> out;
+    DIR* d = opendir((state_dir + "/" + Hex(title_id)).c_str());
+    if (!d) return out;
+    while (const dirent* e = readdir(d)) {
+        const std::string n = e->d_name;
+        if (n.size() < 5 || n.substr(n.size() - 4) != ".txt" || n == pkg + ".txt") continue;
+        out.push_back(n.substr(0, n.size() - 4));
+    }
+    closedir(d);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// Whose file `target` is now: the package on top (one that went over it and that nothing went
+// over in turn), else the one whose list has it; "" when no package put it.
+std::string OwnerOf(const std::string& state_dir, unsigned long long title_id, const std::vector<std::string>& others, const std::string& target) {
+    std::vector<std::string> listed, over, under;
+    for (const auto& o : others) {
+        const auto list = ReadList(StateFile(state_dir, title_id, o));
+        if (std::find(list.begin(), list.end(), target) != list.end()) listed.push_back(o);
+        for (const auto& [t, owner] : ReadOver(OverFile(state_dir, title_id, o))) {
+            if (t != target) continue;
+            over.push_back(o);
+            under.push_back(owner);
+        }
+    }
+    for (const auto& o : over) {
+        if (std::find(under.begin(), under.end(), o) == under.end()) return o;
+    }
+    return listed.empty() ? std::string() : listed.front();
+}
+
 } // namespace
 
 std::string ModsDir() {
@@ -214,6 +297,12 @@ std::vector<ModPackage> ModPackages(const std::string& mods_dir, const std::stri
             if (!p.files) continue;
             if (std::any_of(out.begin(), out.end(), [&](const ModPackage& o) { return o.name == p.name; })) continue;
             p.on = Exists(StateFile(state_dir, title_id, p.name));
+            // the mod it went over, for its row (#14)
+            for (const auto& [t, owner] : ReadOver(OverFile(state_dir, title_id, p.name))) {
+                (void)t;
+                if (owner.empty()) p.over_before = true;
+                else if (p.over.empty()) p.over = owner;
+            }
             out.push_back(p);
         }
     }
@@ -221,22 +310,50 @@ std::vector<ModPackage> ModPackages(const std::string& mods_dir, const std::stri
 }
 
 bool InstallMod(const ModPackage& pkg, unsigned long long title_id, const std::string& contents_dir, const std::string& state_dir,
-                std::string& conflict) {
+                std::string& conflict, bool over, ModConflict* found) {
     zip::Reader r;
     if (!r.Open(pkg.path)) return false;
     const auto others = OwnedByOthers(state_dir, title_id, pkg.name);
     const auto mine = ReadList(StateFile(state_dir, title_id, pkg.name));
     std::vector<std::pair<const zip::Entry*, std::string>> todo;
+    std::vector<std::string> clashes;
+    std::vector<std::pair<std::string, std::string>> replaced = ReadOver(OverFile(state_dir, title_id, pkg.name));
     for (const auto& e : r.Entries()) {
         const std::string target = ModTarget(e.name, title_id);
         if (target.empty()) continue;
-        // never over another mod's file, nor over one that was there before
+        // another mod's file, or one that was there before: only when asked to go over it (#14);
+        // one it already went over is its own (its copy is kept)
         const bool ours = std::find(mine.begin(), mine.end(), target) != mine.end();
-        if (std::find(others.begin(), others.end(), target) != others.end() || (!ours && Exists(contents_dir + "/" + target))) {
-            conflict = target;
-            return false;
+        const bool went = std::any_of(replaced.begin(), replaced.end(), [&](const auto& l) { return l.first == target; });
+        if (!went && (std::find(others.begin(), others.end(), target) != others.end() || (!ours && Exists(contents_dir + "/" + target)))) {
+            clashes.push_back(target);
         }
         todo.push_back({&e, target});
+    }
+    if (!clashes.empty()) {
+        conflict = clashes.front();
+        const auto names = OtherPackages(state_dir, title_id, pkg.name);
+        std::vector<std::pair<std::string, std::string>> fresh;
+        for (const auto& t : clashes) fresh.push_back({t, OwnerOf(state_dir, title_id, names, t)});
+        if (found) {
+            *found = {};
+            found->files = int(clashes.size());
+            for (const auto& [t, owner] : fresh) {
+                if (owner.empty()) found->before = true;
+                else if (found->owner.empty()) found->owner = owner;
+            }
+        }
+        if (!over) return false;
+        // a copy of each file it replaces, before anything is written
+        for (size_t i = 0; i < fresh.size(); i++) {
+            const auto& [t, owner] = fresh[i];
+            if (!CopyFile(contents_dir + "/" + t, BackupPath(state_dir, title_id, pkg.name, t))) {
+                for (size_t j = 0; j < i; j++) std::remove(BackupPath(state_dir, title_id, pkg.name, fresh[j].first).c_str());
+                return false;
+            }
+            replaced.push_back({t, owner});
+        }
+        if (!WriteOver(OverFile(state_dir, title_id, pkg.name), replaced)) return false;
     }
     // the list first: what is written can always be taken away again
     const std::string state = StateFile(state_dir, title_id, pkg.name);
@@ -262,6 +379,34 @@ bool InstallMod(const ModPackage& pkg, unsigned long long title_id, const std::s
 bool RemoveMod(const ModPackage& pkg, unsigned long long title_id, const std::string& contents_dir, const std::string& state_dir) {
     const std::string state = StateFile(state_dir, title_id, pkg.name);
     const auto list = ReadList(state);
+    const auto replaced = ReadOver(OverFile(state_dir, title_id, pkg.name));
+    // the files another package went over (#14) are its own now: they stay. Its copy of them (of
+    // this package) is forgotten, so turning it off later takes them away; when this package had
+    // gone over them in turn, what it kept passes to that one
+    std::vector<std::string> covered;
+    for (const auto& o : OtherPackages(state_dir, title_id, pkg.name)) {
+        auto lines = ReadOver(OverFile(state_dir, title_id, o));
+        bool changed = false;
+        for (auto it = lines.begin(); it != lines.end();) {
+            if (it->second != pkg.name) {
+                ++it;
+                continue;
+            }
+            changed = true;
+            covered.push_back(it->first);
+            const std::string theirs = BackupPath(state_dir, title_id, o, it->first);
+            std::remove(theirs.c_str());
+            const auto mine = std::find_if(replaced.begin(), replaced.end(), [&](const auto& l) { return l.first == it->first; });
+            const std::string kept = BackupPath(state_dir, title_id, pkg.name, it->first);
+            if (mine != replaced.end() && Exists(kept) && (MakeDirs(theirs), true) && std::rename(kept.c_str(), theirs.c_str()) == 0) {
+                it->second = mine->second;
+                ++it;
+            } else {
+                it = lines.erase(it);
+            }
+        }
+        if (changed) WriteOver(OverFile(state_dir, title_id, o), lines);
+    }
     bool ok = true;
     std::vector<std::string> folders;
     for (const auto& target : list) {
@@ -271,18 +416,55 @@ bool RemoveMod(const ModPackage& pkg, unsigned long long title_id, const std::st
             (first != "romfs" && first != "exefs" && first != "cheats")) {
             continue; // a bad line is skipped, never followed
         }
+        if (std::find(covered.begin(), covered.end(), target) != covered.end()) continue;
         const std::string path = contents_dir + "/" + target;
+        const auto back = std::find_if(replaced.begin(), replaced.end(), [&](const auto& l) { return l.first == target; });
+        if (back != replaced.end()) {
+            // a file it went over: the copy goes back in its place
+            const std::string copy = BackupPath(state_dir, title_id, pkg.name, target);
+            if (Exists(copy)) {
+                std::remove(path.c_str());
+                if (std::rename(copy.c_str(), path.c_str()) != 0) ok = false;
+                continue;
+            }
+        }
         if (Exists(path) && std::remove(path.c_str()) != 0) ok = false;
         for (size_t i = target.find_last_of('/'); i != std::string::npos && i > 0; i = target.find_last_of('/', i - 1)) {
             folders.push_back(contents_dir + "/" + target.substr(0, i));
         }
     }
-    // the folders left empty, the deepest first (rmdir leaves full ones)
+    // the folders left empty, the deepest first (rmdir leaves full ones); the folders of the
+    // copies too
+    for (const auto& [target, owner] : replaced) {
+        (void)owner;
+        const std::string base = state_dir + "/" + Hex(title_id) + "/" + pkg.name + ".backup";
+        for (size_t i = target.find_last_of('/'); i != std::string::npos && i > 0; i = target.find_last_of('/', i - 1)) {
+            folders.push_back(base + "/" + target.substr(0, i));
+        }
+        folders.push_back(base);
+    }
     std::sort(folders.begin(), folders.end(), [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
     folders.erase(std::unique(folders.begin(), folders.end()), folders.end());
     for (const auto& f : folders) rmdir(f.c_str());
-    if (ok) std::remove(state.c_str());
+    if (ok) {
+        std::remove(state.c_str());
+        std::remove(OverFile(state_dir, title_id, pkg.name).c_str());
+    }
     return ok;
+}
+
+std::vector<std::string> ModsOver(const std::string& state_dir, unsigned long long title_id, const std::string& pkg) {
+    std::vector<std::string> out;
+    for (const auto& o : OtherPackages(state_dir, title_id, pkg)) {
+        for (const auto& [t, owner] : ReadOver(OverFile(state_dir, title_id, o))) {
+            (void)t;
+            if (owner == pkg) {
+                out.push_back(o);
+                break;
+            }
+        }
+    }
+    return out;
 }
 
 } // namespace nxdock

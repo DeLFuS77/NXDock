@@ -7,6 +7,7 @@
 #include "app_shared.hpp"
 
 #include "atmos.hpp"
+#include <cstring>
 #include "sdfile.hpp"
 
 #include "draw.hpp"
@@ -379,8 +380,14 @@ void App::DrawMods(NVGcontext* vg) {
         nvgSave(vg);
         nvgScissor(vg, rx + 18, y, cw - 110, 64);
         ui::Text(vg, rx + 18, y + 22, 17, t.text, p.name.c_str());
-        char sub[96];
+        char sub[200];
         std::snprintf(sub, sizeof(sub), m.cm_mod_files_fmt, p.files, draw::Size(p.bytes).c_str());
+        if (p.on && (!p.over.empty() || p.over_before)) {
+            // the mod it went over (#14)
+            const size_t n = std::strlen(sub);
+            if (!p.over.empty()) std::snprintf(sub + n, sizeof(sub) - n, m.mo_row_fmt, p.over.c_str());
+            else std::snprintf(sub + n, sizeof(sub) - n, "%s", m.mo_row_before);
+        }
         ui::Text(vg, rx + 18, y + 44, 13, t.muted, sub);
         nvgRestore(vg);
         draw::Toggle(vg, t, rx + cw - 72, y + 32, p.on, "mod:" + p.name);
@@ -488,25 +495,65 @@ void App::UpdateMods(u64 down, u64 held) {
             return;
         }
     }
+    if (p.on) {
+        // the ones turned on over it go off first, after a question (3A of #14)
+        std::vector<ModPackage> first;
+        for (const auto& n : ModsOver(ModsStateDir(), m_mods_app, p.name)) {
+            ModPackage q;
+            q.name = n;
+            for (const auto& o : m_mods) {
+                if (o.name == n) q = o;
+            }
+            first.push_back(q);
+        }
+        if (!first.empty()) {
+            std::string names;
+            for (const auto& q : first) names += (names.empty() ? "" : ", ") + q.name;
+            m_mod_ask = p;
+            m_mod_ask_first = first;
+            m_tool = ToolDialog{};
+            char text[300];
+            std::snprintf(text, sizeof(text), m.mo_off_title_fmt, p.name.c_str());
+            m_tool.title = text;
+            std::snprintf(text, sizeof(text), m.mo_off_body_fmt, names.c_str());
+            m_tool.body = text;
+            m_tool.primary = m.mo_off_go;
+            OpenDialog(DialogKind::ModOffBoth);
+            return;
+        }
+    }
+    StartModWork(p, !p.on, false, {});
+}
+
+void App::StartModWork(const ModPackage& p, bool install, bool over, std::vector<ModPackage> first) {
     // on a thread: the screen keeps drawing and HOME answers while a large mod is written
     if (m_mod_work.thread.joinable()) m_mod_work.thread.join();
-    m_mod_work.install = !p.on;
+    m_mod_work.install = install;
+    m_mod_work.over = over;
     m_mod_work.ok = false;
     m_mod_work.conflict.clear();
+    m_mod_work.found = {};
     m_mod_work.name = p.name;
+    m_mod_work.pkg = p;
+    m_mod_work.first = first;
     m_mod_work.app = m_mods_app;
     m_mod_work.done = false;
     m_mod_work.running = true;
     NoticeBusy(p.name);
-    m_mod_work.thread = std::thread([this, p, app = m_mods_app] {
-        if (m_mod_work.install) {
+    m_mod_work.thread = std::thread([this, p, install, over, first = std::move(first), app = m_mods_app] {
+        if (install) {
             std::string conflict;
-            m_mod_work.ok = InstallMod(p, app, ContentsDir(app), ModsStateDir(), conflict);
-            // what was written goes again
-            if (!m_mod_work.ok && conflict.empty()) RemoveMod(p, app, ContentsDir(app), ModsStateDir());
+            m_mod_work.ok = InstallMod(p, app, ContentsDir(app), ModsStateDir(), conflict, over, &m_mod_work.found);
+            // what was written goes again (and what it went over comes back)
+            if (!m_mod_work.ok && (over || conflict.empty())) {
+                RemoveMod(p, app, ContentsDir(app), ModsStateDir());
+                conflict.clear();
+            }
             m_mod_work.conflict = conflict;
         } else {
-            m_mod_work.ok = RemoveMod(p, app, ContentsDir(app), ModsStateDir());
+            bool ok = true;
+            for (const auto& q : first) ok = RemoveMod(q, app, ContentsDir(app), ModsStateDir()) && ok;
+            m_mod_work.ok = ok && RemoveMod(p, app, ContentsDir(app), ModsStateDir());
         }
         m_mod_work.done = true;
     });
@@ -524,9 +571,33 @@ void App::FollowModWork() {
         m_dialog.from = PackError(e);
         m_dialog.text = m.t_mods;
     };
-    if (!m_mod_work.ok) {
+    const ModConflict& f = m_mod_work.found;
+    char text[300];
+    if (!m_mod_work.ok && !m_mod_work.conflict.empty() && f.files > 0 && m_mods_app == m_mod_work.app) {
+        // it would go over another mod's files: asked, Cancel in focus (1A of #14)
+        m_mod_ask = m_mod_work.pkg;
+        m_mod_ask_first.clear();
+        m_tool = ToolDialog{};
+        const char* name = m_mod_work.name.c_str();
+        if (!f.owner.empty()) std::snprintf(text, sizeof(text), m.mo_title_fmt, name, f.owner.c_str());
+        else std::snprintf(text, sizeof(text), m.mo_title_before_fmt, name);
+        m_tool.title = text;
+        if (!f.owner.empty()) std::snprintf(text, sizeof(text), m.mo_body_fmt, f.files, f.owner.c_str());
+        else std::snprintf(text, sizeof(text), m.mo_body_before_fmt, f.files);
+        m_tool.body = text;
+        m_tool.primary = m.mo_go;
+        OpenDialog(DialogKind::ModOver);
+    } else if (!m_mod_work.ok) {
         if (!m_mod_work.conflict.empty()) fail(m.cm_conflict_t, m.cm_conflict_d, m_mod_work.conflict);
         else fail(m.cm_failed_t, m.cm_failed_d, m_mod_work.name);
+    } else if (m_mod_work.install && m_mod_work.over && !f.owner.empty()) {
+        std::snprintf(text, sizeof(text), m.mo_on_fmt, m_mod_work.name.c_str(), f.owner.c_str());
+        NoticeOk(text);
+    } else if (!m_mod_work.install && !m_mod_work.first.empty()) {
+        std::snprintf(text, sizeof(text), m.mo_off_done_fmt, m_mod_work.first.front().name.c_str(), m_mod_work.name.c_str());
+        NoticeOk(text);
+    } else if (!m_mod_work.install && (!m_mod_work.pkg.over.empty() || m_mod_work.pkg.over_before)) {
+        NoticeOk(m.mo_back);
     } else {
         NoticeOk(m_mod_work.install ? m.cm_put : m.cm_removed);
     }

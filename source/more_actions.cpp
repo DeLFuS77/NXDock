@@ -799,8 +799,12 @@ void App::ActDo(const ActRow& row) {
         case kModsAllOff: {
             if (m_mod_work.running) break; // a mod being put in place or taken away ends first
             int gone = 0;
-            for (const auto& p : m_mods) {
-                if (p.on && RemoveMod(p, m_mods_app, ContentsDir(m_mods_app), ModsStateDir())) gone++;
+            // the ones on top of another first, so the files they went over come back (#14)
+            for (int pass = 0; pass < 2; pass++) {
+                for (const auto& p : m_mods) {
+                    const bool on_top = !p.over.empty() || p.over_before;
+                    if (p.on && on_top == (pass == 0) && RemoveMod(p, m_mods_app, ContentsDir(m_mods_app), ModsStateDir())) gone++;
+                }
             }
             m_mods = ModPackages(ModsDir(), ModsStateDir(), m_mods_app);
             AfterModsChanged();
