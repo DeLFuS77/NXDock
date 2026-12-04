@@ -613,6 +613,8 @@ bool App::Tap(float x, float y, u64& down) {
                 }
                 break;
             case HitKind::VaultGame:
+                // a second touch on the game in focus goes to its copies, as A does (#7)
+                if (m_vault_side == 0 && m_vault_focus == it->index) down |= HidNpadButton_A;
                 m_vault_side = 0;
                 if (m_vault_focus != it->index) m_vault_copy = 0;
                 m_vault_focus = it->index;

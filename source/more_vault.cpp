@@ -470,6 +470,12 @@ void App::UpdateVault(u64 down, u64 held) {
         if (Repeat(down, held, HidNpadButton_AnyUp) && m_vault_focus > 0) m_vault_focus--;
         if (Repeat(down, held, HidNpadButton_AnyDown) && m_vault_focus < int(m_vault_saves.size()) - 1) m_vault_focus++;
         if (before != m_vault_focus) m_vault_copy = 0;
+        // A on a game goes to its copies, where A restores the one chosen (#7)
+        if ((down & HidNpadButton_A) && !VaultRows().empty()) {
+            m_vault_side = 1;
+            m_vault_copy = 0;
+            return;
+        }
     } else {
         const int n = int(VaultRows().size());
         if (Repeat(down, held, HidNpadButton_AnyUp) && m_vault_copy > 0) m_vault_copy--;
