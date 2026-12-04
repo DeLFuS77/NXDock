@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.14
+
+Fourteenth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
+
+### Improvements
+
+- In Saves, copies can be deleted: + on a copy offers to delete it, and Y marks several to delete them together. Copies in the library need Switch Library Manager Web 2.0.40 or later, and pinned ones stay. Thanks to @gosseux (#7)
+
 ## 1.0.0-rc.13
 
 Thirteenth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
