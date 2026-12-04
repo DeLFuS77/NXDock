@@ -88,6 +88,7 @@ void App::LoadVaultSaves() {
 
 void App::SetVaultKind(int kind) {
     m_vault_kind = kind;
+    m_vault_copy_marks.clear();
     LoadVaultSaves();
     m_vault_focus = m_vault_copy = m_vault_side = 0;
 }
@@ -146,7 +147,24 @@ void App::FollowVault() {
     const More& m = TrM();
     const Tools& tt = TrT();
     char text[200];
-    if (m_vault_auto_running) {
+    if (v.last_copies) {
+        // Delete copies (#7): what went, and why some did not
+        m_vault_copy_marks.clear();
+        m_vault_leaving.clear();
+        if (v.copies_failed && !v.copies_old) {
+            std::snprintf(text, sizeof(text), tt.sv_dc_failed_fmt, v.copies_failed);
+            Notice(text);
+        } else if (v.copies_old) {
+            Notice(tt.sv_dc_old);
+        } else if (v.copies_pinned) {
+            Notice(tt.sv_dc_pinned);
+        } else if (v.copies_gone == 1) {
+            NoticeOk(tt.sv_dc_done_one);
+        } else {
+            std::snprintf(text, sizeof(text), tt.sv_dc_done_fmt, v.copies_gone);
+            NoticeOk(text);
+        }
+    } else if (m_vault_auto_running) {
         // the automatic copies: only a notice
         m_vault_auto_running = false;
         std::snprintf(text, sizeof(text), tt.sv_auto_done_fmt, v.copied);
@@ -300,16 +318,28 @@ void App::DrawVault(NVGcontext* vg) {
     for (int i = 0; i < int(copies.size()) && i < shown; i++) {
         const auto& c = copies[size_t(i)];
         const float y = cy0 + i * 66;
+        const std::string key = VaultRowKey(c);
+        // a copy being deleted slides out and fades (#7)
+        const float out = m_vault_leaving.count(key) ? ui::EaseOut(ui::Appear(m_vault_leave_at, 0.35f)) : 0.f;
+        nvgSave(vg);
+        nvgTranslate(vg, out * 30, 0);
+        nvgGlobalAlpha(vg, 1 - out * 0.85f);
         draw::Panel(vg, t, rx, y, rw, 58, 10);
         AddHit(rx, y, rw, 58, HitKind::VaultCopy, i);
-        // a little clock
-        nvgBeginPath(vg);
-        nvgCircle(vg, rx + 26, y + 29, 9);
-        nvgStrokeColor(vg, t.work);
-        nvgStrokeWidth(vg, 2);
-        nvgStroke(vg);
-        ui::FillRound(vg, rx + 25, y + 22, 2, 8, 1, t.work);
-        ui::FillRound(vg, rx + 25, y + 28, 6, 2, 1, t.work);
+        if (!m_vault_copy_marks.empty()) {
+            // marking with Y: the box of each copy, where the clock was
+            draw::TickBox(vg, t, rx + 14, y + 29, m_vault_copy_marks.count(key) > 0, "vcopy:" + key);
+            AddHit(rx, y, 50, 58, HitKind::VaultCopyMark, i);
+        } else {
+            // a little clock
+            nvgBeginPath(vg);
+            nvgCircle(vg, rx + 26, y + 29, 9);
+            nvgStrokeColor(vg, t.work);
+            nvgStrokeWidth(vg, 2);
+            nvgStroke(vg);
+            ui::FillRound(vg, rx + 25, y + 22, 2, 8, 1, t.work);
+            ui::FillRound(vg, rx + 25, y + 28, 6, 2, 1, t.work);
+        }
         const std::string note = c.sd ? c.copy.note : c.lib.note;
         const std::string console = c.sd ? std::string{} : c.lib.console;
         nvgSave(vg);
@@ -325,6 +355,7 @@ void App::DrawVault(NVGcontext* vg) {
         ui::Text(vg, rx + rw - 250 - pw / 2, y + 29, 12, c.sd ? t.cyan : t.muted, where, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         ui::Text(vg, rx + rw - 120, y + 29, 14, t.muted, VersionText(c.sd ? c.copy.version : c.lib.version).c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         ui::Text(vg, rx + rw - 18, y + 29, 14, t.muted, draw::Size(c.sd ? c.copy.size : c.lib.size).c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        nvgRestore(vg);
     }
     if (m_vault_side == 1 && !copies.empty()) ui::Focus(vg, t, rx, m_glide_side.Step(cy0 + m_vault_copy * 66.f), rw, 58, 10, m_time);
     draw::Box(vg, rx, 520, rw, 14, t.muted, m.restore_note);
@@ -334,6 +365,7 @@ void App::DrawVault(NVGcontext* vg) {
         const char* what = v.stage == Vault::Stage::Sending     ? m.st_sending
                            : v.stage == Vault::Stage::Receiving ? m.st_receiving
                            : v.stage == Vault::Stage::Restoring ? m.st_restoring
+                           : v.stage == Vault::Stage::Deleting  ? tt.sv_dc_deleting
                                                                 : m.st_copying;
         draw::Panel(vg, t, rx, 566, rw, 74, 12);
         ui::Text(vg, rx + 20, 590, 15, t.text, what);
@@ -344,7 +376,9 @@ void App::DrawVault(NVGcontext* vg) {
     std::vector<ui::Hint> hints;
     if (!m_vault_saves.empty()) hints.push_back({ui::glyph::X, m.copy_now, HidNpadButton_X});
     if (!copies.empty()) hints.push_back({ui::glyph::A, m.restore, HidNpadButton_A});
-    if (!m_vault_saves.empty() && !m_vault_saves[size_t(m_vault_focus)].none) hints.push_back({ui::glyph::Y, m.mark, HidNpadButton_Y});
+    if (m_vault_side == 1 ? !copies.empty() : (!m_vault_saves.empty() && !m_vault_saves[size_t(m_vault_focus)].none)) {
+        hints.push_back({ui::glyph::Y, m.mark, HidNpadButton_Y}); // a game on the left, a copy on the right (#7)
+    }
     if (!m_vault_saves.empty()) hints.push_back({ui::glyph::Plus, tt.sv_more, HidNpadButton_Plus});
     hints.push_back({ui::glyph::ZL, tt.sv_kind, HidNpadButton_ZL});
     if (m_vault_users.size() > 1 && m_vault_kind == 0) hints.push_back({ui::glyph::ZR, m.user_word, HidNpadButton_ZR});
@@ -357,8 +391,9 @@ void App::DrawVault(NVGcontext* vg) {
 void App::DrawVaultMenu(NVGcontext* vg) {
     const Theme& t = m_theme;
     const Tools& tt = TrT();
+    const int n = VaultMenuRows();
     const float w = 460, row = 50, x = kLeftW - 40, y = 160;
-    const float h = 50 + 2 * row + 12;
+    const float h = 50 + n * row + 12;
     AddHit(0, 73, kWidth, kHeight - 73 - 56, HitKind::FilesMenuBack);
     const float pop = ui::EaseOutBack(ui::Appear(m_list_at, 0.28f));
     nvgSave(vg);
@@ -379,22 +414,31 @@ void App::DrawVaultMenu(NVGcontext* vg) {
         std::snprintf(all, sizeof(all), "%s", tt.sv_copy_all);
         std::snprintf(count, sizeof(count), tt.sv_games_fmt, int(m_vault_saves.size()));
     }
-    const char* labels[2] = {all, tt.sv_delete};
-    const char* rights[2] = {count, ""};
-    for (int i = 0; i < 2; i++) {
+    // with a copy in focus, deleting it, or the copies marked (#7)
+    char copies[96];
+    const int cmarked = int(m_vault_copy_marks.size());
+    if (cmarked > 1) std::snprintf(copies, sizeof(copies), tt.sv_dc_many_fmt, cmarked);
+    else std::snprintf(copies, sizeof(copies), "%s", tt.sv_dc_one);
+    const char* labels[3] = {all, tt.sv_delete, copies};
+    const char* rights[3] = {count, "", ""};
+    for (int i = 0; i < n; i++) {
         const float ry = y + 50 + i * row;
         if (i == m_vault_menu_focus) {
             ui::FillRound(vg, x + 8, ry, w - 16, row - 4, 10, t.panel2);
             ui::Focus(vg, t, x + 8, ry, w - 16, row - 4, 10, m_time);
         }
         AddHit(x + 8, ry, w - 16, row, HitKind::VaultMenuRow, i);
-        ui::Text(vg, x + 24, ry + (row - 4) / 2, 17, i == 1 ? t.warn : t.text, labels[i]);
+        ui::Text(vg, x + 24, ry + (row - 4) / 2, 17, i >= 1 ? t.warn : t.text, labels[i]);
         if (rights[i][0]) ui::Text(vg, x + w - 24, ry + (row - 4) / 2, 14, t.muted, rights[i], NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
     }
     nvgRestore(vg);
     std::vector<ui::HitRect> rects;
     ui::HintBar(vg, t, nullptr, {{ui::glyph::A, Tr().choose, HidNpadButton_A}, {ui::glyph::B, Tr().close, HidNpadButton_B}}, rects);
     AddHints(rects);
+}
+
+int App::VaultMenuRows() {
+    return m_vault_side == 1 && !VaultRows().empty() ? 3 : 2;
 }
 
 void App::VaultMenuDo(int row) {
@@ -427,6 +471,27 @@ void App::VaultMenuDo(int row) {
         }
         return;
     }
+    if (row == 2) {
+        // deleting copies (#7): the ones marked, or the one in focus; always after a question,
+        // Cancel in focus
+        const auto rows = VaultRows();
+        m_vault_dc_keys.clear();
+        for (const auto& r : rows) {
+            if (m_vault_copy_marks.count(VaultRowKey(r))) m_vault_dc_keys.push_back(VaultRowKey(r));
+        }
+        if (m_vault_dc_keys.empty() && m_vault_copy < int(rows.size())) m_vault_dc_keys.push_back(VaultRowKey(rows[size_t(m_vault_copy)]));
+        if (m_vault_dc_keys.empty()) return;
+        const std::string game = m_vault_saves[size_t(m_vault_focus)].name;
+        m_tool = ToolDialog{};
+        char text[300];
+        if (m_vault_dc_keys.size() > 1) std::snprintf(text, sizeof(text), TrT().sv_dc_many_title_fmt, int(m_vault_dc_keys.size()), game.c_str());
+        else std::snprintf(text, sizeof(text), TrT().sv_dc_title_fmt, game.c_str());
+        m_tool.title = text;
+        m_tool.body = TrT().sv_dc_body;
+        m_tool.primary = TrT().sv_dc_go;
+        OpenDialog(DialogKind::CopiesDelete);
+        return;
+    }
     // deleting: always after a question, Cancel in focus; a copy first
     const auto& sv = m_vault_saves[size_t(m_vault_focus)];
     m_tool = ToolDialog{};
@@ -447,10 +512,37 @@ void App::ConfirmSaveDelete() {
                          TrT().sv_del_note);
 }
 
+void App::ConfirmCopiesDelete() {
+    if (!m_vault || m_vault_dc_keys.empty()) return;
+    const Config c = m_link.CurrentConfig();
+    std::vector<Vault::CopyRef> refs;
+    std::set<std::string> keys(m_vault_dc_keys.begin(), m_vault_dc_keys.end());
+    for (const auto& r : VaultRows()) {
+        if (!keys.count(VaultRowKey(r))) continue;
+        Vault::CopyRef ref;
+        ref.sd = r.sd;
+        if (r.sd) {
+            ref.path = r.copy.path;
+        } else {
+            ref.title_id = r.lib.title_id;
+            ref.id = r.lib.id;
+        }
+        refs.push_back(std::move(ref));
+    }
+    if (!m_vault->StartDeleteCopies(c.Linked() ? c.url : std::string{}, c.key, std::move(refs))) {
+        Notice(TrM().st_copying);
+        return;
+    }
+    m_vault_leaving = keys;
+    m_vault_leave_at = m_time;
+}
+
 void App::UpdateVault(u64 down, u64 held) {
     const More& m = TrM();
     if (m_vault_menu) {
-        if (Repeat(down, held, HidNpadButton_AnyUp) || Repeat(down, held, HidNpadButton_AnyDown)) m_vault_menu_focus = 1 - m_vault_menu_focus;
+        const int n = VaultMenuRows();
+        if (Repeat(down, held, HidNpadButton_AnyUp)) m_vault_menu_focus = (m_vault_menu_focus + n - 1) % n;
+        if (Repeat(down, held, HidNpadButton_AnyDown)) m_vault_menu_focus = (m_vault_menu_focus + 1) % n;
         if (down & (HidNpadButton_B | HidNpadButton_Plus | HidNpadButton_Minus)) m_vault_menu = false;
         else if (down & HidNpadButton_A) VaultMenuDo(m_vault_menu_focus);
         return;
@@ -469,7 +561,10 @@ void App::UpdateVault(u64 down, u64 held) {
         const int before = m_vault_focus;
         if (Repeat(down, held, HidNpadButton_AnyUp) && m_vault_focus > 0) m_vault_focus--;
         if (Repeat(down, held, HidNpadButton_AnyDown) && m_vault_focus < int(m_vault_saves.size()) - 1) m_vault_focus++;
-        if (before != m_vault_focus) m_vault_copy = 0;
+        if (before != m_vault_focus) {
+            m_vault_copy = 0;
+            m_vault_copy_marks.clear(); // the marks are of the copies of one game
+        }
         // A on a game goes to its copies, where A restores the one chosen (#7)
         if ((down & HidNpadButton_A) && !VaultRows().empty()) {
             m_vault_side = 1;
@@ -488,6 +583,7 @@ void App::UpdateVault(u64 down, u64 held) {
     }
     if ((down & HidNpadButton_ZR) && m_vault_users.size() > 1 && m_vault_kind == 0) {
         m_vault_user = (m_vault_user + 1) % int(m_vault_users.size());
+        m_vault_copy_marks.clear();
         LoadVaultSaves();
         m_vault_focus = m_vault_copy = 0;
     }
@@ -495,7 +591,8 @@ void App::UpdateVault(u64 down, u64 held) {
     if (m_vault_saves.empty() || !m_vault) return;
     if (down & (HidNpadButton_Plus | HidNpadButton_Minus)) { // + (1A); - as before
         m_vault_menu = true;
-        m_vault_menu_focus = 0;
+        // on a copy, + opens on deleting it (#7): the question still has Cancel in focus
+        m_vault_menu_focus = VaultMenuRows() == 3 ? 2 : 0;
         m_list_at = m_time;
         return;
     }
@@ -504,6 +601,15 @@ void App::UpdateVault(u64 down, u64 held) {
         return;
     }
     const auto& save = m_vault_saves[size_t(m_vault_focus)];
+    if ((down & HidNpadButton_Y) && m_vault_side == 1) {
+        // a copy marked for Delete copies of + (#7)
+        const auto rows = VaultRows();
+        if (m_vault_copy < int(rows.size())) {
+            const std::string key = VaultRowKey(rows[size_t(m_vault_copy)]);
+            if (!m_vault_copy_marks.erase(key)) m_vault_copy_marks.insert(key);
+        }
+        return;
+    }
     if ((down & HidNpadButton_Y) && !save.none) {
         // marked for Copy marked of + (#7)
         m_vault_marks.resize(m_vault_saves.size(), 0);

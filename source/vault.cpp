@@ -491,6 +491,7 @@ void Vault::Run(std::function<void()> work) {
     m_busy = true;
     m_view.error.clear();
     m_view.last_delete = false;
+    m_view.last_copies = false;
     m_thread = std::thread(std::move(work));
 }
 
@@ -521,6 +522,58 @@ bool Vault::StartList(const std::string& url, const std::string& key) {
             m_view.list_version++;
         }
         m_busy = false;
+    });
+    return true;
+}
+
+bool Vault::StartDeleteCopies(const std::string& url, const std::string& key, std::vector<CopyRef> copies) {
+    if (Busy() || copies.empty()) return false;
+    Run([this, url, key, copies = std::move(copies)] {
+        int gone = 0, pinned = 0, failed = 0;
+        bool old = false;
+        std::set<std::string> went; // ids of the library, taken off the list at once
+        for (size_t i = 0; i < copies.size(); i++) {
+            Progress(i, copies.size(), Stage::Deleting);
+            const CopyRef& c = copies[i];
+            if (c.sd) {
+                // the zip, then its note; one already gone counts as deleted
+                struct stat st{};
+                if (std::remove(c.path.c_str()) == 0 || stat(c.path.c_str(), &st) != 0) {
+                    std::remove((c.path.substr(0, c.path.size() - 4) + ".txt").c_str());
+                    gone++;
+                } else {
+                    failed++;
+                }
+                continue;
+            }
+            if (url.empty() || old) {
+                failed++;
+                continue;
+            }
+            const auto r = http::Delete(url + "/install/saves/" + c.title_id + "/" + c.id, key);
+            if (r.status == 200 || r.status == 404) { // 404: gone already
+                gone++;
+                went.insert(c.id);
+            }
+            else if (r.status == 409) pinned++;              // pinned in the library
+            else if (r.status == 403 || r.status == 405) old = true; // a library before 2.0.40
+            else failed++;
+            if (old) failed++;
+        }
+        {
+            std::lock_guard lock(m_mutex);
+            m_view.last_copies = true;
+            m_view.copies_old = old;
+            m_view.copies_gone = gone;
+            m_view.copies_pinned = pinned;
+            m_view.copies_failed = failed;
+            if (!went.empty()) {
+                auto& l = m_view.library;
+                l.erase(std::remove_if(l.begin(), l.end(), [&](const LibrarySave& s) { return went.count(s.id) > 0; }), l.end());
+                m_view.list_version++;
+            }
+        }
+        Done("");
     });
     return true;
 }

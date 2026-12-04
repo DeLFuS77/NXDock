@@ -652,7 +652,8 @@ bool App::ToolDialogText(ToolDialog& d) {
         case DialogKind::FilesDelete:
         case DialogKind::FilesProps:
         case DialogKind::ContentDetails:
-        case DialogKind::SaveDelete: {
+        case DialogKind::SaveDelete:
+        case DialogKind::CopiesDelete: {
             const std::string cancel = d.cancel;
             d = m_tool;
             if (d.cancel.empty()) d.cancel = cancel;
@@ -715,6 +716,7 @@ void App::ConfirmToolDialog() {
         }
         case DialogKind::ContentDetails: ConsoleVersionReset(); break;
         case DialogKind::SaveDelete: ConfirmSaveDelete(); break;
+        case DialogKind::CopiesDelete: ConfirmCopiesDelete(); break;
         default: ConfirmUpdater(); break;
     }
 }

@@ -39,6 +39,8 @@ Response Get(const std::string& url, const std::string& key = "", long timeout_m
 Response GetLarge(const std::string& url, const std::string& key, long timeout_ms, size_t max_bytes,
                   const std::atomic<bool>* cancel = nullptr);
 Response PostJson(const std::string& url, const std::string& json, const std::string& key = "", long timeout_ms = 4000);
+// A DELETE to the library app (a copy of a save); the answer is a small JSON body.
+Response Delete(const std::string& url, const std::string& key = "", long timeout_ms = 8000);
 
 // Large bodies, sent or received in pieces, for saves and dumps. No time limit while bytes keep
 // moving; a minute without any stops it. `progress` gets the bytes so far and returns false to

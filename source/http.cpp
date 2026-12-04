@@ -76,7 +76,7 @@ int OnCancel(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
 }
 
 Response Request(const std::string& url, const std::string* json, const std::string& key, long timeout_ms, size_t max_bytes = kMaxBody,
-                 const std::atomic<bool>* cancel = nullptr) {
+                 const std::atomic<bool>* cancel = nullptr, const char* method = nullptr) {
     Response r;
     Sink sink{&r.body, max_bytes};
     CURL* curl = curl_easy_init();
@@ -115,6 +115,7 @@ Response Request(const std::string& url, const std::string* json, const std::str
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, json->c_str());
         curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, long(json->size()));
     }
+    if (method) curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     const CURLcode res = curl_easy_perform(curl);
     if (res == CURLE_OK) {
@@ -308,6 +309,10 @@ Response GetLarge(const std::string& url, const std::string& key, long timeout_m
 
 Response PostJson(const std::string& url, const std::string& json, const std::string& key, long timeout_ms) {
     return Request(url, &json, key, timeout_ms);
+}
+
+Response Delete(const std::string& url, const std::string& key, long timeout_ms) {
+    return Request(url, nullptr, key, timeout_ms, kMaxBody, nullptr, "DELETE");
 }
 
 } // namespace nxdock::http
