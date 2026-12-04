@@ -1041,7 +1041,7 @@ private:
     double m_inst_view_at = -100;
     // the question shown over everything, if any
     enum class DialogKind { None, Nand, Undo, ClearHistory, HistoryInfo, UpdateAll, Verify, Push, Share, Where, Risk, PreCheck, MtpNand, VaultRestore, VaultError, SaveCopyAsk, ModsAsk, Versions, Downgrade, WebCancel, Resume, CompressGo, CompressUndo, CompressInfo, CompressDone, CompressStop, SpaceClean, SpaceArchive, SpaceMove, SpaceCard, SpaceDump, ShopRemove, ConsoleRemove, Reinstall, Preflight, DlcNeeds, QueueCancel, Quit, Forget, ResumeDiscard, HomeAdd, HomeRemove,
-                            FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete, CopiesDelete,
+                            FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete, CopiesDelete, ModOver, ModOffBoth,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
                             Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove, CompressExperimental,
                             GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair };
@@ -1256,12 +1256,19 @@ private:
     struct ModWork {
         std::thread thread;
         std::atomic<bool> running{false}, done{false};
-        bool install = false, ok = false;
+        bool install = false, ok = false, over = false;
         std::string conflict, name;
         unsigned long long app = 0;
+        ModPackage pkg;                // the one put in place or taken away
+        ModConflict found;             // install: whose files it would go over (#14)
+        std::vector<ModPackage> first; // remove: the ones on top of it, off first (3A of #14)
     };
     ModWork m_mod_work;
     void FollowModWork();
+    void StartModWork(const ModPackage& p, bool install, bool over, std::vector<ModPackage> first);
+    // #14: the package of the question «Turn on over it» or «Turn both off», and the ones on top
+    ModPackage m_mod_ask;
+    std::vector<ModPackage> m_mod_ask_first;
     std::thread m_mods_fetch;
     std::atomic<bool> m_mods_fetched{false};
     // asks the download of the mods of the library to stop: it is waited for on the thread of the

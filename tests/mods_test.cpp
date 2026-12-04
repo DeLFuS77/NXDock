@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 #include <sys/stat.h>
 
 using namespace nxdock;
@@ -91,9 +92,53 @@ int main() {
         CHECK(InstallMod(*clash, id, contents, state, conflict));
         CHECK(RemoveMod(*clash, id, contents, state));
     }
-    // a file that was there before is never written over
+    // #14: an add-on over its base, with a copy of what it replaces
+    if (hd && clash) {
+        auto read = [](const std::string& p) {
+            std::string out;
+            if (FILE* f = std::fopen(p.c_str(), "rb")) {
+                char b[16];
+                size_t n;
+                while ((n = std::fread(b, 1, sizeof(b), f)) > 0) out.append(b, n);
+                std::fclose(f);
+            }
+            return out;
+        };
+        const std::string a = contents + "/romfs/tex/a.bin";
+        CHECK(InstallMod(*hd, id, contents, state, conflict));
+        ModConflict found;
+        CHECK(!InstallMod(*clash, id, contents, state, conflict, false, &found));
+        CHECK(found.owner == "HD" && found.files == 1 && !found.before);
+        CHECK(read(a).size() == 5000); // nothing written without asking
+        CHECK(InstallMod(*clash, id, contents, state, conflict, true, &found));
+        CHECK(read(a) == "C");
+        CHECK(ModsOver(state, id, "HD") == std::vector<std::string>{"Clash"});
+        for (const auto& p : ModPackages(root + "/mods", state, id)) {
+            if (p.name == "Clash") CHECK(p.on && p.over == "HD" && !p.over_before);
+        }
+        CHECK(InstallMod(*clash, id, contents, state, conflict)); // again: its own files now
+        CHECK(read(a) == "C");
+        CHECK(RemoveMod(*clash, id, contents, state)); // the add-on off: the base's file comes back
+        CHECK(read(a).size() == 5000 && Exists(contents + "/romfs/tex/b.bin"));
+        CHECK(!Exists(state + "/0100000000010000/Clash.over") && !Exists(state + "/0100000000010000/Clash.backup"));
+        CHECK(ModsOver(state, id, "HD").empty());
+        // the base off first: the add-on's file stays, and goes with it
+        CHECK(InstallMod(*clash, id, contents, state, conflict, true));
+        CHECK(RemoveMod(*hd, id, contents, state));
+        CHECK(read(a) == "C" && !Exists(contents + "/romfs/tex/b.bin"));
+        CHECK(RemoveMod(*clash, id, contents, state));
+        CHECK(!Exists(a) && !Exists(contents + "/romfs"));
+    }
+    // a file that was there before is written over only when asked, and comes back
     std::system(("mkdir -p " + contents + "/romfs/tex && echo mine > " + contents + "/romfs/tex/b.bin").c_str());
-    if (hd) CHECK(!InstallMod(*hd, id, contents, state, conflict) && conflict == "romfs/tex/b.bin");
+    if (hd) {
+        ModConflict found;
+        CHECK(!InstallMod(*hd, id, contents, state, conflict, false, &found) && conflict == "romfs/tex/b.bin");
+        CHECK(found.before && found.owner.empty() && found.files == 1);
+        CHECK(InstallMod(*hd, id, contents, state, conflict, true));
+        CHECK(RemoveMod(*hd, id, contents, state));
+        CHECK(Exists(contents + "/romfs/tex/b.bin") && !Exists(contents + "/romfs/tex/a.bin"));
+    }
 
     {
         // the build ID of cheats from the library is a file name: 16 hex digits or nothing

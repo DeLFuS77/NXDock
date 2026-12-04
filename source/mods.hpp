@@ -25,16 +25,29 @@ struct ModPackage {
     int files = 0;
     unsigned long long bytes = 0;
     bool on = false; // its files are in place (its list is there)
+    std::string over;         // the mod it went over (#14), or empty
+    bool over_before = false; // it went over files that were there before any mod
 };
 std::vector<ModPackage> ModPackages(const std::string& mods_dir, const std::string& state_dir, unsigned long long title_id);
 
+// What a package would write over: whose files (another mod, or files there before any mod) and
+// how many.
+struct ModConflict {
+    std::string owner;   // the first mod it goes over; empty when only files there before
+    int files = 0;
+    bool before = false; // some were there before any mod
+};
 // Puts the files of a package in place under `contents_dir` (atmosphere/contents/<id>), and
-// writes down which. Fails without writing when a file is already there and is not one of its
-// own (another mod); `conflict` says which.
+// writes down which. When a file is already there and is not one of its own (another mod, or one
+// there before), it fails without writing, `conflict` says which and `found` whose; with `over`
+// it goes over them (#14): a copy of each is kept and written down, and comes back when it goes.
 bool InstallMod(const ModPackage& pkg, unsigned long long title_id, const std::string& contents_dir, const std::string& state_dir,
-                std::string& conflict);
-// Takes away what the package put, and the folders left empty.
+                std::string& conflict, bool over = false, ModConflict* found = nullptr);
+// Takes away what the package put, and the folders left empty; the files it went over come back.
+// Files another package went over in turn stay, as that one's.
 bool RemoveMod(const ModPackage& pkg, unsigned long long title_id, const std::string& contents_dir, const std::string& state_dir);
+// The packages turned on over this one (#14): they go off first when it goes off.
+std::vector<std::string> ModsOver(const std::string& state_dir, unsigned long long title_id, const std::string& pkg);
 
 // What stops working when a game goes from one build to another (19A): its cheat files when none
 // is for the new build, IPS patches of exefs_patches made for the old build, and the exefs files
