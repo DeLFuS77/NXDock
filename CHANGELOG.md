@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.11
+
+Eleventh release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
+
+### Fixes
+
+- In Saves, A on a game goes to its copies to restore one; touching the game again does the same. Thanks to @gosseux (#7)
+
 ## 1.0.0-rc.10
 
 Tenth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
