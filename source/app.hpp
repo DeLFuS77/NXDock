@@ -1257,10 +1257,35 @@ private:
     std::thread m_mods_fetch;
     std::atomic<bool> m_mods_fetched{false};
     // asks the download of the mods of the library to stop: it is waited for on the thread of the
-    // screen when another game is opened and when NXDock closes
+    // screen when NXDock closes
     std::atomic<bool> m_mods_cancel{false};
     unsigned long long m_mods_fetch_app = 0;
     std::atomic<int> m_mods_got{0};
+    // #13: how the download goes, seen on the page of the game (1A). The thread writes these and
+    // the screen reads them without waiting for it; the name of the zip is behind the mutex.
+    void StartLibraryMods(unsigned long long app);
+    int ModsCard() const; // on the page of the game: 0 none, 1 downloading or waiting, 2 failed
+    void DrawModsCard(NVGcontext* vg, float x, float y, float w, int card, bool focus);
+    std::mutex m_mods_mx;
+    std::string m_mods_zip;
+    std::atomic<int> m_mods_idx{0}, m_mods_count{0};
+    std::atomic<unsigned long long> m_mods_bytes{0}, m_mods_total{0}, m_mods_sum_done{0}, m_mods_sum_total{0};
+    // games whose mods wait their turn: one download at a time, the one going on is not cut (2A)
+    std::deque<unsigned long long> m_mods_waiting;
+    // a zip that could not be downloaded (3A): the thread fills m_mods_fail_new before it ends,
+    // read after the join; nothing of it stays on the SD card
+    struct ModsFail {
+        unsigned long long app = 0, at = 0, total = 0;
+        std::string zip;
+        long status = 0;
+        bool write = false; // the SD card, not the library
+    };
+    ModsFail m_mods_fail_new, m_mods_fail;
+    // the line of the card, made again twice a second; the mods that just arrived come in sliding
+    double m_mods_card_at = 0, m_mods_text_at = -1, m_mods_rate = 0, m_mods_new_at = 0;
+    unsigned long long m_mods_rate_bytes = 0;
+    std::string m_mods_line;
+    std::set<std::string> m_mods_new;
     unsigned long long m_self_app = 0; // the program NXDock runs as (its crash reports say NXDock)
     Fill DialogStudyText(DialogContent& dc);
     void DumpDestLines(DialogContent& dc); // where a dump goes, in its question (11A of 01/12)
