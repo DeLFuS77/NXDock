@@ -533,20 +533,46 @@ void App::FollowPrepareRestore() {
 // ---- P6: the mods of the library, brought to the SD card ----
 
 void App::FetchLibraryMods(unsigned long long app) {
+    if (!m_link.CurrentConfig().Linked()) return;
+    // the same game still downloading: it goes on
+    if (m_mods_fetch.joinable() && !m_mods_fetched && m_mods_fetch_app == app) return;
+    // opening the game again tries a download that failed again
+    if (m_mods_fail.app == app) m_mods_fail = {};
+    // another game downloading: it is not cut, this one waits its turn (2A of #13)
+    if (m_mods_fetch.joinable()) {
+        if (std::find(m_mods_waiting.begin(), m_mods_waiting.end(), app) == m_mods_waiting.end()) m_mods_waiting.push_back(app);
+        return;
+    }
+    StartLibraryMods(app);
+}
+
+void App::StartLibraryMods(unsigned long long app) {
     const Config c = m_link.CurrentConfig();
     if (!c.Linked()) return;
-    // the same game still downloading: it goes on; another one's download stops first (a zip of
-    // GBs would hold the screen until it ended)
-    if (m_mods_fetch.joinable() && !m_mods_fetched && m_mods_fetch_app == app) return;
-    m_mods_cancel = true;
     if (m_mods_fetch.joinable()) m_mods_fetch.join();
     m_mods_cancel = false;
     m_mods_fetch_app = app;
     m_mods_got = 0;
+    m_mods_idx = 0;
+    m_mods_count = 0;
+    m_mods_bytes = 0;
+    m_mods_total = 0;
+    m_mods_sum_done = 0;
+    m_mods_sum_total = 0;
+    m_mods_fail_new = {};
+    m_mods_card_at = m_time;
+    m_mods_text_at = -1;
+    m_mods_rate = 0;
     m_mods_fetched = false;
     m_mods_fetch = std::thread([this, app, url = c.url, key = c.key] {
-        const auto r = http::GetLarge(url + "/install/mods/" + Tid(app), key, 8000, 1024 * 1024);
+        const auto r = http::GetLarge(url + "/install/mods/" + Tid(app), key, 8000, 1024 * 1024, &m_mods_cancel);
         int got = 0;
+        // first what is missing, so the card can say "1 of 2" and the list how much is left
+        struct Want {
+            std::string name, path, dest, mark;
+            unsigned long long size;
+        };
+        std::vector<Want> want;
         if (r.status == 200) {
             yyjson_doc* doc = yyjson_read(r.body.data(), r.body.size(), 0);
             if (doc) {
@@ -559,9 +585,8 @@ void App::FetchLibraryMods(unsigned long long app) {
                     if (!name || !path || path[0] != '/' || path[1] == '/') continue;
                     const std::string clean = name;
                     // a plain name of a .zip, never a path
-                    if (clean.find('/') != std::string::npos || clean.find('\\') != std::string::npos || clean.find("..") != std::string::npos) continue;
+                    if (clean.find('/') != std::string::npos || clean.find('\\') !=std::string::npos || clean.find("..") != std::string::npos) continue;
                     if (clean.size() < 5 || AsciiLower(clean.substr(clean.size() - 4)) != ".zip") continue;
-                    if (m_mods_cancel) break;
                     const std::string dest = ModsDir() + "/" + Tid(app) + "/" + clean;
                     // what came from the library is marked in the state folder: a zip of the user's
                     // own with that name is never replaced, and one already here is not fetched again
@@ -571,25 +596,56 @@ void App::FetchLibraryMods(unsigned long long app) {
                         if (size == 0 || (unsigned long long)st.st_size == size) continue; // here already
                         if (stat(mark.c_str(), &st) != 0) continue;                         // the user's own
                     }
-                    sdfile::MakeDirsFor(dest);
-                    const std::string tmp = dest + ".part";
-                    FILE* f = std::fopen(tmp.c_str(), "wb");
-                    if (!f) continue;
-                    const auto got_r = http::Receive(url + path, key, 4ull << 30,
-                                                     [this, f](const char* d, size_t k) { return !m_mods_cancel && std::fwrite(d, 1, k, f) == k; });
-                    const bool closed = std::fclose(f) == 0;
-                    if (got_r.status == 200 && closed && !m_mods_cancel) {
-                        std::remove(dest.c_str());
-                        if (std::rename(tmp.c_str(), dest.c_str()) == 0) {
-                            got++;
-                            sdfile::Write(mark, "library\n", false);
-                        }
-                    } else {
-                        std::remove(tmp.c_str());
-                    }
+                    want.push_back({clean, path, dest, mark, size});
+                    m_mods_sum_total += size;
                 }
                 yyjson_doc_free(doc);
             }
+        }
+        m_mods_count = int(want.size());
+        unsigned long long before = 0; // the bytes of the zips already down
+        for (size_t w = 0; w < want.size() && !m_mods_cancel; w++) {
+            const Want& z = want[w];
+            {
+                std::lock_guard lock(m_mods_mx);
+                m_mods_zip = z.name;
+            }
+            m_mods_idx = int(w) + 1;
+            m_mods_bytes = 0;
+            m_mods_total = z.size;
+            m_mods_sum_done = before;
+            sdfile::MakeDirsFor(z.dest);
+            const std::string tmp = z.dest + ".part";
+            FILE* f = std::fopen(tmp.c_str(), "wb");
+            if (!f) {
+                m_mods_fail_new = {app, 0, z.size, z.name, 0, true};
+                break;
+            }
+            bool wrote = true;
+            const auto got_r = http::Receive(url + z.path, key, 4ull << 30, [this, f, &wrote](const char* d, size_t k) {
+                if (m_mods_cancel) return false;
+                if (std::fwrite(d, 1, k, f) != k) {
+                    wrote = false;
+                    return false;
+                }
+                m_mods_bytes += k;
+                m_mods_sum_done += k;
+                return true;
+            });
+            const bool closed = std::fclose(f) == 0;
+            if (got_r.status == 200 && closed && wrote && !m_mods_cancel) {
+                std::remove(z.dest.c_str());
+                if (std::rename(tmp.c_str(), z.dest.c_str()) == 0) {
+                    got++;
+                    sdfile::Write(z.mark, "library\n", false);
+                }
+                before += z.size ? z.size : m_mods_bytes.load();
+                continue;
+            }
+            // nothing half written stays on the SD card; the card says why, and A tries again (3A)
+            std::remove(tmp.c_str());
+            if (!m_mods_cancel) m_mods_fail_new = {app, m_mods_bytes.load(), z.size, z.name, got_r.status, !wrote || !closed};
+            break;
         }
         m_mods_got = got;
         m_mods_fetched = true;
@@ -600,11 +656,31 @@ void App::FollowLibraryMods() {
     if (!m_mods_fetched) return;
     m_mods_fetched = false;
     if (m_mods_fetch.joinable()) m_mods_fetch.join();
-    if (m_mods_got > 0 && m_more == MoreScreen::Mods && m_mods_game >= 0) {
+    const unsigned long long app = m_mods_fetch_app;
+    m_mods_count = 0;
+    if (m_mods_fail_new.app) {
+        m_mods_fail = m_mods_fail_new;
+        m_mods_fail_new = {};
+    }
+    if (m_mods_got > 0 && m_more == MoreScreen::Mods && m_mods_game >= 0 && m_mods_app == app) {
+        // the card becomes the rows of the mods that arrived, which come in sliding
+        std::set<std::string> had;
+        for (const auto& p : m_mods) had.insert(p.name);
         m_mods = ModPackages(ModsDir(), ModsStateDir(), m_mods_app);
+        m_mods_new.clear();
+        for (const auto& p : m_mods) {
+            if (!had.count(p.name)) m_mods_new.insert(p.name);
+        }
+        m_mods_new_at = m_time;
         char text[160];
         std::snprintf(text, sizeof(text), TrT().ml_got_fmt, int(m_mods_got));
         NoticeOk(text);
+    }
+    // the next game waiting its turn (2A)
+    if (!m_mods_waiting.empty()) {
+        const unsigned long long next = m_mods_waiting.front();
+        m_mods_waiting.pop_front();
+        StartLibraryMods(next);
     }
 }
 
