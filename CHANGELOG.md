@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.13
+
+Thirteenth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
+
+### Improvements
+
+- Mods from the library show how their download goes: a card above the mods of the game with a bar, the size, speed and time left, and the percent in the list of games. A game opened meanwhile waits its turn instead of stopping the download, and a mod that can't be downloaded says why and can be tried again. Thanks to @dc-ode-r (#13)
+
 ## 1.0.0-rc.12
 
 Twelfth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
