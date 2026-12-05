@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.16
+
+Sixteenth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
+
+### Improvements
+
+- A part whose check code does not match its name no longer says it arrived damaged: it may also have been rewritten by a tool, and the message says how to tell which with NXPress or the library. Thanks to @gosseux (DeLFuS77/NXPress#171)
+
 ## 1.0.0-rc.15
 
 Fifteenth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
