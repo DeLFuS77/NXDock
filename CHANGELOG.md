@@ -6,7 +6,7 @@ Twentieth release candidate for 1.0. If something fails, please open an issue wi
 
 ### Fixes
 
-- A DLC that needs a newer version of its game no longer makes the console offer the update each time the game opens: NXDock records it for the version installed, as other installers do, and in More › In the console "Don't ask again" does the same for the DLC already installed. Thanks to @gosseux (#18)
+- A DLC that needs a newer version of its game no longer makes the console offer the update each time the game opens: NXDock records it for the version installed, and in More › In the console "Don't ask again" does the same for the DLC already installed. Thanks to @gosseux (#18)
 
 ## 1.0.0-rc.19
 
