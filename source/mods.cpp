@@ -51,10 +51,40 @@ void MakeDirs(const std::string& file) {
     }
 }
 
-// The state files of a package go by its safe name (#15): a zip named in Korean, copied by hand,
-// can be turned on too. A name the card takes is its own safe name, so nothing kept before moves.
+bool Exists(const std::string& path);
+
+// The name the state files of a package go by: its safe name (#15), so a zip named in Korean,
+// copied by hand, can be turned on too. A name the card takes is its own safe name. A package
+// whose name was not safe but worked (accents) kept its files under that name before: they move
+// to the safe one, and when they cannot they are used where they are. Only such a name costs a
+// look at the card.
+std::string StateName(const std::string& state_dir, unsigned long long title_id, const std::string& pkg) {
+    const std::string key = SafeModName(pkg);
+    if (key == pkg) return key;
+    const std::string dir = state_dir + "/" + Hex(title_id) + "/";
+    if (Exists(dir + key + ".txt") || Exists(dir + key + ".over")) return key;
+    const bool list = Exists(dir + pkg + ".txt"), over = Exists(dir + pkg + ".over");
+    if (!list && !over) return key;
+    bool moved = !list || std::rename((dir + pkg + ".txt").c_str(), (dir + key + ".txt").c_str()) == 0;
+    if (moved && over) {
+        if (std::rename((dir + pkg + ".over").c_str(), (dir + key + ".over").c_str()) == 0) {
+            std::rename((dir + pkg + ".backup").c_str(), (dir + key + ".backup").c_str());
+        } else {
+            if (list) std::rename((dir + key + ".txt").c_str(), (dir + pkg + ".txt").c_str()); // all in one place
+            moved = false;
+        }
+    }
+    return moved ? key : pkg;
+}
+
+// The same package: `owner` (of a .over, or a name of the state folder) is its safe name or its
+// name from before.
+bool SameMod(const std::string& owner, const std::string& pkg) {
+    return owner == pkg || owner == SafeModName(pkg);
+}
+
 std::string StateFile(const std::string& state_dir, unsigned long long title_id, const std::string& pkg) {
-    return state_dir + "/" + Hex(title_id) + "/" + SafeModName(pkg) + ".txt";
+    return state_dir + "/" + Hex(title_id) + "/" + StateName(state_dir, title_id, pkg) + ".txt";
 }
 
 std::vector<std::string> ReadList(const std::string& path) {
@@ -84,7 +114,7 @@ std::vector<std::string> OwnedByOthers(const std::string& state_dir, unsigned lo
     if (!d) return out;
     while (const dirent* e = readdir(d)) {
         const std::string n = e->d_name;
-        if (n.size() < 5 || n.substr(n.size() - 4) != ".txt" || n == SafeModName(pkg) + ".txt") continue;
+        if (n.size() < 5 || n.substr(n.size() - 4) != ".txt" || SameMod(n.substr(0, n.size() - 4), pkg)) continue;
         const auto list = ReadList(dir + "/" + n);
         out.insert(out.end(), list.begin(), list.end());
     }
@@ -96,11 +126,11 @@ std::vector<std::string> OwnedByOthers(const std::string& state_dir, unsigned lo
 // in <name>.over, each file it replaced and whose it was ("" when it was there before any mod),
 // and keeps a copy of it under <name>.backup/; turning it off puts them back.
 std::string OverFile(const std::string& state_dir, unsigned long long title_id, const std::string& pkg) {
-    return state_dir + "/" + Hex(title_id) + "/" + SafeModName(pkg) + ".over";
+    return state_dir + "/" + Hex(title_id) + "/" + StateName(state_dir, title_id, pkg) + ".over";
 }
 
 std::string BackupPath(const std::string& state_dir, unsigned long long title_id, const std::string& pkg, const std::string& target) {
-    return state_dir + "/" + Hex(title_id) + "/" + SafeModName(pkg) + ".backup/" + target;
+    return state_dir + "/" + Hex(title_id) + "/" + StateName(state_dir, title_id, pkg) + ".backup/" + target;
 }
 
 std::vector<std::pair<std::string, std::string>> ReadOver(const std::string& path) {
@@ -149,7 +179,7 @@ std::vector<std::string> OtherPackages(const std::string& state_dir, unsigned lo
     if (!d) return out;
     while (const dirent* e = readdir(d)) {
         const std::string n = e->d_name;
-        if (n.size() < 5 || n.substr(n.size() - 4) != ".txt" || n == SafeModName(pkg) + ".txt") continue;
+        if (n.size() < 5 || n.substr(n.size() - 4) != ".txt" || SameMod(n.substr(0, n.size() - 4), pkg)) continue;
         out.push_back(n.substr(0, n.size() - 4));
     }
     closedir(d);
@@ -253,7 +283,7 @@ std::string ModMarkPath(const std::string& state_dir, unsigned long long title_i
 
 const std::string& ModTitleOf(const std::vector<ModPackage>& pkgs, const std::string& key) {
     for (const auto& p : pkgs) {
-        if (SafeModName(p.name) == key) return p.title.empty() ? p.name : p.title;
+        if (SafeModName(p.name) == key || p.name == key) return p.title.empty() ? p.name : p.title;
     }
     return key;
 }
@@ -410,7 +440,7 @@ bool RemoveMod(const ModPackage& pkg, unsigned long long title_id, const std::st
         auto lines = ReadOver(OverFile(state_dir, title_id, o));
         bool changed = false;
         for (auto it = lines.begin(); it != lines.end();) {
-            if (it->second != SafeModName(pkg.name)) {
+            if (!SameMod(it->second, pkg.name)) {
                 ++it;
                 continue;
             }
@@ -459,7 +489,7 @@ bool RemoveMod(const ModPackage& pkg, unsigned long long title_id, const std::st
     // copies too
     for (const auto& [target, owner] : replaced) {
         (void)owner;
-        const std::string base = state_dir + "/" + Hex(title_id) + "/" + SafeModName(pkg.name) + ".backup";
+        const std::string base = state_dir + "/" + Hex(title_id) + "/" + StateName(state_dir, title_id, pkg.name) + ".backup";
         for (size_t i = target.find_last_of('/'); i != std::string::npos && i > 0; i = target.find_last_of('/', i - 1)) {
             folders.push_back(base + "/" + target.substr(0, i));
         }
@@ -480,7 +510,7 @@ std::vector<std::string> ModsOver(const std::string& state_dir, unsigned long lo
     for (const auto& o : OtherPackages(state_dir, title_id, pkg)) {
         for (const auto& [t, owner] : ReadOver(OverFile(state_dir, title_id, o))) {
             (void)t;
-            if (owner == SafeModName(pkg)) {
+            if (SameMod(owner, pkg)) {
                 out.push_back(o);
                 break;
             }

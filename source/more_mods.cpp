@@ -571,7 +571,7 @@ void App::UpdateMods(u64 down, u64 held) {
             q.name = n;
             q.title = n;
             for (const auto& o : m_mods) {
-                if (SafeModName(o.name) == n) q = o; // by its safe name (#15)
+                if (SafeModName(o.name) == n || o.name == n) q = o; // by its safe name, or its name from before (#15)
             }
             first.push_back(q);
         }

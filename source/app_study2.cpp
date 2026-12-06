@@ -565,12 +565,22 @@ void App::ListLibraryMods(unsigned long long app) {
                 if (std::any_of(clean.begin(), clean.end(), [](char ch) { return (unsigned char)ch < 0x20; })) continue;
                 if (clean.size() < 5 || AsciiLower(clean.substr(clean.size() - 4)) != ".zip") continue;
                 // kept under a name the SD card takes (#15); its own name goes in its mark
-                const std::string file = SafeModFile(clean);
-                const std::string dest = ModsDir() + "/" + Tid(app) + "/" + file;
+                std::string file = SafeModFile(clean);
+                std::string dest = ModsDir() + "/" + Tid(app) + "/" + file;
+                struct stat st{};
+                bool here = stat(dest.c_str(), &st) == 0;
+                if (!here && file != clean) {
+                    // one that came before under its own name (accents the card took) stays that one
+                    const std::string before = ModsDir() + "/" + Tid(app) + "/" + clean;
+                    if (stat(before.c_str(), &st) == 0) {
+                        file = clean;
+                        dest = before;
+                        here = true;
+                    }
+                }
                 // what came from the library is marked in the state folder: a zip of the user's
                 // own with that name is never replaced, and one already here is not offered again
-                struct stat st{};
-                if (stat(dest.c_str(), &st) == 0) {
+                if (here) {
                     if (size == 0 || (unsigned long long)st.st_size == size) continue;               // here already
                     if (stat(ModMarkPath(ModsStateDir(), app, file).c_str(), &st) != 0) continue; // the user's own
                 }

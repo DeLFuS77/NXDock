@@ -182,6 +182,31 @@ int main() {
         }
         CHECK(ModTitleOf(all, "mod-123abc") == korean);
         CHECK(ModTitleOf(all, "unknown") == "unknown");
+
+        // a mod with accents turned on before #15 kept its state under its own name: it is still
+        // on, its state moves to the safe name, and it turns off leaving nothing
+        const std::string cafe = "Caf\xC3\xA9"; // Café
+        const std::string pyc = "python3 -c \"import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w'); "
+                                "z.writestr('romfs/c/c.bin','C'); z.close()\" '" + dir + cafe + ".zip'";
+        CHECK(std::system(pyc.c_str()) == 0);
+        std::system(("mkdir -p " + contents + "/romfs/c && echo C > " + contents + "/romfs/c/c.bin").c_str());
+        if (FILE* f = std::fopen((state + "/0100000000010000/" + cafe + ".txt").c_str(), "w")) {
+            std::fprintf(f, "romfs/c/c.bin\n");
+            std::fclose(f);
+        }
+        const ModPackage* c = nullptr;
+        const auto now = ModPackages(root + "/mods", state, id);
+        for (const auto& p : now) {
+            if (p.name == cafe) c = &p;
+        }
+        CHECK(c && c->on);
+        const std::string moved = state + "/0100000000010000/" + SafeModName(cafe) + ".txt";
+        CHECK(Exists(moved) && !Exists(state + "/0100000000010000/" + cafe + ".txt"));
+        if (c) {
+            CHECK(InstallMod(*c, id, contents, state, conflict)); // its own file, not a clash
+            CHECK(RemoveMod(*c, id, contents, state));
+            CHECK(!Exists(moved) && !Exists(contents + "/romfs/c/c.bin"));
+        }
     }
     {
         // the build ID of cheats from the library is a file name: 16 hex digits or nothing
