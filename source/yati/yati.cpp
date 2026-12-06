@@ -39,6 +39,10 @@
 #include <cstring>
 #include <strings.h>
 
+namespace nxdock {
+u32 DlcNeedsOnConsole(u64 app, u32* have); // catalog.cpp
+}
+
 namespace sphaira::yati {
 namespace {
 
@@ -1822,6 +1826,21 @@ Result Yati::InstallCnmtNca(std::span<TikCollection> tickets, CnmtCollection& cn
             extended_header->application.required_system_version = 0;
         } else if (cnmt.key.type == NcmContentMetaType_Patch) {
             extended_header->patch.required_system_version = 0;
+        }
+    }
+
+    // a DLC asking for a newer version of its game than the console has: the console would offer
+    // the update each time the game starts, even offline, and the DLC is recorded asking for the
+    // version the console has, as other installers do. Its files are not touched (#18)
+    if (cnmt.key.type == NcmContentMetaType_AddOnContent && cnmt.extended_header.size() >= sizeof(NcmAddOnContentMetaExtendedHeader)) {
+        auto extended_header = (ncm::ExtendedHeader*)cnmt.extended_header.data();
+        const u64 app = (cnmt.key.id - 0x1000) & ~u64(0xFFF);
+        u32 have = 0;
+        nxdock::DlcNeedsOnConsole(app, &have);
+        if (extended_header->addon.required_application_version > have) {
+            log_write("[NXDock] the DLC asks for version %u of its game, the console has %u: recorded as %u\n",
+                      extended_header->addon.required_application_version, have, have);
+            extended_header->addon.required_application_version = have;
         }
     }
 
