@@ -192,8 +192,8 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
     m_mods_focus = 0;
     m_mods = ModPackages(ModsDir(), ModsStateDir(), app_id);
     m_mods_new.clear();
-    // the mods kept in the library: only their list, each is downloaded when chosen (#17)
-    if (m_mods_fail.app == app_id) m_mods_fail = {};
+    // the mods kept in the library: only their list, each is downloaded when chosen (#17); one
+    // that failed meanwhile keeps its red card, A tries it again
     ListLibraryMods(app_id);
     // the version installed: its update, or the game
     m_mods_version = 0;

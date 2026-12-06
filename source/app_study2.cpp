@@ -588,7 +588,7 @@ int App::CloudModRow(int row) const {
     return index >= 0 && index < int(m_mods_lib.size()) ? index : -1;
 }
 
-void App::WantLibraryMod(const LibraryMod& mod) {
+void App::WantLibraryMod(LibraryMod mod) {
     const auto same = [&](const LibraryMod& o) { return o.app == mod.app && o.file == mod.file; };
     if ((ModsDownloading() && same(m_mods_going)) || std::any_of(m_mods_waiting.begin(), m_mods_waiting.end(), same)) return;
     if (m_mods_fail.app == mod.app) m_mods_fail = {}; // a new try: the red card goes

@@ -1259,8 +1259,9 @@ private:
     };
     void ListLibraryMods(unsigned long long app);
     void FollowLibraryMods();
-    // A mod of the library downloaded: at once, or after the one coming down (2A of #13).
-    void WantLibraryMod(const LibraryMod& mod);
+    // A mod of the library downloaded: at once, or after the one coming down (2A of #13). A copy:
+    // the one of the red card is cleared on the way.
+    void WantLibraryMod(LibraryMod mod);
     // The row of the mods (after the red card) that is a mod still in the library, or -1.
     int CloudModRow(int row) const;
     // a mod put in place or taken away, on a thread of its own (a mod of GBs held the screen, and
