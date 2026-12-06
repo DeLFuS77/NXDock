@@ -535,23 +535,47 @@ void App::FollowPrepareRestore() {
 
 // ---- P6: the mods of the library, each one brought to the SD card when it is chosen (#17) ----
 
+namespace {
+
+// A text with one name in it, as long as it needs: a name cut in a fixed buffer could end in the
+// middle of a letter of UTF-8.
+std::string WithName(const char* format, const std::string& name) {
+    const int n = std::snprintf(nullptr, 0, format, name.c_str());
+    if (n <= 0) return {};
+    std::string out(size_t(n) + 1, '\0');
+    std::snprintf(out.data(), out.size(), format, name.c_str());
+    out.resize(size_t(n));
+    return out;
+}
+
+} // namespace
+
 void App::ListLibraryMods(unsigned long long app) {
-    // the list of the game before stops at once, as its cheats
-    m_mods_list_cancel = true;
-    if (m_mods_list.joinable()) m_mods_list.join();
-    m_mods_list_cancel = false;
-    m_mods_listed = false;
     m_mods_lib.clear();
-    m_mods_list_new.clear();
+    m_mods_list_want = app;
+    // the list of the game before stops at once; this one is asked when it ends (FollowLibraryMods),
+    // without waiting for it here
+    if (m_mods_list.joinable()) {
+        if (m_mods_list_app != app) m_mods_list_cancel = true; // the same game's goes on
+        return;
+    }
+    StartModsList(app);
+}
+
+void App::StartModsList(unsigned long long app) {
     const Config c = m_link.CurrentConfig();
     if (!c.Linked()) return;
+    m_mods_list_cancel = false;
+    m_mods_listed = false;
     m_mods_list_app = app;
+    m_mods_list_new.clear();
     m_mods_list = std::thread([this, app, url = c.url, key = c.key] {
         // only the list, a small JSON: nothing is downloaded until a mod is chosen
         const auto r = http::GetLarge(url + "/install/mods/" + Tid(app), key, 8000, 1024 * 1024, &m_mods_list_cancel);
         std::vector<LibraryMod> out;
-        yyjson_doc* doc = r.status == 200 ? yyjson_read(r.body.data(), r.body.size(), 0) : nullptr;
+        yyjson_doc* doc = r.status == 200 && !m_mods_list_cancel ? yyjson_read(r.body.data(), r.body.size(), 0) : nullptr;
         if (doc) {
+            const std::string dir = ModsDir() + "/" + Tid(app);
             size_t i, n;
             yyjson_val* v;
             yyjson_arr_foreach(yyjson_doc_get_root(doc), i, n, v) {
@@ -564,26 +588,11 @@ void App::ListLibraryMods(unsigned long long app) {
                 if (clean.find('/') != std::string::npos || clean.find('\\') != std::string::npos || clean.find("..") != std::string::npos) continue;
                 if (std::any_of(clean.begin(), clean.end(), [](char ch) { return (unsigned char)ch < 0x20; })) continue;
                 if (clean.size() < 5 || AsciiLower(clean.substr(clean.size() - 4)) != ".zip") continue;
-                // kept under a name the SD card takes (#15); its own name goes in its mark
-                std::string file = SafeModFile(clean);
-                std::string dest = ModsDir() + "/" + Tid(app) + "/" + file;
-                struct stat st{};
-                bool here = stat(dest.c_str(), &st) == 0;
-                if (!here && file != clean) {
-                    // one that came before under its own name (accents the card took) stays that one
-                    const std::string before = ModsDir() + "/" + Tid(app) + "/" + clean;
-                    if (stat(before.c_str(), &st) == 0) {
-                        file = clean;
-                        dest = before;
-                        here = true;
-                    }
-                }
-                // what came from the library is marked in the state folder: a zip of the user's
-                // own with that name is never replaced, and one already here is not offered again
-                if (here) {
-                    if (size == 0 || (unsigned long long)st.st_size == size) continue;               // here already
-                    if (stat(ModMarkPath(ModsStateDir(), app, file).c_str(), &st) != 0) continue; // the user's own
-                }
+                // kept under a name the SD card takes (#15); its own name goes in its mark. What
+                // came from the library is marked: a zip of the user's own with that name is never
+                // replaced, and one already here is not offered again
+                const std::string file = LibraryZipFile(dir, clean);
+                if (!LibraryZipWanted(dir, ModsStateDir(), app, file, size)) continue;
                 out.push_back({app, clean, path, file, size, {}, {}});
             }
             yyjson_doc_free(doc);
@@ -598,12 +607,54 @@ int App::CloudModRow(int row) const {
     return index >= 0 && index < int(m_mods_lib.size()) ? index : -1;
 }
 
-void App::WantLibraryMod(LibraryMod mod) {
+std::string App::ModsFocusKey() const {
+    if (m_mods_side != 1) return {};
+    const int lead = ModsCard() == 2 ? 1 : 0;
+    if (lead && m_mods_focus == 0) return "!";
+    const int i = m_mods_focus - lead;
+    if (i >= 0 && i < int(m_mods.size())) return "p" + m_mods[size_t(i)].name;
+    const int cloud = CloudModRow(m_mods_focus);
+    return cloud >= 0 ? "c" + m_mods_lib[size_t(cloud)].file : std::string();
+}
+
+void App::ModsRefocus(const std::string& key) {
+    if (key.empty() || m_mods_side != 1) return;
+    const int lead = ModsCard() == 2 ? 1 : 0;
+    if (key == "!") {
+        if (lead) m_mods_focus = 0;
+        return;
+    }
+    // a mod of the library that came down is found again as the package it became
+    const std::string name = key[0] == 'c' ? key.substr(1, key.size() - 5) : key.substr(1);
+    for (size_t i = 0; key[0] == 'c' && i < m_mods_lib.size(); i++) {
+        if (m_mods_lib[i].file == key.substr(1)) {
+            m_mods_focus = lead + int(m_mods.size() + i);
+            return;
+        }
+    }
+    for (size_t i = 0; i < m_mods.size(); i++) {
+        if (m_mods[i].name == name) {
+            m_mods_focus = lead + int(i);
+            return;
+        }
+    }
+}
+
+bool App::ModQueued(const LibraryMod& mod) const {
     const auto same = [&](const LibraryMod& o) { return o.app == mod.app && o.file == mod.file; };
-    if ((ModsDownloading() && same(m_mods_going)) || std::any_of(m_mods_waiting.begin(), m_mods_waiting.end(), same)) return;
+    return (ModsDownloading() && same(m_mods_going)) || std::any_of(m_mods_waiting.begin(), m_mods_waiting.end(), same);
+}
+
+void App::WantLibraryMod(LibraryMod mod) {
+    // a download that ended this frame is taken first: its notice, its row and its red card are
+    // not lost, and the next one waiting goes before this one
+    FollowLibraryMods();
+    if (ModQueued(mod)) return;
+    const std::string focus = ModsFocusKey();
     if (m_mods_fail.app == mod.app) m_mods_fail = {}; // a new try: the red card goes
+    ModsRefocus(focus);
     // another one coming down is not cut: this one waits its turn (2A of #13)
-    if (ModsDownloading()) {
+    if (m_mods_fetch.joinable()) {
         m_mods_waiting.push_back(mod);
         return;
     }
@@ -612,7 +663,10 @@ void App::WantLibraryMod(LibraryMod mod) {
 
 void App::StartLibraryMod(const LibraryMod& mod) {
     const Config c = m_link.CurrentConfig();
-    if (!c.Linked()) return;
+    if (!c.Linked()) {
+        m_mods_waiting.push_front(mod); // it goes when the library is there again
+        return;
+    }
     if (m_mods_fetch.joinable()) m_mods_fetch.join();
     m_mods_cancel = false;
     m_mods_fetch_app = mod.app;
@@ -628,16 +682,15 @@ void App::StartLibraryMod(const LibraryMod& mod) {
     m_mods_fetch = std::thread([this, mod, url = c.url, key = c.key] {
         const std::string dest = ModsDir() + "/" + Tid(mod.app) + "/" + mod.file;
         // why the SD card said no, in the log (the report of #15 had nothing): errno and the result
-        // of the file system, read at once, before anything else can change them
-        const auto note = [](const char* what) {
-            const int e = errno;
+        // of the file system, read right after the call that failed
+        const auto note = [](const char* what, int e) {
             log_write("[NXDock] mods: could not %s the zip on the SD card (errno %d, result 0x%X)\n", what, e, unsigned(fsdevGetLastResult()));
         };
         sdfile::MakeDirsFor(dest);
         const std::string tmp = dest + ".part";
         FILE* f = std::fopen(tmp.c_str(), "wb");
         if (!f) {
-            note("create");
+            note("create", errno);
             m_mods_fail_new = {mod.app, 0, mod.size, mod, 0, true};
             m_mods_fetched = true;
             return;
@@ -646,7 +699,7 @@ void App::StartLibraryMod(const LibraryMod& mod) {
         const auto got = http::Receive(url + mod.path, key, 4ull << 30, [this, f, &wrote, &note](const char* d, size_t k) {
             if (m_mods_cancel) return false;
             if (std::fwrite(d, 1, k, f) != k) {
-                note("write");
+                note("write", errno);
                 wrote = false;
                 return false;
             }
@@ -654,75 +707,100 @@ void App::StartLibraryMod(const LibraryMod& mod) {
             return true;
         });
         bool closed = std::fclose(f) == 0;
-        if (!closed) note("close");
-        if (got.status == 200 && closed && wrote && !m_mods_cancel) {
-            std::remove(dest.c_str());
-            if (std::rename(tmp.c_str(), dest.c_str()) == 0) {
-                // the mark keeps its name in the library: the list shows it (#15)
-                sdfile::Write(ModMarkPath(ModsStateDir(), mod.app, mod.file), "library\n" + mod.name + "\n", false);
-                m_mods_got = true;
-                m_mods_fetched = true;
-                return;
+        if (!closed) note("close", errno);
+        // all of it, when the library said how much
+        const bool whole = mod.size == 0 || m_mods_bytes.load() == mod.size;
+        if (got.status == 200 && closed && wrote && whole && !m_mods_cancel) {
+            // the one there before (a newer one of the library) goes aside, and comes back if the
+            // new one cannot take its place
+            const std::string old = dest + ".old";
+            struct stat st{};
+            const bool had = stat(dest.c_str(), &st) == 0;
+            std::remove(old.c_str());
+            if (!had || std::rename(dest.c_str(), old.c_str()) == 0) {
+                if (std::rename(tmp.c_str(), dest.c_str()) == 0) {
+                    if (had) std::remove(old.c_str());
+                    // the mark keeps its name in the library: the list shows it (#15)
+                    sdfile::Write(ModMarkPath(ModsStateDir(), mod.app, mod.file), "library\n" + mod.name + "\n", false);
+                    m_mods_got = true;
+                    m_mods_fetched = true;
+                    return;
+                }
+                note("rename", errno);
+                if (had) std::rename(old.c_str(), dest.c_str());
+            } else {
+                note("replace", errno);
             }
-            note("rename");
             closed = false;
         }
         // nothing half written stays on the SD card; the card says why, and A tries again (3A)
         std::remove(tmp.c_str());
-        if (!m_mods_cancel) m_mods_fail_new = {mod.app, m_mods_bytes.load(), mod.size, mod, got.status, !wrote || !closed};
+        if (!m_mods_cancel) m_mods_fail_new = {mod.app, m_mods_bytes.load(), mod.size, mod, got.status == 200 && !whole ? 0 : got.status, !wrote || !closed};
         m_mods_fetched = true;
     });
 }
 
 void App::FollowLibraryMods() {
     if (m_mods_listed) {
+        // ended: the join does not wait
         m_mods_listed = false;
         if (m_mods_list.joinable()) m_mods_list.join();
-        m_mods_lib.clear();
-        // kept only for the game still open
-        if (m_mods_game >= 0 && m_mods_app == m_mods_list_app) {
-            m_mods_lib = std::move(m_mods_list_new);
+        const bool cancelled = m_mods_list_cancel;
+        // kept only for the game still open, and without what is on the card already (a zip that
+        // was coming down while the list was asked)
+        if (!cancelled && m_mods_game >= 0 && m_mods_app == m_mods_list_app && m_mods_list_want == m_mods_list_app) {
+            const std::string focus = ModsFocusKey();
+            const std::string dir = ModsDir() + "/" + Tid(m_mods_app);
+            m_mods_lib.clear();
             const Tools& tt = TrT();
-            for (auto& mod : m_mods_lib) {
+            for (auto& mod : m_mods_list_new) {
+                const std::string stem = mod.file.substr(0, mod.file.size() - 4);
+                const bool listed = std::any_of(m_mods.begin(), m_mods.end(), [&](const ModPackage& p) { return p.name == stem; });
+                if (listed && !LibraryZipWanted(dir, ModsStateDir(), mod.app, mod.file, mod.size)) continue;
                 mod.title = mod.name.substr(0, mod.name.size() - 4);
-                char sub[160];
-                std::snprintf(sub, sizeof(sub), tt.ml_cloud_fmt, mod.size ? draw::Size(mod.size).c_str() : "?");
-                mod.sub = sub;
+                mod.sub = WithName(tt.ml_cloud_fmt, mod.size ? draw::Size(mod.size) : std::string("?"));
+                m_mods_lib.push_back(std::move(mod));
             }
+            ModsRefocus(focus);
         }
         m_mods_list_new.clear();
+        // another game opened meanwhile: its list now
+        if (m_mods_list_want && (cancelled || m_mods_list_want != m_mods_list_app)) StartModsList(m_mods_list_want);
     }
-    if (!m_mods_fetched) return;
+    if (!m_mods_fetched) {
+        // ones left waiting while the library was away
+        if (!m_mods_waiting.empty() && !m_mods_fetch.joinable() && m_link.CurrentConfig().Linked()) {
+            const LibraryMod next = m_mods_waiting.front();
+            m_mods_waiting.pop_front();
+            StartLibraryMod(next);
+        }
+        return;
+    }
     m_mods_fetched = false;
     if (m_mods_fetch.joinable()) m_mods_fetch.join();
     const LibraryMod mod = m_mods_going;
+    const bool open = m_more == MoreScreen::Mods && m_mods_game >= 0 && m_mods_app == mod.app;
+    const std::string focus = open ? ModsFocusKey() : std::string();
     if (m_mods_fail_new.app) {
         m_mods_fail = m_mods_fail_new;
         m_mods_fail_new = {};
     }
     if (m_mods_got && m_mods_app == mod.app) {
         // the row of the cloud becomes the row of the mod on the SD card, which comes in sliding
-        const int row = m_mods_focus - (ModsCard() == 2 ? 1 : 0) - int(m_mods.size());
-        int was = -1;
         for (size_t i = 0; i < m_mods_lib.size(); i++) {
-            if (m_mods_lib[i].file == mod.file) was = int(i);
-        }
-        if (was >= 0) m_mods_lib.erase(m_mods_lib.begin() + was);
-        m_mods = ModPackages(ModsDir(), ModsStateDir(), m_mods_app);
-        const std::string stem = mod.file.substr(0, mod.file.size() - 4);
-        m_mods_new = {stem};
-        m_mods_new_at = m_time;
-        if (m_mods_side == 1 && was >= 0 && row == was) {
-            for (size_t i = 0; i < m_mods.size(); i++) {
-                if (m_mods[i].name == stem) m_mods_focus = (ModsCard() == 2 ? 1 : 0) + int(i);
+            if (m_mods_lib[i].file == mod.file) {
+                m_mods_lib.erase(m_mods_lib.begin() + long(i));
+                break;
             }
         }
+        if (open) {
+            m_mods = ModPackages(ModsDir(), ModsStateDir(), m_mods_app);
+            m_mods_new = {mod.file.substr(0, mod.file.size() - 4)};
+            m_mods_new_at = m_time;
+        }
     }
-    if (m_mods_got) {
-        char text[300];
-        std::snprintf(text, sizeof(text), TrT().ml_ready_fmt, mod.name.substr(0, mod.name.size() - 4).c_str());
-        NoticeOk(text);
-    }
+    if (open) ModsRefocus(focus);
+    if (m_mods_got) NoticeOk(WithName(TrT().ml_ready_fmt, mod.name.substr(0, mod.name.size() - 4)).c_str());
     // the next one waiting its turn (2A)
     if (!m_mods_waiting.empty()) {
         const LibraryMod next = m_mods_waiting.front();

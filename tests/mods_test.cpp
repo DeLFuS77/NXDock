@@ -207,6 +207,52 @@ int main() {
             CHECK(RemoveMod(*c, id, contents, state));
             CHECK(!Exists(moved) && !Exists(contents + "/romfs/c/c.bin"));
         }
+
+        // its state can't all move (its copies, here because a folder is in the way): none of it
+        // moves, and turning it off puts back the file it went over instead of deleting it
+        const std::string old = "Vie\xC3\xA9";
+        const std::string gs = state + "/0100000000010000/";
+        const std::string pyo = "python3 -c \"import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w'); "
+                                "z.writestr('romfs/d/d.bin','MOD'); z.close()\" '" + dir + old + ".zip'";
+        CHECK(std::system(pyo.c_str()) == 0);
+        std::system(("mkdir -p " + contents + "/romfs/d '" + gs + old + ".backup/romfs/d' '" + gs + SafeModName(old) + ".backup/x' && "
+                     "echo MOD > " + contents + "/romfs/d/d.bin && echo ORIG > '" + gs + old + ".backup/romfs/d/d.bin' && "
+                     "printf 'romfs/d/d.bin\\n' > '" + gs + old + ".txt' && printf 'romfs/d/d.bin\\t\\n' > '" + gs + old + ".over'").c_str());
+        const ModPackage* o = nullptr;
+        const auto pk = ModPackages(root + "/mods", state, id);
+        for (const auto& p : pk) {
+            if (p.name == old) o = &p;
+        }
+        CHECK(o && o->on && o->over_before);
+        CHECK(Exists(gs + old + ".txt") && Exists(gs + old + ".over") && Exists(gs + old + ".backup/romfs/d/d.bin"));
+        CHECK(!Exists(gs + SafeModName(old) + ".txt") && !Exists(gs + SafeModName(old) + ".over"));
+        if (o) {
+            CHECK(RemoveMod(*o, id, contents, state));
+            std::string back;
+            if (FILE* f = std::fopen((contents + "/romfs/d/d.bin").c_str(), "rb")) {
+                char b[16] = {};
+                back.assign(b, std::fread(b, 1, sizeof(b), f));
+                std::fclose(f);
+            }
+            CHECK(back == "ORIG\n");
+            CHECK(!Exists(gs + old + ".txt"));
+        }
+    }
+    {
+        // #17: a zip of the library is offered only when it is not here with its size, and never
+        // over a zip of the user's own; one that came under its own name keeps it
+        const std::string game = root + "/lib/0100000000010000", st = root + "/lib/.installed";
+        std::system(("rm -rf " + root + "/lib && mkdir -p " + game + " " + st + "/0100000000010000 && printf 12345 > " + game +
+                     "/mine.zip && printf 123 > " + game + "/lib.zip && touch " + st + "/0100000000010000/lib.zip.library && printf 1 > '" +
+                     game + "/Caf\xC3\xA9.zip'").c_str());
+        CHECK(LibraryZipWanted(game, st, id, "new.zip", 10));       // not here
+        CHECK(!LibraryZipWanted(game, st, id, "mine.zip", 5));      // here with its size: listed while it came down
+        CHECK(!LibraryZipWanted(game, st, id, "mine.zip", 0));      // size not known: here is enough
+        CHECK(!LibraryZipWanted(game, st, id, "mine.zip", 9));      // another size, but the user's own
+        CHECK(LibraryZipWanted(game, st, id, "lib.zip", 9));        // a newer one of the library
+        CHECK(LibraryZipFile(game, "Caf\xC3\xA9.zip") == "Caf\xC3\xA9.zip");
+        CHECK(LibraryZipFile(game, "\xEA\xB7\xB8.zip") == SafeModFile("\xEA\xB7\xB8.zip"));
+        CHECK(LibraryZipFile(game, "plain.zip") == "plain.zip");
     }
     {
         // the build ID of cheats from the library is a file name: 16 hex digits or nothing

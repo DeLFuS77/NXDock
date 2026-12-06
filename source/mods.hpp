@@ -34,6 +34,15 @@ std::vector<ModPackage> ModPackages(const std::string& mods_dir, const std::stri
 // The mark of a zip that came from the library, beside its state files: "library" and, on the
 // next line, its name in the library (#15). `file` is the name of the zip on the card, with .zip.
 std::string ModMarkPath(const std::string& state_dir, unsigned long long title_id, const std::string& file);
+// A zip the library sends, in `game_dir` (mods/<title ID>): the name it has on the card (its safe
+// name, or its own when it came before under it), and whether it is to be offered (#17): not when
+// it is here with its size, nor when a zip of the user's own has its name.
+std::string LibraryZipFile(const std::string& game_dir, const std::string& name);
+bool LibraryZipWanted(const std::string& game_dir, const std::string& state_dir, unsigned long long title_id, const std::string& file,
+                      unsigned long long size);
+// errno of the last InstallMod that failed on this thread, read where it failed (#15).
+int ModErrno();
+
 // The name shown of a package known by its safe name (an owner of .over, ModsOver): its title
 // when it is among `pkgs`, else the safe name itself.
 const std::string& ModTitleOf(const std::vector<ModPackage>& pkgs, const std::string& key);

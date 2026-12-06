@@ -24,7 +24,6 @@
 #include <yyjson.h>
 #include <sys/stat.h>
 
-#include <cerrno>
 
 #include <algorithm>
 #include <cmath>
@@ -91,7 +90,8 @@ void App::DrawModsCard(NVGcontext* vg, float x, float y, float w, int card, bool
     const Theme& t = m_theme;
     const Tools& tt = TrT();
     const bool failed = card == 2;
-    const bool waiting = !failed && m_mods_fetch_app != m_mods_app;
+    // waiting: nothing of this game coming down now (not the bytes of the zip before)
+    const bool waiting = !failed && !(ModsDownloading() && m_mods_fetch_app == m_mods_app);
     const float in = ui::EaseOut(ui::Appear(m_mods_card_at, 0.35f));
     nvgSave(vg);
     nvgTranslate(vg, (1 - in) * 18, 0);
@@ -337,7 +337,6 @@ void App::DrawMods(NVGcontext* vg) {
         const int visible = 6;
         m_cheat_focus = std::clamp(m_cheat_focus, 0, std::max(0, n - 1));
         const int first = std::clamp(m_cheat_focus - visible + 1, 0, std::max(0, n - visible));
-        if (m_mods_side == 0) ListArea(lx, 156, cw, visible * pitch, pitch);
         ui::ScrollThumb(vg, t, lx + cw + 8, 156, visible * pitch - 6, float(first), float(visible), float(n), "cheats");
         for (int r = first; r < n && r < first + visible; r++) {
             const float y = 156 + (r - first) * pitch;
@@ -382,7 +381,8 @@ void App::DrawMods(NVGcontext* vg) {
         my += 72;
     }
     if (listed == 0 && !card) draw::Box(vg, rx, 160, cw, 15, t.muted, m.cm_no_mods);
-    if (m_mods_side == 1) ListArea(rx, my, cw, slots * 72.f, 72);
+    // the list a finger drags is the one of the mods, on either side (ListDragStarts goes there)
+    ListArea(rx, my, cw, slots * 72.f, 72);
     ui::ScrollThumb(vg, t, rx + cw + 8, my, slots * 72.f - 8, float(first), float(slots), float(listed), "mods");
     for (int i = first; i < listed && i < first + slots; i++) {
         const float y = my + (i - first) * 72;
@@ -528,6 +528,7 @@ void App::UpdateMods(u64 down, u64 held) {
     // a mod of the library comes down when chosen, if it fits with the ones before it and the room
     // every work leaves free (#17), as when a mod is turned on
     const auto want = [&](const LibraryMod& mod) {
+        if (ModQueued(mod)) return; // coming down or waiting already: nothing to count twice
         if (mod.size) {
             unsigned long long need = mod.size;
             for (const auto& w : m_mods_waiting) need += w.size;
@@ -615,7 +616,7 @@ void App::StartModWork(const ModPackage& p, bool install, bool over, std::vector
             m_mod_work.ok = InstallMod(p, app, ContentsDir(app), ModsStateDir(), conflict, over, &m_mod_work.found);
             if (!m_mod_work.ok && conflict.empty()) {
                 // why the SD card said no, read at once (#15)
-                const int e = errno;
+                const int e = ModErrno();
                 log_write("[NXDock] mods: could not turn a mod on (errno %d, result 0x%X)\n", e, unsigned(fsdevGetLastResult()));
             }
             // what was written goes again (and what it went over comes back)
@@ -677,7 +678,9 @@ void App::FollowModWork() {
         NoticeOk(m_mod_work.install ? m.cm_put : m.cm_removed);
     }
     if (m_mods_app == m_mod_work.app) {
+        const std::string focus = ModsFocusKey(); // the same row keeps the focus
         m_mods = ModPackages(ModsDir(), ModsStateDir(), m_mods_app);
+        ModsRefocus(focus);
         AfterModsChanged();
     }
 }

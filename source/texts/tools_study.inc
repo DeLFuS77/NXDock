@@ -1653,7 +1653,7 @@ TEXT(ml_ready_fmt,
      .nl = "%s staat op de SD-kaart, klaar om aan te zetten",
      .ru = "%s на SD-карте, готов к включению",
      .ja = "%s を SD カードに入れました。オンにできます",
-     .ko = "%s: SD 카드에 있음, 켜 준비 완료",
+     .ko = "%s: SD 카드에 있음, 켤 준비 완료",
      .zh = "%s 已在 SD 卡上，可以开启")
 // #13: the download of the mods of the library, on the page of the game
 TEXT(ml_lib_title,
