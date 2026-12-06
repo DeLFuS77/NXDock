@@ -162,6 +162,17 @@ ErrorText ModifiedNotice() {
     return e;
 }
 
+ErrorText DlcUpdateNotice(const std::string& needs, const std::string& have) {
+    const More& m = TrM();
+    ErrorText e;
+    e.title = m.gd_notice_t;
+    char text[400];
+    std::snprintf(text, sizeof(text), m.gd_notice_w, needs.c_str(), have.c_str());
+    e.what = text;
+    e.todo = m.gd_notice_d;
+    return e;
+}
+
 ErrorText RefusedModified(ErrorText e) {
     e.todo = TrM().md_refused_d;
     return e;

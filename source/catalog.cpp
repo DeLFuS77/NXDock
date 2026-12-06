@@ -13,6 +13,7 @@
 
 #include <yyjson.h>
 #include <algorithm>
+#include <cstring>
 #include <sys/stat.h>
 #include <chrono>
 #include <cstdio>
@@ -69,6 +70,18 @@ u64 ApplicationOf(u64 title_id, CatalogFile::Kind kind) {
         case CatalogFile::Kind::Dlc: return (title_id - 0x1000) & ~0xFFFull;
         default: return title_id;
     }
+}
+
+
+// The version of its game a DLC asks for: in its extended header, after the header of 8 bytes and
+// the ID of its game (0: unknown or any).
+u32 DlcRequired(NcmContentMetaDatabase* db, const NcmContentMetaKey& key) {
+    u8 meta[0x40] = {};
+    u64 size = 0;
+    if (R_FAILED(ncmContentMetaDatabaseGet(db, &key, &size, meta, sizeof(meta))) || size < 20) return 0;
+    u32 v = 0;
+    std::memcpy(&v, meta + 16, sizeof(v));
+    return v;
 }
 
 } // namespace
@@ -349,7 +362,21 @@ std::map<u64, InstalledState> ReadInstalled(std::vector<InstalledContent>* list)
                             state.base_nand = metas[m].storageID == NcmStorageId_BuiltInUser;
                             break;
                         case NcmContentMetaType_Patch: state.patch = std::max(state.patch, metas[m].version); break;
-                        case NcmContentMetaType_AddOnContent: state.dlc.insert(metas[m].application_id); break;
+                        case NcmContentMetaType_AddOnContent: {
+                            state.dlc.insert(metas[m].application_id);
+                            NcmContentMetaDatabase* db = metas[m].storageID == NcmStorageId_SdCard && sd_open        ? &sd_db
+                                                         : metas[m].storageID == NcmStorageId_BuiltInUser && nand_open ? &nand_db
+                                                                                                                       : nullptr;
+                            if (db) {
+                                NcmContentMetaKey key{};
+                                key.id = metas[m].application_id;
+                                key.version = metas[m].version;
+                                key.type = metas[m].meta_type;
+                                key.install_type = NcmContentInstallType_Full;
+                                state.dlc_needs = std::max(state.dlc_needs, DlcRequired(db, key));
+                            }
+                            break;
+                        }
                         default: break;
                     }
                 }
@@ -370,6 +397,35 @@ std::map<u64, InstalledState> ReadInstalled(std::vector<InstalledContent>* list)
     if (ncm) ncmExit();
     nsExit();
     return installed;
+}
+
+u32 DlcNeedsOnConsole(u64 app, u32* have) {
+    u32 needs = 0, game = 0;
+    if (R_FAILED(ncmInitialize())) return 0;
+    for (const auto storage : {NcmStorageId_SdCard, NcmStorageId_BuiltInUser}) {
+        NcmContentMetaDatabase db{};
+        if (R_FAILED(ncmOpenContentMetaDatabase(&db, storage))) continue;
+        // the game, its update (…800) and its DLC (…1000 to …1FFF); a second read when more are there
+        std::vector<NcmContentMetaKey> keys(32);
+        s32 total = 0, written = 0;
+        Result rc = ncmContentMetaDatabaseList(&db, &total, &written, keys.data(), s32(keys.size()), NcmContentMetaType_Unknown, 0, app,
+                                               app + 0x1FFF, NcmContentInstallType_Full);
+        if (R_SUCCEEDED(rc) && total > s32(keys.size())) {
+            keys.resize(size_t(total));
+            rc = ncmContentMetaDatabaseList(&db, &total, &written, keys.data(), s32(keys.size()), NcmContentMetaType_Unknown, 0, app,
+                                            app + 0x1FFF, NcmContentInstallType_Full);
+        }
+        for (s32 i = 0; R_SUCCEEDED(rc) && i < written && i < s32(keys.size()); i++) {
+            const auto& k = keys[size_t(i)];
+            if (k.id < app || k.id > app + 0x1FFF) continue; // ncm does not filter by ID on every firmware
+            if (k.type == NcmContentMetaType_Application || k.type == NcmContentMetaType_Patch) game = std::max(game, k.version);
+            if (k.type == NcmContentMetaType_AddOnContent) needs = std::max(needs, DlcRequired(&db, k));
+        }
+        ncmContentMetaDatabaseClose(&db);
+    }
+    ncmExit();
+    if (have) *have = game;
+    return needs;
 }
 
 std::string ReadInventory(const SystemInfo& sys) {

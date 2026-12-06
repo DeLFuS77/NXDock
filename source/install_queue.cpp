@@ -37,6 +37,8 @@ extern "C" void nxdock_log_memory(const char* when);
 
 namespace nxdock {
 
+std::string VersionText(u32 version); // app.cpp
+
 // app.cpp: the title ID and the version in a file name
 bool TitleFromName(const std::string& name, u64& id, u32& version);
 
@@ -1064,6 +1066,25 @@ void InstallQueue::RunJob(InstallJob& job) {
         // installed with sigpatches, although some tool changed the file: told on its card, unless
         // Settings say to allow it without a warning (#10)
         if (box.ModifiedHeader() && modified == 1) job.notice = PackError(ModifiedNotice());
+        // a game whose DLC on the console asks for a newer version: the console offers the update
+        // each time it starts, so it is told here, unless that update comes next in the queue (#18)
+        if (job.notice.empty() && !test) {
+            for (const auto& k : box.Registered()) {
+                if (k.type != NcmContentMetaType_Application) continue;
+                const u64 app = k.id;
+                u32 have = 0;
+                const u32 needs = DlcNeedsOnConsole(app, &have);
+                const bool coming = needs > have && AnyJob([&](const InstallJob& o) {
+                    return o.state == InstallJob::State::Waiting && (o.title_id & 0xFFF) == 0x800 && (o.title_id & ~u64(0xFFF)) == app &&
+                           o.version >= needs;
+                });
+                if (needs > have && !coming) {
+                    log_write("[NXDock] a DLC on the console needs version %u of the game, which has %u\n", needs, have);
+                    job.notice = PackError(DlcUpdateNotice(VersionText(needs), VersionText(have)));
+                }
+                break;
+            }
+        }
     } else {
         job.state = R_DESCRIPTION(rc) == u32(NXDockResult::TransferCancelled) && R_MODULE(rc) == Module_NXDock ? InstallJob::State::Cancelled
                                                                                                                  : InstallJob::State::Failed;

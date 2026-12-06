@@ -34,6 +34,12 @@ void FileActionIcon(NVGcontext* vg, NVGcolor c, int action, float x, float cy); 
 namespace {
 
 constexpr float kActW = 470, kActRow = 56;
+} // namespace
+
+// between the top bar and the bottom one, with the title and the margins of the window
+int ActRowsFit() { return std::max(3, int((kHeight - 56 - 12 - 84 - 66) / kActRow)); }
+
+namespace {
 
 // What a row does when it has no button of its own (kButton: as its button)
 enum : int { kButton, kRemovePicked, kRemoveMarked, kMarkAll, kUnmarkAll, kMissing, kShortcuts, kSize, kScreenOff, kShopRemove, kVersions, kClearHistory,
@@ -626,6 +632,7 @@ void App::OpenActions(ActScreen screen) {
     m_act_screen = screen;
     m_act_at = m_time; // it rises from the + and its rows come in
     m_act_focus = 0;
+    m_act_first = 0;
     while (m_act_focus < int(rows.size()) - 1 && !rows[size_t(m_act_focus)].enabled) m_act_focus++;
 }
 
@@ -905,8 +912,16 @@ void App::DrawActions(NVGcontext* vg) {
     nvgFillColor(vg, nvgRGBAf(0, 0, 0, 0.3f * ui::EaseOut(ui::Appear(m_act_at, 0.2f))));
     nvgFill(vg);
     AddHit(0, 73, kWidth, kHeight - 73 - 56, HitKind::ActBack);
+    // as many rows as fit between the top bar and the bottom one; the rest come into view with the
+    // focus, or with the arrows beside the title (#18)
+    const int n = int(rows.size());
+    const int fit = ActRowsFit();
+    const int shown = std::min(n, fit);
+    if (m_act_focus < m_act_first) m_act_first = m_act_focus;
+    if (m_act_focus >= m_act_first + shown) m_act_first = m_act_focus - shown + 1;
+    m_act_first = std::clamp(m_act_first, 0, n - shown);
     // above the bar, growing out of the + that opened it (1A)
-    const float h = 52 + float(rows.size()) * kActRow + 14, x = kWidth - 24 - kActW, y = std::max(84.f, kHeight - 56 - 12 - h);
+    const float h = 52 + float(shown) * kActRow + 14, x = kWidth - 24 - kActW, y = std::max(84.f, kHeight - 56 - 12 - h);
     nvgSave(vg);
     const float alpha = GrowFromPlus(vg, m_act_at, x, y, kActW, h);
     nvgBeginPath(vg);
@@ -915,15 +930,36 @@ void App::DrawActions(NVGcontext* vg) {
     nvgFill(vg);
     draw::Popup(vg, t, x, y, kActW, h, 16);
     AddHit(x, y, kActW, h, HitKind::Button); // the panel itself does nothing
+    const bool up = m_act_first > 0, more = m_act_first + shown < n;
     nvgSave(vg);
-    nvgScissor(vg, x + 22, y + 8, kActW - 44, 40);
+    nvgScissor(vg, x + 22, y + 8, kActW - 44 - (shown < n ? 104 : 0), 40);
     ui::Text(vg, x + 22, y + 28, 15, t.muted, title.c_str());
     nvgRestore(vg);
-    for (size_t i = 0; i < rows.size(); i++) {
+    if (shown < n) {
+        // up and down, 48 wide for a finger; grey when there is nothing more that way
+        for (int d = 0; d < 2; d++) {
+            const bool on = d == 0 ? up : more;
+            const float ax = x + kActW - 22 - 48 * float(2 - d), cx = ax + 24, cy = y + 28;
+            nvgBeginPath(vg);
+            nvgMoveTo(vg, cx - 8, d == 0 ? cy + 4 : cy - 4);
+            nvgLineTo(vg, cx, d == 0 ? cy - 4 : cy + 4);
+            nvgLineTo(vg, cx + 8, d == 0 ? cy + 4 : cy - 4);
+            nvgStrokeColor(vg, on ? t.text : t.muted);
+            nvgGlobalAlpha(vg, on ? alpha : 0.35f * alpha);
+            nvgStrokeWidth(vg, 2.5f);
+            nvgLineCap(vg, NVG_ROUND);
+            nvgLineJoin(vg, NVG_ROUND);
+            nvgStroke(vg);
+            nvgGlobalAlpha(vg, 1.f);
+            if (on) AddHit(ax, y + 4, 48, 48, HitKind::ActMore, d == 0 ? -1 : 1);
+        }
+    }
+    for (size_t i = size_t(m_act_first); i < size_t(m_act_first + shown); i++) {
         const auto& r = rows[i];
-        const float ry = y + 50 + float(i) * kActRow, rc = ry + (kActRow - 4) / 2;
+        const int at = int(i) - m_act_first;
+        const float ry = y + 50 + float(at) * kActRow, rc = ry + (kActRow - 4) / 2;
         nvgSave(vg);
-        const float ra = RowComesIn(vg, m_act_at, int(i), alpha);
+        const float ra = RowComesIn(vg, m_act_at, at, alpha);
         if (int(i) == m_act_focus) {
             ui::FillRound(vg, x + 8, ry, kActW - 16, kActRow - 4, 10, t.panel2);
             ui::Focus(vg, t, x + 8, ry, kActW - 16, kActRow - 4, 10, m_time);
