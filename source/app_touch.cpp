@@ -40,6 +40,11 @@ void App::ReadTouch(u64& down) {
             m_touch_at = m_time;
             m_drag_scroll0 = m_scroll;
             // a list drawn last frame under the finger: dragged, it moves its focus row by row
+            // a second list beside it: the one under the finger is the one dragged
+            if (m_list_pitch2 > 0 && !m_list_area.Contains(x, y) && m_list_area2.Contains(x, y)) {
+                m_list_area = m_list_area2;
+                m_list_pitch = m_list_pitch2;
+            }
             m_list_drag = m_list_pitch > 0 && m_dialog.kind == DialogKind::None && !m_menu && !m_act && !m_wifi_open && m_quick < 0 &&
                           m_list_area.Contains(x, y);
             m_drag_steps = 0;
@@ -237,7 +242,8 @@ void App::ListDragStarts() {
     if (m_tab != Tab::More) return;
     if (m_more == MoreScreen::Files) m_files_side = false;
     if (m_more == MoreScreen::Saves) m_vault_side = 0;
-    if (m_more == MoreScreen::Mods && m_mods_game >= 0) m_mods_side = 1; // the mods of the game
+    // the cheats on the left, the mods on the right
+    if (m_more == MoreScreen::Mods && m_mods_game >= 0) m_mods_side = m_list_area.x > kWidth / 2 ? 1 : 0;
 }
 
 bool App::Tap(float x, float y, u64& down) {

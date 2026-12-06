@@ -84,13 +84,15 @@ public:
     }
     // The games shown are the list kept on the SD card, the library did not give a new one.
     bool Stale() const { return m_stale.load(); }
+    // The library was still reading the names of the language asked: asked again a bit later (#16).
+    bool NamesLater() const { return m_names_later.load(); }
 
 private:
     void Run(std::string url, std::string key, std::string lang, bool again);
     void Publish(std::vector<Game> games);
 
     std::thread m_thread;
-    std::atomic<bool> m_cancel{false}, m_preparing{false}, m_stale{false};
+    std::atomic<bool> m_cancel{false}, m_preparing{false}, m_stale{false}, m_names_later{false};
     std::atomic<int> m_done{0}, m_total{0};
     std::atomic<State> m_state{State::Empty};
     std::atomic<unsigned> m_version{0};
@@ -102,8 +104,10 @@ private:
     bool m_relanguage = false; // the load being started is Relanguage's
 };
 
-// Reads the catalog JSON of the app; false when it is not one. Tested on the computer.
-bool ParseCatalog(const std::string& json, std::vector<Game>& out);
+// Reads the catalog JSON of the app; false when it is not one. `names_later`, when given, says the
+// app answered "language": "" (it is still reading the names of the language asked). Tested on the
+// computer.
+bool ParseCatalog(const std::string& json, std::vector<Game>& out, bool* names_later = nullptr);
 
 // A file the library sends from the web ("Send to console"); the console asks before installing.
 // Or, with "action":"remove", a game the library asks to remove: title_id is its application

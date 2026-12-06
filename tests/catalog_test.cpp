@@ -66,6 +66,13 @@ int main() {
     Expect(unnamed.size() == 3 && unnamed[1].name == "Some Game - Extra", "named from its DLC");
     Expect(unnamed.size() == 3 && unnamed[2].name == "0100000000050000", "with nothing else, its title ID");
 
+    // #16: the names in the language asked come later when the app says "language": ""
+    std::vector<Game> lang;
+    bool later = true;
+    Expect(ParseCatalog(R"({"games":[],"language":"ko"})", lang, &later) && !later, "names in the language asked");
+    Expect(ParseCatalog(R"({"games":[],"language":""})", lang, &later) && later, "names later");
+    Expect(ParseCatalog(R"({"games":[]})", lang, &later) && !later, "an older app says nothing");
+
     Expect(!ParseCatalog("not json", games), "not JSON");
     Expect(!ParseCatalog(R"({"games":3})", games), "no list of games");
 
