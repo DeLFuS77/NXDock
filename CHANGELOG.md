@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Mods with a name in Korean or other non-Latin letters download and activate. Thanks to @KimPig (#15)
+
+### Improvements
+
+- Mods are downloaded only when you choose them in Mods. Thanks to @KimPig (#17)
+- Names and covers follow the language of NXDock, with Switch Library Manager Web 2.0.44 or newer. Thanks to @KimPig (#16)
+
 ## 1.0.0-rc.16
 
 Sixteenth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.

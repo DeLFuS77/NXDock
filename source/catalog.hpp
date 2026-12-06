@@ -73,6 +73,9 @@ public:
     std::vector<Game> TakeGames();
     // Stops a load that waits on the library; what was shown stays.
     void Cancel() { m_cancel = true; }
+    // The language changed (#16): the copy kept on the SD card goes, and the catalog is asked again
+    // in the new one. Waits for a load going on; true when a new one started.
+    bool Relanguage(const std::string& url, const std::string& key);
     // The library is still preparing its catalog (a large one, the first time): how far it is.
     bool Preparing(int& done, int& total) const {
         done = m_done.load();
@@ -83,7 +86,7 @@ public:
     bool Stale() const { return m_stale.load(); }
 
 private:
-    void Run(std::string url, std::string key);
+    void Run(std::string url, std::string key, std::string lang);
     void Publish(std::vector<Game> games);
 
     std::thread m_thread;

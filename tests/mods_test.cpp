@@ -4,6 +4,7 @@
 // Mods on the computer: where each kind of package puts its files, a package put and taken
 // away leaving nothing behind, and a second package that would write over the first refused.
 #include "mods.hpp"
+#include "mod_name.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -140,6 +141,73 @@ int main() {
         CHECK(Exists(contents + "/romfs/tex/b.bin") && !Exists(contents + "/romfs/tex/a.bin"));
     }
 
+    {
+        // #15: a zip named in Korean, copied by hand, turns on and off with its state files under
+        // a safe name; one from the library shows the name of its mark
+        const std::string korean = "\xEA\xB7\xB8\xEB\x9E\x98\xED\x94\xBD"; // 그래픽
+        const std::string dir = root + "/mods/0100000000010000/";
+        const std::string pyk = "python3 -c \"import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w'); "
+                                "z.writestr('romfs/k/k.bin','K'); z.close(); "
+                                "z=zipfile.ZipFile(sys.argv[2],'w'); z.writestr('romfs/l/l.bin','L'); z.close()\" '" +
+                                dir + korean + ".zip' '" + dir + "mod-123abc.zip'";
+        CHECK(std::system(pyk.c_str()) == 0);
+        std::system(("mkdir -p " + state + "/0100000000010000").c_str());
+        if (FILE* f = std::fopen(ModMarkPath(state, id, "mod-123abc.zip").c_str(), "w")) {
+            std::fprintf(f, "library\n%s.zip\n", korean.c_str());
+            std::fclose(f);
+        }
+        const auto all = ModPackages(root + "/mods", state, id);
+        const ModPackage* k = nullptr;
+        const ModPackage* l = nullptr;
+        const ModPackage* h = nullptr;
+        for (const auto& p : all) {
+            if (p.name == korean) k = &p;
+            if (p.name == "mod-123abc") l = &p;
+            if (p.name == "HD") h = &p;
+        }
+        CHECK(k && k->title == korean);
+        CHECK(l && l->title == korean); // the name in the library, not the one on the card
+        CHECK(h && h->title == "HD");   // a zip of the user's own, as before
+        if (k) {
+            CHECK(InstallMod(*k, id, contents, state, conflict));
+            const std::string safe = state + "/0100000000010000/" + SafeModName(korean) + ".txt";
+            CHECK(Exists(safe) && SafeModName(korean) != korean);
+            bool on = false;
+            for (const auto& p : ModPackages(root + "/mods", state, id)) {
+                if (p.name == korean) on = p.on;
+            }
+            CHECK(on);
+            CHECK(RemoveMod(*k, id, contents, state));
+            CHECK(!Exists(safe) && !Exists(contents + "/romfs/k/k.bin"));
+        }
+        CHECK(ModTitleOf(all, "mod-123abc") == korean);
+        CHECK(ModTitleOf(all, "unknown") == "unknown");
+
+        // a mod with accents turned on before #15 kept its state under its own name: it is still
+        // on, its state moves to the safe name, and it turns off leaving nothing
+        const std::string cafe = "Caf\xC3\xA9"; // Café
+        const std::string pyc = "python3 -c \"import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w'); "
+                                "z.writestr('romfs/c/c.bin','C'); z.close()\" '" + dir + cafe + ".zip'";
+        CHECK(std::system(pyc.c_str()) == 0);
+        std::system(("mkdir -p " + contents + "/romfs/c && echo C > " + contents + "/romfs/c/c.bin").c_str());
+        if (FILE* f = std::fopen((state + "/0100000000010000/" + cafe + ".txt").c_str(), "w")) {
+            std::fprintf(f, "romfs/c/c.bin\n");
+            std::fclose(f);
+        }
+        const ModPackage* c = nullptr;
+        const auto now = ModPackages(root + "/mods", state, id);
+        for (const auto& p : now) {
+            if (p.name == cafe) c = &p;
+        }
+        CHECK(c && c->on);
+        const std::string moved = state + "/0100000000010000/" + SafeModName(cafe) + ".txt";
+        CHECK(Exists(moved) && !Exists(state + "/0100000000010000/" + cafe + ".txt"));
+        if (c) {
+            CHECK(InstallMod(*c, id, contents, state, conflict)); // its own file, not a clash
+            CHECK(RemoveMod(*c, id, contents, state));
+            CHECK(!Exists(moved) && !Exists(contents + "/romfs/c/c.bin"));
+        }
+    }
     {
         // the build ID of cheats from the library is a file name: 16 hex digits or nothing
         CHECK(CheatBuild("0123456789abcdef") == "0123456789ABCDEF");
