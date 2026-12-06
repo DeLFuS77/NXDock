@@ -24,5 +24,8 @@ const char* LanguageName(int index); // in its own language: English, Español, 
 int ConsoleLanguage();               // the index the console's language gives
 int CurrentLanguage();
 void UseLanguage(int index);         // -1: the console's
+// The code of a language as the library app knows it (en, es, fr, de, it, pt, nl, ru, ja, ko, zh):
+// the names and covers of its catalog come in it (#16).
+const char* LanguageCode(int index);
 
 } // namespace nxdock

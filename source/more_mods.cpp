@@ -11,6 +11,7 @@
 #include "sdfile.hpp"
 
 #include "draw.hpp"
+#include "mod_name.hpp"
 #include "errors.hpp"
 #include "space_margin.hpp"
 #include "i18n_tools.hpp"
@@ -18,8 +19,12 @@
 #include "i18n.hpp"
 #include "i18n_more.hpp"
 
+#include "log.hpp"
+
 #include <yyjson.h>
 #include <sys/stat.h>
+
+#include <cerrno>
 
 #include <algorithm>
 #include <cmath>
@@ -58,13 +63,25 @@ void DownArrow(NVGcontext* vg, float cx, float cy, float s, NVGcolor c, float wi
     nvgStroke(vg);
 }
 
+// A cloud, for a mod still in the library (#17), centred at (cx, cy).
+void Cloud(NVGcontext* vg, float cx, float cy, NVGcolor c) {
+    nvgBeginPath(vg);
+    nvgCircle(vg, cx - 9, cy + 2, 7);
+    nvgCircle(vg, cx + 1, cy - 3, 10);
+    nvgCircle(vg, cx + 11, cy + 3, 6);
+    nvgRoundedRect(vg, cx - 16, cy + 1, 33, 9, 4.5f);
+    nvgFillColor(vg, c);
+    nvgFill(vg);
+}
+
 } // namespace
 
 int App::ModsCard() const {
     if (m_mods_app == 0) return 0;
     if (m_mods_fail.app == m_mods_app) return 2;
-    if (m_mods_fetch_app == m_mods_app && m_mods_fetch.joinable() && !m_mods_fetched && m_mods_count > 0) return 1;
-    if (std::find(m_mods_waiting.begin(), m_mods_waiting.end(), m_mods_app) != m_mods_waiting.end()) return 1;
+    if (m_mods_fetch_app == m_mods_app && ModsDownloading()) return 1;
+    const auto mine = [this](const LibraryMod& w) { return w.app == m_mods_app; };
+    if (std::any_of(m_mods_waiting.begin(), m_mods_waiting.end(), mine)) return 1;
     return 0;
 }
 
@@ -104,18 +121,10 @@ void App::DrawModsCard(NVGcontext* vg, float x, float y, float w, int card, bool
         const float bob = (!waiting && ui::Lively()) ? float(std::sin(m_time * 5.2)) * 1.5f : 0.f;
         DownArrow(vg, cx, cy + bob - 0.5f, 5.5f, waiting ? t.muted : t.on_work, 2.2f);
     }
-    std::string zip;
-    if (failed) {
-        zip = m_mods_fail.zip;
-    } else if (!waiting) {
-        std::lock_guard lock(m_mods_mx);
-        zip = m_mods_zip;
-    }
-    char count[32] = "";
-    if (!failed && !waiting) std::snprintf(count, sizeof(count), tt.ml_of_fmt, m_mods_idx.load(), m_mods_count.load());
-    if (count[0]) ui::Text(vg, x + w - 18, y + 20, 14, t.work, count, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+    // the zip coming down (set before its download starts), or the one that failed
+    const std::string& zip = failed ? m_mods_fail.mod.name : m_mods_going.name;
     nvgSave(vg);
-    nvgScissor(vg, x + 50, y, w - 50 - (count[0] ? 110 : 18), 64);
+    nvgScissor(vg, x + 50, y, w - 68, 64);
     ui::Text(vg, x + 50, y + 20, 17, t.text, waiting ? tt.ml_lib_title : zip.c_str());
     nvgRestore(vg);
     if (failed) {
@@ -130,14 +139,14 @@ void App::DrawModsCard(NVGcontext* vg, float x, float y, float w, int card, bool
     } else {
         // the line is made again twice a second, not on every frame
         if (m_mods_text_at < 0 || m_time - m_mods_text_at >= 0.5) {
-            const unsigned long long done = m_mods_sum_done;
+            const unsigned long long done = m_mods_bytes;
             if (m_mods_text_at >= 0 && m_time > m_mods_text_at && done >= m_mods_rate_bytes) {
                 const double now = double(done - m_mods_rate_bytes) / (m_time - m_mods_text_at);
                 m_mods_rate = m_mods_rate > 0 ? m_mods_rate * 0.7 + now * 0.3 : now;
             }
             m_mods_rate_bytes = done;
             m_mods_text_at = m_time;
-            const unsigned long long got = m_mods_bytes, total = m_mods_total, all = m_mods_sum_total;
+            const unsigned long long got = done, total = m_mods_total, all = total;
             char line[200];
             if (total) std::snprintf(line, sizeof(line), tt.ml_bytes_fmt, draw::Size(got).c_str(), draw::Size(total).c_str());
             else std::snprintf(line, sizeof(line), "%s", draw::Size(got).c_str());
@@ -183,7 +192,9 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
     m_mods_focus = 0;
     m_mods = ModPackages(ModsDir(), ModsStateDir(), app_id);
     m_mods_new.clear();
-    FetchLibraryMods(app_id); // the mods kept in the library, brought here (P6 of 01/12)
+    // the mods kept in the library: only their list, each is downloaded when chosen (#17)
+    if (m_mods_fail.app == app_id) m_mods_fail = {};
+    ListLibraryMods(app_id);
     // the version installed: its update, or the game
     m_mods_version = 0;
     if (m_queue) {
@@ -271,15 +282,15 @@ void App::DrawMods(NVGcontext* vg) {
             const bool cheats = known->second;
             ui::Text(vg, 60, y + 23, 16, t.text, a.name.c_str());
             // the game whose mods come down shows how far, and the ones after it that they wait (#13)
-            const bool going = a.app_id == m_mods_fetch_app && m_mods_fetch.joinable() && !m_mods_fetched && m_mods_count > 0;
+            const bool going = a.app_id == m_mods_fetch_app && ModsDownloading();
             if (going) {
-                const unsigned long long all = m_mods_sum_total, done = m_mods_sum_done;
+                const unsigned long long all = m_mods_total, done = m_mods_bytes;
                 char pct[16];
                 std::snprintf(pct, sizeof(pct), "%d %%", all ? int(std::min<unsigned long long>(100, done * 100 / all)) : 0);
                 const float tx = kWidth - 60;
                 ui::Text(vg, tx, y + 23, 14, t.work, pct, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
                 DownArrow(vg, tx - ui::TextWidth(vg, 14, pct) - 12, y + 23, 5, t.work, 1.8f);
-            } else if (std::find(m_mods_waiting.begin(), m_mods_waiting.end(), a.app_id) != m_mods_waiting.end()) {
+            } else if (std::any_of(m_mods_waiting.begin(), m_mods_waiting.end(), [&a](const LibraryMod& w) { return w.app == a.app_id; })) {
                 ui::Text(vg, kWidth - 60, y + 23, 14, t.muted, TrT().ml_waiting, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
             } else if (cheats) {
                 ui::Text(vg, kWidth - 60, y + 23, 14, t.work, m.t_mods, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
@@ -350,42 +361,77 @@ void App::DrawMods(NVGcontext* vg) {
     }
     // the mods
     draw::Section(vg, t, rx, 138, m.cm_mods_head);
-    // the download of the mods of the library goes first, as a card (1A of #13); in red it takes
-    // the focus like a row, for A to try again (3A)
+    // the download of a mod of the library goes first, as a card (1A of #13); in red it takes the
+    // focus like a row, for A to try again (3A)
     const int card = ModsCard();
     const int lead = card == 2 ? 1 : 0;
-    const int shown = std::min(int(m_mods.size()), card ? 5 : 6);
-    const int rows = lead + shown;
+    // the mods on the SD card, then the ones still in the library (#17), as many as fit; the list
+    // scrolls with the focus
+    const int local = int(m_mods.size());
+    const int listed = local + int(m_mods_lib.size());
+    const int slots = card ? 5 : 6;
+    const int rows = lead + listed;
     if (m_mods_side == 1 && rows == 0) m_mods_side = 0;
     m_mods_focus = std::clamp(m_mods_focus, 0, std::max(0, rows - 1));
+    const int at = std::max(0, m_mods_focus - lead);
+    const int first = std::clamp(at - slots + 1, 0, std::max(0, listed - slots));
     float my = 156;
     if (card) {
         DrawModsCard(vg, rx, my, cw, card, card == 2 && m_mods_side == 1 && m_mods_focus == 0);
         if (card == 2) AddHit(rx, my, cw, 64, HitKind::ModRow, 100);
         my += 72;
     }
-    if (m_mods.empty() && !card) draw::Box(vg, rx, 160, cw, 15, t.muted, m.cm_no_mods);
-    for (int i = 0; i < shown; i++) {
-        const auto& p = m_mods[size_t(i)];
-        const float y = my + i * 72;
+    if (listed == 0 && !card) draw::Box(vg, rx, 160, cw, 15, t.muted, m.cm_no_mods);
+    if (m_mods_side == 1) ListArea(rx, my, cw, slots * 72.f, 72);
+    ui::ScrollThumb(vg, t, rx + cw + 8, my, slots * 72.f - 8, float(first), float(slots), float(listed), "mods");
+    for (int i = first; i < listed && i < first + slots; i++) {
+        const float y = my + (i - first) * 72;
         const int row = lead + i;
-        // a mod that just came from the library slides in where the card was
+        const bool focus = m_mods_side == 1 && m_mods_focus == row;
+        if (i >= local) {
+            // a mod of the library not on the SD card: the whole row is its button (#17)
+            const LibraryMod& mod = m_mods_lib[size_t(i - local)];
+            const bool going = ModsDownloading() && m_mods_going.app == mod.app && m_mods_going.file == mod.file;
+            const bool queued = !going && std::any_of(m_mods_waiting.begin(), m_mods_waiting.end(), [&mod](const LibraryMod& w) {
+                return w.app == mod.app && w.file == mod.file;
+            });
+            draw::Panel(vg, t, rx, y, cw, 64, 12);
+            if (focus) ui::Focus(vg, t, rx, y, cw, 64, 12, m_time);
+            AddHit(rx, y, cw, 64, HitKind::ModRow, 100 + row);
+            nvgSave(vg);
+            nvgScissor(vg, rx + 18, y, cw - 120, 64);
+            ui::Text(vg, rx + 18, y + 22, 17, t.text, mod.title.c_str());
+            ui::Text(vg, rx + 18, y + 44, 13, t.muted, mod.sub.c_str());
+            nvgRestore(vg);
+            const float cx = rx + cw - 44, cy = y + 32;
+            if (queued) {
+                ui::Text(vg, rx + cw - 18, cy, 14, t.muted, tt.ml_waiting, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            } else {
+                // a cloud with an arrow; it bobs while the zip comes down
+                Cloud(vg, cx, cy, going ? t.work : t.panel2);
+                const float bob = (going && ui::Lively()) ? float(std::sin(m_time * 5.2)) * 1.5f : 0.f;
+                DownArrow(vg, cx, cy + 1 + bob, 4.5f, going ? t.on_work : t.work, 2.f);
+            }
+            continue;
+        }
+        const auto& p = m_mods[size_t(i)];
+        // a mod that just came from the library slides in where its row of the cloud was
         const float in = m_mods_new.count(p.name) ? ui::EaseOut(ui::Appear(m_mods_new_at, 0.4f)) : 1.f;
         nvgSave(vg);
         nvgTranslate(vg, (1 - in) * 24, 0);
         nvgGlobalAlpha(vg, in);
         draw::Panel(vg, t, rx, y, cw, 64, 12);
-        if (m_mods_side == 1 && m_mods_focus == row) ui::Focus(vg, t, rx, y, cw, 64, 12, m_time);
+        if (focus) ui::Focus(vg, t, rx, y, cw, 64, 12, m_time);
         AddHit(rx, y, cw, 64, HitKind::ModRow, 100 + row);
         nvgSave(vg);
         nvgScissor(vg, rx + 18, y, cw - 110, 64);
-        ui::Text(vg, rx + 18, y + 22, 17, t.text, p.name.c_str());
+        ui::Text(vg, rx + 18, y + 22, 17, t.text, p.title.c_str());
         char sub[200];
         std::snprintf(sub, sizeof(sub), m.cm_mod_files_fmt, p.files, draw::Size(p.bytes).c_str());
         if (p.on && (!p.over.empty() || p.over_before)) {
             // the mod it went over (#14)
             const size_t n = std::strlen(sub);
-            if (!p.over.empty()) std::snprintf(sub + n, sizeof(sub) - n, m.mo_row_fmt, p.over.c_str());
+            if (!p.over.empty()) std::snprintf(sub + n, sizeof(sub) - n, m.mo_row_fmt, ModTitleOf(m_mods, p.over).c_str());
             else std::snprintf(sub + n, sizeof(sub) - n, "%s", m.mo_row_before);
         }
         ui::Text(vg, rx + 18, y + 44, 13, t.muted, sub);
@@ -405,6 +451,7 @@ void App::DrawMods(NVGcontext* vg) {
                                    {ui::glyph::Plus, tt.fm_actions, HidNpadButton_Plus},
                                    {ui::glyph::B, s.back, HidNpadButton_B}};
     if (card == 2 && m_mods_side == 1 && m_mods_focus == 0) hints = {{ui::glyph::A, s.retry, HidNpadButton_A}, {ui::glyph::B, s.back, HidNpadButton_B}};
+    else if (m_mods_side == 1 && CloudModRow(m_mods_focus) >= 0) hints = {{ui::glyph::A, tt.ml_download, HidNpadButton_A}, {ui::glyph::B, s.back, HidNpadButton_B}};
     ui::HintBar(vg, t, nullptr, hints, m_hint_rects);
 }
 
@@ -434,10 +481,11 @@ void App::UpdateMods(u64 down, u64 held) {
         }
         return;
     }
-    // the red card of a download that failed is the first row of the mods (3A of #13)
+    // the red card of a download that failed is the first row of the mods (3A of #13); the mods of
+    // the library not on the SD card come after the ones on it (#17)
     const int card = ModsCard();
     const int lead = card == 2 ? 1 : 0;
-    const int rows = lead + std::min(int(m_mods.size()), card ? 5 : 6);
+    const int rows = lead + int(m_mods.size()) + int(m_mods_lib.size());
     if (Repeat(down, held, HidNpadButton_AnyLeft)) m_mods_side = 0;
     if (Repeat(down, held, HidNpadButton_AnyRight) && rows > 0) m_mods_side = 1;
     if (m_mods_side == 1) {
@@ -477,8 +525,28 @@ void App::UpdateMods(u64 down, u64 held) {
         NoticeOk(text);
         return;
     }
+    // a mod of the library comes down when chosen, if it fits with the ones before it and the room
+    // every work leaves free (#17), as when a mod is turned on
+    const auto want = [&](const LibraryMod& mod) {
+        if (mod.size) {
+            unsigned long long need = mod.size;
+            for (const auto& w : m_mods_waiting) need += w.size;
+            if (ModsDownloading() && m_mods_total > m_mods_bytes) need += m_mods_total - m_mods_bytes;
+            long long free_bytes = -1, total_bytes = -1;
+            SdChecker::Space(free_bytes, total_bytes);
+            if (free_bytes >= 0 && need + RoomMargin(total_bytes) > (unsigned long long)free_bytes) {
+                fail(TrM().e_space_t, TrM().e_space_d, mod.title + " \xC2\xB7 " + draw::Size(mod.size));
+                return;
+            }
+        }
+        WantLibraryMod(mod);
+    };
     if (lead && m_mods_focus == 0) {
-        FetchLibraryMods(m_mods_app); // again, from the start of the zip; it waits if another game's are coming
+        want(m_mods_fail.mod); // that zip again, from its start; it waits if another is coming
+        return;
+    }
+    if (const int cloud = CloudModRow(m_mods_focus); cloud >= 0) {
+        want(m_mods_lib[size_t(cloud)]);
         return;
     }
     const int index = m_mods_focus - lead;
@@ -491,7 +559,7 @@ void App::UpdateMods(u64 down, u64 held) {
         long long free_bytes = -1, total_bytes = -1;
         SdChecker::Space(free_bytes, total_bytes);
         if (free_bytes >= 0 && p.bytes + RoomMargin(total_bytes) > (unsigned long long)free_bytes) {
-            fail(TrM().e_space_t, TrM().e_space_d, p.name + " \xC2\xB7 " + draw::Size(p.bytes));
+            fail(TrM().e_space_t, TrM().e_space_d, p.title + " \xC2\xB7 " + draw::Size(p.bytes));
             return;
         }
     }
@@ -501,19 +569,20 @@ void App::UpdateMods(u64 down, u64 held) {
         for (const auto& n : ModsOver(ModsStateDir(), m_mods_app, p.name)) {
             ModPackage q;
             q.name = n;
+            q.title = n;
             for (const auto& o : m_mods) {
-                if (o.name == n) q = o;
+                if (SafeModName(o.name) == n) q = o; // by its safe name (#15)
             }
             first.push_back(q);
         }
         if (!first.empty()) {
             std::string names;
-            for (const auto& q : first) names += (names.empty() ? "" : ", ") + q.name;
+            for (const auto& q : first) names += (names.empty() ? "" : ", ") + q.title;
             m_mod_ask = p;
             m_mod_ask_first = first;
             m_tool = ToolDialog{};
             char text[300];
-            std::snprintf(text, sizeof(text), m.mo_off_title_fmt, p.name.c_str());
+            std::snprintf(text, sizeof(text), m.mo_off_title_fmt, p.title.c_str());
             m_tool.title = text;
             std::snprintf(text, sizeof(text), m.mo_off_body_fmt, names.c_str());
             m_tool.body = text;
@@ -533,17 +602,22 @@ void App::StartModWork(const ModPackage& p, bool install, bool over, std::vector
     m_mod_work.ok = false;
     m_mod_work.conflict.clear();
     m_mod_work.found = {};
-    m_mod_work.name = p.name;
+    m_mod_work.name = p.title; // shown in its notices and questions
     m_mod_work.pkg = p;
     m_mod_work.first = first;
     m_mod_work.app = m_mods_app;
     m_mod_work.done = false;
     m_mod_work.running = true;
-    NoticeBusy(p.name);
+    NoticeBusy(p.title);
     m_mod_work.thread = std::thread([this, p, install, over, first = std::move(first), app = m_mods_app] {
         if (install) {
             std::string conflict;
             m_mod_work.ok = InstallMod(p, app, ContentsDir(app), ModsStateDir(), conflict, over, &m_mod_work.found);
+            if (!m_mod_work.ok && conflict.empty()) {
+                // why the SD card said no, read at once (#15)
+                const int e = errno;
+                log_write("[NXDock] mods: could not turn a mod on (errno %d, result 0x%X)\n", e, unsigned(fsdevGetLastResult()));
+            }
             // what was written goes again (and what it went over comes back)
             if (!m_mod_work.ok && (over || conflict.empty())) {
                 RemoveMod(p, app, ContentsDir(app), ModsStateDir());
@@ -579,10 +653,11 @@ void App::FollowModWork() {
         m_mod_ask_first.clear();
         m_tool = ToolDialog{};
         const char* name = m_mod_work.name.c_str();
-        if (!f.owner.empty()) std::snprintf(text, sizeof(text), m.mo_title_fmt, name, f.owner.c_str());
+        const std::string& owner = ModTitleOf(m_mods, f.owner);
+        if (!f.owner.empty()) std::snprintf(text, sizeof(text), m.mo_title_fmt, name, owner.c_str());
         else std::snprintf(text, sizeof(text), m.mo_title_before_fmt, name);
         m_tool.title = text;
-        if (!f.owner.empty()) std::snprintf(text, sizeof(text), m.mo_body_fmt, f.files, f.owner.c_str());
+        if (!f.owner.empty()) std::snprintf(text, sizeof(text), m.mo_body_fmt, f.files, owner.c_str());
         else std::snprintf(text, sizeof(text), m.mo_body_before_fmt, f.files);
         m_tool.body = text;
         m_tool.primary = m.mo_go;
@@ -591,10 +666,10 @@ void App::FollowModWork() {
         if (!m_mod_work.conflict.empty()) fail(m.cm_conflict_t, m.cm_conflict_d, m_mod_work.conflict);
         else fail(m.cm_failed_t, m.cm_failed_d, m_mod_work.name);
     } else if (m_mod_work.install && m_mod_work.over && !f.owner.empty()) {
-        std::snprintf(text, sizeof(text), m.mo_on_fmt, m_mod_work.name.c_str(), f.owner.c_str());
+        std::snprintf(text, sizeof(text), m.mo_on_fmt, m_mod_work.name.c_str(), ModTitleOf(m_mods, f.owner).c_str());
         NoticeOk(text);
     } else if (!m_mod_work.install && !m_mod_work.first.empty()) {
-        std::snprintf(text, sizeof(text), m.mo_off_done_fmt, m_mod_work.first.front().name.c_str(), m_mod_work.name.c_str());
+        std::snprintf(text, sizeof(text), m.mo_off_done_fmt, m_mod_work.first.front().title.c_str(), m_mod_work.name.c_str());
         NoticeOk(text);
     } else if (!m_mod_work.install && (!m_mod_work.pkg.over.empty() || m_mod_work.pkg.over_before)) {
         NoticeOk(m.mo_back);

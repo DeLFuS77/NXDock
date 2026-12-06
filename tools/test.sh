@@ -54,6 +54,8 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$src:/src" -w /src devkitpro/devkita64 sh
   # the shops that answer on the network, and the address away from home kept with a shop
   g++ -std=c++20 -Wall -Wextra -O1 -Isource -I/tmp/zinc -Ibuild/_deps/yyjson-src/src -o /tmp/shop_find_test tests/shop_find_test.cpp source/shop_find.cpp source/shop.cpp /tmp/yyjson_v.o /usr/lib/x86_64-linux-gnu/libz.so.1 /usr/lib/x86_64-linux-gnu/libzstd.so.1
   /tmp/shop_find_test /tmp
+  # the names of mod packages on the SD card, Korean ones made safe (#15)
+  g++ -std=c++20 -Wall -Wextra -O1 -Isource -o /tmp/mod_name_test tests/mod_name_test.cpp && /tmp/mod_name_test
   # mod packages put and taken away
   g++ -std=c++20 -Wall -Wextra -O1 -Isource -I/tmp/zinc -o /tmp/mods_test tests/mods_test.cpp source/mods.cpp source/zip.cpp /usr/lib/x86_64-linux-gnu/libz.so.1
   /tmp/mods_test

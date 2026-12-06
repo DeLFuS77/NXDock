@@ -294,8 +294,10 @@ void App::Exit() {
     if (m_ntp_thread.joinable()) m_ntp_thread.join(); // the time asked ends within 3 seconds
     if (m_prefs_thread.joinable()) m_prefs_thread.join();
     if (m_prep_thread.joinable()) m_prep_thread.join();
-    m_mods_cancel = true; // a download of mods stops at once
+    m_mods_cancel = true; // a download of mods stops at once, and the list of a game
+    m_mods_list_cancel = true;
     if (m_mods_fetch.joinable()) m_mods_fetch.join();
+    if (m_mods_list.joinable()) m_mods_list.join();
     // a mod being put in place ends (what it wrote is written down, so it can be taken away)
     if (m_mod_work.thread.joinable()) m_mod_work.thread.join();
     if (m_lbl) lblExit();
@@ -1252,8 +1254,13 @@ void App::FollowLink() {
     const Link::View link = m_link.Snapshot();
     if (link.state == Link::State::Connected) {
         const Config c = m_link.CurrentConfig();
+        if (c.url == m_loaded_url && m_loaded_lang != LanguageCode(CurrentLanguage())) {
+            // NXDock speaks another language: the catalog again, with its names and covers (#16)
+            if (m_catalog.Relanguage(c.url, c.key)) m_loaded_lang = LanguageCode(CurrentLanguage());
+        }
         if (c.url != m_loaded_url) {
             m_loaded_url = c.url;
+            m_loaded_lang = LanguageCode(CurrentLanguage());
             m_covers.Stop();
             m_covers.Free(m_gfx.vg());
             m_covers.Start(c.url, c.key);

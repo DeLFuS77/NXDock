@@ -2,6 +2,7 @@
 // Copyright (C) 2026 DeLFuS77
 #include "mods.hpp"
 #include "ascii.hpp"
+#include "mod_name.hpp"
 
 #include "zip.hpp"
 
@@ -50,8 +51,10 @@ void MakeDirs(const std::string& file) {
     }
 }
 
+// The state files of a package go by its safe name (#15): a zip named in Korean, copied by hand,
+// can be turned on too. A name the card takes is its own safe name, so nothing kept before moves.
 std::string StateFile(const std::string& state_dir, unsigned long long title_id, const std::string& pkg) {
-    return state_dir + "/" + Hex(title_id) + "/" + pkg + ".txt";
+    return state_dir + "/" + Hex(title_id) + "/" + SafeModName(pkg) + ".txt";
 }
 
 std::vector<std::string> ReadList(const std::string& path) {
@@ -81,7 +84,7 @@ std::vector<std::string> OwnedByOthers(const std::string& state_dir, unsigned lo
     if (!d) return out;
     while (const dirent* e = readdir(d)) {
         const std::string n = e->d_name;
-        if (n.size() < 5 || n.substr(n.size() - 4) != ".txt" || n == pkg + ".txt") continue;
+        if (n.size() < 5 || n.substr(n.size() - 4) != ".txt" || n == SafeModName(pkg) + ".txt") continue;
         const auto list = ReadList(dir + "/" + n);
         out.insert(out.end(), list.begin(), list.end());
     }
@@ -93,11 +96,11 @@ std::vector<std::string> OwnedByOthers(const std::string& state_dir, unsigned lo
 // in <name>.over, each file it replaced and whose it was ("" when it was there before any mod),
 // and keeps a copy of it under <name>.backup/; turning it off puts them back.
 std::string OverFile(const std::string& state_dir, unsigned long long title_id, const std::string& pkg) {
-    return state_dir + "/" + Hex(title_id) + "/" + pkg + ".over";
+    return state_dir + "/" + Hex(title_id) + "/" + SafeModName(pkg) + ".over";
 }
 
 std::string BackupPath(const std::string& state_dir, unsigned long long title_id, const std::string& pkg, const std::string& target) {
-    return state_dir + "/" + Hex(title_id) + "/" + pkg + ".backup/" + target;
+    return state_dir + "/" + Hex(title_id) + "/" + SafeModName(pkg) + ".backup/" + target;
 }
 
 std::vector<std::pair<std::string, std::string>> ReadOver(const std::string& path) {
@@ -138,14 +141,15 @@ bool CopyFile(const std::string& from, const std::string& to) {
     return ok;
 }
 
-// The packages of the game with a list, by name (without .txt), but `pkg`.
+// The packages of the game with a list, by safe name (without .txt), but `pkg`. The owners kept in
+// the .over files are these names too.
 std::vector<std::string> OtherPackages(const std::string& state_dir, unsigned long long title_id, const std::string& pkg) {
     std::vector<std::string> out;
     DIR* d = opendir((state_dir + "/" + Hex(title_id)).c_str());
     if (!d) return out;
     while (const dirent* e = readdir(d)) {
         const std::string n = e->d_name;
-        if (n.size() < 5 || n.substr(n.size() - 4) != ".txt" || n == pkg + ".txt") continue;
+        if (n.size() < 5 || n.substr(n.size() - 4) != ".txt" || n == SafeModName(pkg) + ".txt") continue;
         out.push_back(n.substr(0, n.size() - 4));
     }
     closedir(d);
@@ -243,6 +247,17 @@ ModsAtRisk ModsAtRiskFor(const std::string& atmosphere, unsigned long long title
     return r;
 }
 
+std::string ModMarkPath(const std::string& state_dir, unsigned long long title_id, const std::string& file) {
+    return state_dir + "/" + Hex(title_id) + "/" + file + ".library";
+}
+
+const std::string& ModTitleOf(const std::vector<ModPackage>& pkgs, const std::string& key) {
+    for (const auto& p : pkgs) {
+        if (SafeModName(p.name) == key) return p.title.empty() ? p.name : p.title;
+    }
+    return key;
+}
+
 std::string ContentsDir(unsigned long long title_id) {
     return "sdmc:/atmosphere/contents/" + Hex(title_id);
 }
@@ -297,6 +312,13 @@ std::vector<ModPackage> ModPackages(const std::string& mods_dir, const std::stri
             if (!p.files) continue;
             if (std::any_of(out.begin(), out.end(), [&](const ModPackage& o) { return o.name == p.name; })) continue;
             p.on = Exists(StateFile(state_dir, title_id, p.name));
+            // a zip of the library is kept under a safe name; its own name is in its mark (#15)
+            p.title = p.name;
+            const auto mark = ReadList(ModMarkPath(state_dir, title_id, n));
+            if (mark.size() > 1 && !mark[1].empty()) {
+                p.title = mark[1];
+                if (p.title.size() > 4 && AsciiUpper(p.title.substr(p.title.size() - 4)) == ".ZIP") p.title.resize(p.title.size() - 4);
+            }
             // the mod it went over, for its row (#14)
             for (const auto& [t, owner] : ReadOver(OverFile(state_dir, title_id, p.name))) {
                 (void)t;
@@ -388,7 +410,7 @@ bool RemoveMod(const ModPackage& pkg, unsigned long long title_id, const std::st
         auto lines = ReadOver(OverFile(state_dir, title_id, o));
         bool changed = false;
         for (auto it = lines.begin(); it != lines.end();) {
-            if (it->second != pkg.name) {
+            if (it->second != SafeModName(pkg.name)) {
                 ++it;
                 continue;
             }
@@ -437,7 +459,7 @@ bool RemoveMod(const ModPackage& pkg, unsigned long long title_id, const std::st
     // copies too
     for (const auto& [target, owner] : replaced) {
         (void)owner;
-        const std::string base = state_dir + "/" + Hex(title_id) + "/" + pkg.name + ".backup";
+        const std::string base = state_dir + "/" + Hex(title_id) + "/" + SafeModName(pkg.name) + ".backup";
         for (size_t i = target.find_last_of('/'); i != std::string::npos && i > 0; i = target.find_last_of('/', i - 1)) {
             folders.push_back(base + "/" + target.substr(0, i));
         }
@@ -458,7 +480,7 @@ std::vector<std::string> ModsOver(const std::string& state_dir, unsigned long lo
     for (const auto& o : OtherPackages(state_dir, title_id, pkg)) {
         for (const auto& [t, owner] : ReadOver(OverFile(state_dir, title_id, o))) {
             (void)t;
-            if (owner == pkg) {
+            if (owner == SafeModName(pkg)) {
                 out.push_back(o);
                 break;
             }

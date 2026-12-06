@@ -477,7 +477,17 @@ void Catalog::Load(const std::string& url, const std::string& key) {
     m_cancel = false;
     m_preparing = false;
     m_state = State::Loading;
-    m_thread = std::thread(&Catalog::Run, this, url, key);
+    // the names and covers in the language of NXDock (#16); an older library ignores it
+    m_thread = std::thread(&Catalog::Run, this, url, key, std::string(LanguageCode(CurrentLanguage())));
+}
+
+bool Catalog::Relanguage(const std::string& url, const std::string& key) {
+    if (m_state == State::Loading) return false; // asked again when it ends
+    if (m_thread.joinable()) m_thread.join();
+    // the copy kept is in the language before: the next start must not show it
+    std::remove(kCatalogCache);
+    Load(url, key);
+    return true;
 }
 
 std::string Catalog::Error() {
@@ -516,7 +526,7 @@ void Catalog::Publish(std::vector<Game> games) {
     m_version++;
 }
 
-void Catalog::Run(std::string url, std::string key) {
+void Catalog::Run(std::string url, std::string key, std::string lang) {
     // 1. the list kept on the SD card, at once
     bool shown = false;
     {
@@ -547,9 +557,10 @@ void Catalog::Run(std::string url, std::string key) {
     // 2. the catalog of the library; a large one may first be prepared: the app says so with
     // 503 and Retry-After, and is asked again until it is ready
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(15);
+    const std::string ask = url + "/install/catalog?ncz=native&lang=" + lang;
     while (!m_cancel) {
         const u64 asked_at = armGetSystemTick();
-        const auto r = http::GetLarge(url + "/install/catalog?ncz=native", key, 180000, kCatalogMax, &m_cancel);
+        const auto r = http::GetLarge(ask, key, 180000, kCatalogMax, &m_cancel);
         perf::Took("catalog: download", perf::Ms(armGetSystemTick() - asked_at));
         if (m_cancel) break;
         if (r.status == 503 && http::JsonBool(r.body, "preparing")) {

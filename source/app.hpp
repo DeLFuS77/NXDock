@@ -792,6 +792,7 @@ private:
     std::vector<int> m_name_rank; // where each game is in A-Z: the orders compare numbers, not names
     unsigned m_games_version = 0;
     std::string m_loaded_url;       // the library the catalog and covers come from
+    std::string m_loaded_lang;      // the language its names and covers were asked in (#16)
     std::string m_search;
     // the page of a game
     bool m_detail = false;
@@ -1248,9 +1249,20 @@ private:
     // games with a save put back or with one that failed (only then is it said)
     int m_prep_finished = -1;
     std::set<unsigned long long> m_prep_ok, m_prep_bad;
-    // P6: the mods of the library, brought to the SD card when Cheats and mods opens a game
-    void FetchLibraryMods(unsigned long long app);
+    // P6: the mods of the library. Opening a game in Cheats and mods asks only for their list; each
+    // one is downloaded when it is chosen (#17)
+    struct LibraryMod {
+        unsigned long long app = 0;
+        std::string name, path, file; // its name in the library, its address, the zip on the SD card (#15)
+        unsigned long long size = 0;
+        std::string title, sub; // its name without .zip and the line under it, made once
+    };
+    void ListLibraryMods(unsigned long long app);
     void FollowLibraryMods();
+    // A mod of the library downloaded: at once, or after the one coming down (2A of #13).
+    void WantLibraryMod(const LibraryMod& mod);
+    // The row of the mods (after the red card) that is a mod still in the library, or -1.
+    int CloudModRow(int row) const;
     // a mod put in place or taken away, on a thread of its own (a mod of GBs held the screen, and
     // the HOME button, for minutes); its end is followed on every frame
     struct ModWork {
@@ -1269,29 +1281,35 @@ private:
     // #14: the package of the question «Turn on over it» or «Turn both off», and the ones on top
     ModPackage m_mod_ask;
     std::vector<ModPackage> m_mod_ask_first;
+    // the mods of the library of the game open that are not on the SD card, a row each (#17); the
+    // list is asked on a thread, read after the join, and kept only for the game still open
+    std::vector<LibraryMod> m_mods_lib, m_mods_list_new;
+    std::thread m_mods_list;
+    std::atomic<bool> m_mods_listed{false}, m_mods_list_cancel{false};
+    unsigned long long m_mods_list_app = 0;
     std::thread m_mods_fetch;
     std::atomic<bool> m_mods_fetched{false};
     // asks the download of the mods of the library to stop: it is waited for on the thread of the
     // screen when NXDock closes
     std::atomic<bool> m_mods_cancel{false};
     unsigned long long m_mods_fetch_app = 0;
-    std::atomic<int> m_mods_got{0};
-    // #13: how the download goes, seen on the page of the game (1A). The thread writes these and
-    // the screen reads them without waiting for it; the name of the zip is behind the mutex.
-    void StartLibraryMods(unsigned long long app);
+    std::atomic<bool> m_mods_got{false};
+    // #13: how the download goes, seen on the page of the game (1A). The thread writes the bytes
+    // and the screen reads them without waiting for it; the zip coming down is set before it starts.
+    void StartLibraryMod(const LibraryMod& mod);
+    bool ModsDownloading() const { return m_mods_fetch.joinable() && !m_mods_fetched; }
     int ModsCard() const; // on the page of the game: 0 none, 1 downloading or waiting, 2 failed
     void DrawModsCard(NVGcontext* vg, float x, float y, float w, int card, bool focus);
-    std::mutex m_mods_mx;
-    std::string m_mods_zip;
-    std::atomic<int> m_mods_idx{0}, m_mods_count{0};
-    std::atomic<unsigned long long> m_mods_bytes{0}, m_mods_total{0}, m_mods_sum_done{0}, m_mods_sum_total{0};
-    // games whose mods wait their turn: one download at a time, the one going on is not cut (2A)
-    std::deque<unsigned long long> m_mods_waiting;
+    LibraryMod m_mods_going;
+    std::atomic<unsigned long long> m_mods_bytes{0}, m_mods_total{0};
+    // the mods chosen while another comes down: one download at a time, the one going on is not
+    // cut (2A)
+    std::deque<LibraryMod> m_mods_waiting;
     // a zip that could not be downloaded (3A): the thread fills m_mods_fail_new before it ends,
-    // read after the join; nothing of it stays on the SD card
+    // read after the join; nothing of it stays on the SD card. A on its card tries that zip again.
     struct ModsFail {
         unsigned long long app = 0, at = 0, total = 0;
-        std::string zip;
+        LibraryMod mod;
         long status = 0;
         bool write = false; // the SD card, not the library
     };

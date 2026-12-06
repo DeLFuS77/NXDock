@@ -24,6 +24,10 @@ static_assert(kCount == texts::kLanguages);
 const char* const kNames[] = {"English", "Español", "Français", "Deutsch", "Italiano", "Português",
                               "Nederlands", "Русский", "日本語", "한국어", "中文"};
 
+// In the same order, the codes of the library app (its i18n.SupportedLanguages).
+const char* const kCodes[] = {"en", "es", "fr", "de", "it", "pt", "nl", "ru", "ja", "ko", "zh"};
+static_assert(sizeof(kCodes) / sizeof(kCodes[0]) == kCount);
+
 const Strings* g_strings = &kAll[0];
 int g_console = 0;
 
@@ -60,6 +64,10 @@ int LanguageCount() {
 
 const char* LanguageName(int index) {
     return index >= 0 && index < LanguageCount() ? kNames[index] : kNames[0];
+}
+
+const char* LanguageCode(int index) {
+    return index >= 0 && index < LanguageCount() ? kCodes[index] : kCodes[0];
 }
 
 int ConsoleLanguage() {
