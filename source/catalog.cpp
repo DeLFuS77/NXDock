@@ -125,12 +125,17 @@ u64 Game::SizeOfAll() const {
     return total;
 }
 
-bool ParseCatalog(const std::string& json, std::vector<Game>& out) {
+bool ParseCatalog(const std::string& json, std::vector<Game>& out, bool* names_later) {
     yyjson_doc* doc = yyjson_read(json.data(), json.size(), 0);
     if (!doc) {
         return false;
     }
     yyjson_val* root = yyjson_doc_get_root(doc);
+    if (names_later) {
+        // "language": "" — the library is still reading the names of the language asked (#16)
+        const char* lang = yyjson_get_str(yyjson_obj_get(root, "language"));
+        *names_later = lang && !*lang;
+    }
     yyjson_val* games = yyjson_obj_get(root, "games");
     if (!yyjson_is_arr(games)) {
         yyjson_doc_free(doc);
@@ -476,6 +481,7 @@ void Catalog::Load(const std::string& url, const std::string& key) {
     }
     m_cancel = false;
     m_preparing = false;
+    m_names_later = false;
     m_state = State::Loading;
     // the names and covers in the language of NXDock (#16); an older library ignores it
     m_thread = std::thread(&Catalog::Run, this, url, key, std::string(LanguageCode(CurrentLanguage())), m_relanguage && m_version > 0);
@@ -585,7 +591,9 @@ void Catalog::Run(std::string url, std::string key, std::string lang, bool again
         bool parsed;
         {
             perf::Timer timer("catalog: parse");
-            parsed = r.status == 200 && ParseCatalog(r.body, games);
+            bool later = false;
+            parsed = r.status == 200 && ParseCatalog(r.body, games, &later);
+            m_names_later = parsed && later;
         }
         if (parsed) {
             {

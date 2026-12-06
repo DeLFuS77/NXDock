@@ -853,7 +853,7 @@ void App::AddHints(const std::vector<ui::HitRect>& rects) {
 void App::Draw(NVGcontext* vg) {
     m_hits.clear();
     m_hint_rects.clear();
-    m_list_pitch = 0; // set again by the list drawn, if any
+    m_list_pitch = m_list_pitch2 = 0; // set again by the lists drawn, if any
     const bool low = m_queue && m_queue->Busy() && m_battery >= 0 && m_battery < 20 && !m_charging;
     {
         perf::Timer t_("draw: background and aurora");
@@ -1255,9 +1255,15 @@ void App::FollowLink() {
     if (link.state == Link::State::Connected) {
         const Config c = m_link.CurrentConfig();
         if (c.url == m_loaded_url && !m_lang_asked.empty() && m_catalog.GetState() != Catalog::State::Loading) {
-            // the catalog in the new language came, or not: then it is asked again in a while
-            if (!m_catalog.Stale() && m_catalog.Error().empty()) m_loaded_lang = m_lang_asked;
-            else m_lang_retry_at = m_time + 30;
+            // the catalog in that language came; or not, or the library was still reading its names
+            // ("language": ""): then it is asked again in a while, a few times at most
+            const bool came = !m_catalog.Stale() && m_catalog.Error().empty();
+            if ((came && !m_catalog.NamesLater()) || ++m_lang_tries > 3) {
+                m_loaded_lang = m_lang_asked;
+                m_lang_tries = 0;
+            } else {
+                m_lang_retry_at = m_time + (came ? 25 : 30);
+            }
             m_lang_asked.clear();
         }
         if (c.url == m_loaded_url && m_lang_asked.empty() && m_time >= m_lang_retry_at && m_loaded_lang != LanguageCode(CurrentLanguage())) {
@@ -1266,8 +1272,9 @@ void App::FollowLink() {
         }
         if (c.url != m_loaded_url) {
             m_loaded_url = c.url;
-            m_loaded_lang = LanguageCode(CurrentLanguage());
-            m_lang_asked.clear();
+            m_loaded_lang.clear();
+            m_lang_asked = LanguageCode(CurrentLanguage()); // followed as a load in a language
+            m_lang_tries = 0;
             m_covers.Stop();
             m_covers.Free(m_gfx.vg());
             m_covers.Start(c.url, c.key);

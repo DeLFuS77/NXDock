@@ -337,6 +337,9 @@ void App::DrawMods(NVGcontext* vg) {
         const int visible = 6;
         m_cheat_focus = std::clamp(m_cheat_focus, 0, std::max(0, n - 1));
         const int first = std::clamp(m_cheat_focus - visible + 1, 0, std::max(0, n - visible));
+        // the cheats are dragged too: the list of the side in focus first, the other one second
+        if (m_mods_side == 0) ListArea(lx, 156, cw, visible * pitch, pitch);
+        else ListArea2(lx, 156, cw, visible * pitch, pitch);
         ui::ScrollThumb(vg, t, lx + cw + 8, 156, visible * pitch - 6, float(first), float(visible), float(n), "cheats");
         for (int r = first; r < n && r < first + visible; r++) {
             const float y = 156 + (r - first) * pitch;
@@ -381,8 +384,9 @@ void App::DrawMods(NVGcontext* vg) {
         my += 72;
     }
     if (listed == 0 && !card) draw::Box(vg, rx, 160, cw, 15, t.muted, m.cm_no_mods);
-    // the list a finger drags is the one of the mods, on either side (ListDragStarts goes there)
-    ListArea(rx, my, cw, slots * 72.f, 72);
+    // the mods are dragged from either side: the one dragged takes the focus (ListDragStarts)
+    if (m_mods_side == 1 || m_list_pitch == 0) ListArea(rx, my, cw, slots * 72.f, 72);
+    else ListArea2(rx, my, cw, slots * 72.f, 72);
     ui::ScrollThumb(vg, t, rx + cw + 8, my, slots * 72.f - 8, float(first), float(slots), float(listed), "mods");
     for (int i = first; i < listed && i < first + slots; i++) {
         const float y = my + (i - first) * 72;

@@ -756,6 +756,13 @@ private:
         m_list_area = {x, y, w, h, 0};
         m_list_pitch = pitch;
     }
+    // A second list beside it (Cheats and mods): a drag that starts on it drags that one instead.
+    void ListArea2(float x, float y, float w, float h, float pitch) {
+        m_list_area2 = {x, y, w, h, 0};
+        m_list_pitch2 = pitch;
+    }
+    ui::HitRect m_list_area2{};
+    float m_list_pitch2 = 0;
     void ListDragStarts();
     ui::HitRect m_list_area{};
     float m_list_pitch = 0;
@@ -794,7 +801,8 @@ private:
     std::string m_loaded_url;       // the library the catalog and covers come from
     std::string m_loaded_lang;      // the language its names and covers came in (#16)
     std::string m_lang_asked;       // asked again in this language, not come yet
-    double m_lang_retry_at = 0;     // after a failure, asked again from then
+    double m_lang_retry_at = 0;     // after a failure, or names still on their way, asked again from then
+    int m_lang_tries = 0;
     std::string m_search;
     // the page of a game
     bool m_detail = false;
