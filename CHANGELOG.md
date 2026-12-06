@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.17
+
+Seventeenth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
 
 ### Fixes
 
