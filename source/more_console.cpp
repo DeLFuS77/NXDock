@@ -1408,13 +1408,17 @@ void App::OpenContentDetails(const InstalledApp& a, const InstalledApp::Content&
             m_tool.lines.push_back({tt.cd_dlc_asks, text, true});
         }
     }
+    // the request of an update the console keeps for the game: while it is there, the console offers
+    // the update each time the game opens, even offline (#18)
+    const bool requested = UpdateRequested(a.app_id);
+    if (requested) m_tool.lines.push_back({tt.cd_request, tt.cd_request_text, true});
     if (ticket_missing) m_tool.note = tt.cd_missing_note;
-    // only when the console asks for another version: otherwise the button would do nothing (#18)
-    m_tool.primary = asks_more ? tt.cd_version_go : "";
-    m_tool.can = asks_more;
+    // only when there is something to take back: otherwise the button would do nothing (#18)
+    m_tool.primary = asks_more ? tt.cd_version_go : requested ? tt.cd_request_go : "";
+    m_tool.can = asks_more || requested;
     m_tool.cancel = s.close;
     OpenDialog(DialogKind::ContentDetails);
-    m_dialog.ids = {a.app_id, c.id, c.version, c.type, c.nand ? 1ull : 0ull};
+    m_dialog.ids = {a.app_id, c.id, c.version, c.type, c.nand ? 1ull : 0ull, asks_more ? 1ull : 0ull};
     m_dialog.text = a.name;
 }
 
@@ -1447,6 +1451,14 @@ void App::ConsoleTicketBack() {
 void App::ConsoleVersionReset() {
     if (m_dialog.ids.empty()) return;
     const unsigned long long app = m_dialog.ids[0];
+    const bool asks_more = m_dialog.ids.size() > 5 && m_dialog.ids[5] != 0;
+    // its request of an update goes too, so the console stops offering it when the game opens (#18)
+    const bool withdrawn = WithdrawUpdateRequests({u64(app)}) > 0;
+    if (!asks_more) {
+        if (withdrawn) NoticeOk(TrT().cd_request_done);
+        else Notice(TrT().cd_version_fail);
+        return;
+    }
     // the version of what is installed, as the console reads it from its records
     if (R_SUCCEEDED(sphaira::ns::Initialize()) && R_SUCCEEDED(sphaira::ns::SetLowestLaunchVersion(app))) {
         NoticeOk(TrT().cd_version_done);

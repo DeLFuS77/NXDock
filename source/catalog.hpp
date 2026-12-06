@@ -155,6 +155,18 @@ std::map<u64, InstalledState> ReadInstalled(std::vector<InstalledContent>* list 
 // update each time the game starts, even without network (#18).
 u32 DlcNeedsOnConsole(u64 app, u32* have = nullptr);
 
+// The game of a content: itself, the game of an update (…800) or of a DLC (…1000 and after).
+inline u64 InstalledGameOf(u64 id, std::uint8_t type) {
+    if (type == 0x82) return (id - 0x1000) & ~u64(0xFFF); // NcmContentMetaType_AddOnContent
+    return id & ~u64(0xFFF);
+}
+
+// Whether the console keeps the request of an update for game `app`: while it does, it offers the
+// update each time the game starts, even offline (#18).
+bool UpdateRequested(u64 app);
+// Takes back those requests, for these games; logged. Returns how many were taken back.
+int WithdrawUpdateRequests(const std::set<u64>& apps);
+
 // The whole inventory as it is now: what is installed, what the console is (ReadConsoleFacts)
 // and how long each game was played (ReadPlayStats). On the console; it asks the system for a
 // while, so it is read on the thread of Push.

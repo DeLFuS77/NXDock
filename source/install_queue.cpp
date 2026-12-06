@@ -1049,6 +1049,14 @@ void InstallQueue::RunJob(InstallJob& job) {
             holder->SignalCancel();
         }
     }
+    // the request of an update the console keeps for the game (a DLC asking for a newer version sets
+    // it, or the eShop): while it is there, the console offers the update each time the game starts,
+    // even offline. Taken back once something of the game is installed, as other installers do (#18)
+    if (R_SUCCEEDED(rc) && !test) {
+        std::set<u64> apps;
+        for (const auto& k : box.Registered()) apps.insert(InstalledGameOf(k.id, k.type));
+        WithdrawUpdateRequests(apps);
+    }
     log_write("[NXDock] result 0x%X\n", rc);
     nxdock_log_memory("at the end");
     nxdock_log_close();

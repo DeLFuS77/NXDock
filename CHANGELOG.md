@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- The console no longer offers to download an update each time a game opens after installing it: NXDock takes back that request when it installs, and in More › In the console a game that still has it shows it with a "Don't ask again" button. Thanks to @gosseux for reporting it (#18)
+
 ## 1.0.0-rc.18
 
 Eighteenth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.

@@ -73,6 +73,7 @@ u64 ApplicationOf(u64 title_id, CatalogFile::Kind kind) {
 }
 
 
+#ifdef __SWITCH__
 // The version of its game a DLC asks for: in its extended header, after the header of 8 bytes and
 // the ID of its game (0: unknown or any).
 u32 DlcRequired(NcmContentMetaDatabase* db, const NcmContentMetaKey& key) {
@@ -83,6 +84,7 @@ u32 DlcRequired(NcmContentMetaDatabase* db, const NcmContentMetaKey& key) {
     std::memcpy(&v, meta + 16, sizeof(v));
     return v;
 }
+#endif
 
 } // namespace
 
@@ -426,6 +428,30 @@ u32 DlcNeedsOnConsole(u64 app, u32* have) {
     ncmExit();
     if (have) *have = game;
     return needs;
+}
+
+bool UpdateRequested(u64 app) {
+    if (!hosversionAtLeast(2, 0, 0) || R_FAILED(nsInitialize())) return false;
+    bool requested = false;
+    u32 version = 0;
+    if (R_FAILED(nsIsApplicationUpdateRequested(app, &requested, &version))) requested = false;
+    nsExit();
+    return requested;
+}
+
+int WithdrawUpdateRequests(const std::set<u64>& apps) {
+    if (apps.empty() || !hosversionAtLeast(2, 0, 0) || R_FAILED(nsInitialize())) return 0;
+    int taken = 0;
+    for (const u64 app : apps) {
+        bool requested = false;
+        u32 version = 0;
+        if (R_FAILED(nsIsApplicationUpdateRequested(app, &requested, &version)) || !requested) continue;
+        const Result rc = nsWithdrawApplicationUpdateRequest(app);
+        log_write("[NXDock] the request of an update (version %u) for %016lX taken back: 0x%X\n", version, app, rc);
+        if (R_SUCCEEDED(rc)) taken++;
+    }
+    nsExit();
+    return taken;
 }
 
 std::string ReadInventory(const SystemInfo& sys) {
