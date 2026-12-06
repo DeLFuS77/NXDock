@@ -154,6 +154,11 @@ std::map<u64, InstalledState> ReadInstalled(std::vector<InstalledContent>* list 
 // the version of the game and its update there. A DLC asking for more makes the console offer the
 // update each time the game starts, even without network (#18).
 u32 DlcNeedsOnConsole(u64 app, u32* have = nullptr);
+// Writes again the records of the DLC of game `app` that ask for a newer version of it than the
+// console has (only DLC `only` when it is not 0), asking for the version it has: the console then
+// stops offering the update each time the game starts. Their files are not touched. Logged;
+// returns how many were written (#18).
+int LowerDlcRequired(u64 app, u64 only = 0);
 
 // The game of a content: itself, the game of an update (…800) or of a DLC (…1000 and after).
 inline u64 InstalledGameOf(u64 id, std::uint8_t type) {

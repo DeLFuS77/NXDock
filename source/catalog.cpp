@@ -430,6 +430,51 @@ u32 DlcNeedsOnConsole(u64 app, u32* have) {
     return needs;
 }
 
+int LowerDlcRequired(u64 app, u64 only) {
+    u32 game = 0;
+    DlcNeedsOnConsole(app, &game);
+    if (R_FAILED(ncmInitialize())) return 0;
+    int written = 0;
+    for (const auto storage : {NcmStorageId_SdCard, NcmStorageId_BuiltInUser}) {
+        NcmContentMetaDatabase db{};
+        if (R_FAILED(ncmOpenContentMetaDatabase(&db, storage))) continue;
+        std::vector<NcmContentMetaKey> keys(32);
+        s32 total = 0, listed = 0;
+        Result rc = ncmContentMetaDatabaseList(&db, &total, &listed, keys.data(), s32(keys.size()), NcmContentMetaType_AddOnContent, 0,
+                                               app + 0x1000, app + 0x1FFF, NcmContentInstallType_Full);
+        if (R_SUCCEEDED(rc) && total > s32(keys.size())) {
+            keys.resize(size_t(total));
+            rc = ncmContentMetaDatabaseList(&db, &total, &listed, keys.data(), s32(keys.size()), NcmContentMetaType_AddOnContent, 0,
+                                            app + 0x1000, app + 0x1FFF, NcmContentInstallType_Full);
+        }
+        bool changed = false;
+        for (s32 i = 0; R_SUCCEEDED(rc) && i < listed && i < s32(keys.size()); i++) {
+            const auto& k = keys[size_t(i)];
+            if (k.type != NcmContentMetaType_AddOnContent || k.id < app + 0x1000 || k.id > app + 0x1FFF || (only && k.id != only)) continue;
+            // the record: its header of 8 bytes, then its extended header, whose version of the game is
+            // after the ID of the game
+            std::vector<u8> meta(0x1000);
+            u64 size = 0;
+            if (R_FAILED(ncmContentMetaDatabaseGet(&db, &k, &size, meta.data(), meta.size())) || size < 20 || size > meta.size()) continue;
+            u32 needs = 0;
+            std::memcpy(&needs, meta.data() + 16, sizeof(needs));
+            if (needs <= game) continue;
+            std::memcpy(meta.data() + 16, &game, sizeof(game));
+            const Result set = ncmContentMetaDatabaseSet(&db, &k, meta.data(), size);
+            log_write("[NXDock] DLC %016lX asked for version %u of its game, the console has %u: recorded as %u: 0x%X\n", k.id, needs, game,
+                      game, set);
+            if (R_SUCCEEDED(set)) {
+                changed = true;
+                written++;
+            }
+        }
+        if (changed) ncmContentMetaDatabaseCommit(&db);
+        ncmContentMetaDatabaseClose(&db);
+    }
+    ncmExit();
+    return written;
+}
+
 bool UpdateRequested(u64 app) {
     if (!hosversionAtLeast(2, 0, 0) || R_FAILED(nsInitialize())) return false;
     bool requested = false;

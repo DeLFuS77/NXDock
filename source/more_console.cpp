@@ -1396,8 +1396,9 @@ void App::OpenContentDetails(const InstalledApp& a, const InstalledApp::Content&
     }
     // a DLC asking for a newer game than the console has: the console offers the update each time
     // the game starts (#18); said on the game and on that DLC
+    u32 dlc_needs = 0;
     {
-        u32 needs = 0;
+        u32& needs = dlc_needs;
         for (const auto& o : a.contents) {
             if (NeedsNewer(a, o) && (c.type == NcmContentMetaType_Application || (o.id == c.id && o.version == c.version))) {
                 needs = std::max(needs, o.required);
@@ -1413,12 +1414,14 @@ void App::OpenContentDetails(const InstalledApp& a, const InstalledApp::Content&
     const bool requested = UpdateRequested(a.app_id);
     if (requested) m_tool.lines.push_back({tt.cd_request, tt.cd_request_text, true});
     if (ticket_missing) m_tool.note = tt.cd_missing_note;
-    // only when there is something to take back: otherwise the button would do nothing (#18)
-    m_tool.primary = asks_more ? tt.cd_version_go : requested ? tt.cd_request_go : "";
-    m_tool.can = asks_more || requested;
+    // only when there is something to take back: otherwise the button would do nothing (#18). The
+    // version asked for, a request of an update or a DLC asking for a newer game: the button takes
+    // back all of them (see ConsoleVersionReset)
+    m_tool.primary = asks_more ? tt.cd_version_go : (requested || dlc_needs) ? tt.cd_request_go : "";
+    m_tool.can = asks_more || requested || dlc_needs;
     m_tool.cancel = s.close;
     OpenDialog(DialogKind::ContentDetails);
-    m_dialog.ids = {a.app_id, c.id, c.version, c.type, c.nand ? 1ull : 0ull, asks_more ? 1ull : 0ull};
+    m_dialog.ids = {a.app_id, c.id, c.version, c.type, c.nand ? 1ull : 0ull, (asks_more ? 1ull : 0ull) | (dlc_needs ? 2ull : 0ull)};
     m_dialog.text = a.name;
 }
 
@@ -1451,16 +1454,27 @@ void App::ConsoleTicketBack() {
 void App::ConsoleVersionReset() {
     if (m_dialog.ids.empty()) return;
     const unsigned long long app = m_dialog.ids[0];
-    const bool asks_more = m_dialog.ids.size() > 5 && m_dialog.ids[5] != 0;
+    const unsigned long long what = m_dialog.ids.size() > 5 ? m_dialog.ids[5] : 0;
+    const bool asks_more = what & 1, dlc = what & 2;
     // its request of an update goes too, so the console stops offering it when the game opens (#18)
     const bool withdrawn = WithdrawUpdateRequests({u64(app)}) > 0;
+    // and its DLC asking for a newer version of it (on the details of a DLC, only that one)
+    bool lowered = false;
+    if (dlc) {
+        const u64 only = m_dialog.ids[3] == NcmContentMetaType_AddOnContent ? u64(m_dialog.ids[1]) : 0;
+        lowered = LowerDlcRequired(u64(app), only) > 0;
+        // the list of the console is read again, without the warning
+        if (lowered) m_console_scanned_for = ~0u;
+    }
+    // the launch version of the game, as the console reads it from its records: put back every time,
+    // as an install of before (or of another installer) may have left the one of a DLC (#18)
+    const bool launch = R_SUCCEEDED(sphaira::ns::Initialize()) && R_SUCCEEDED(sphaira::ns::SetLowestLaunchVersion(app));
     if (!asks_more) {
-        if (withdrawn) NoticeOk(TrT().cd_request_done);
+        if (withdrawn || lowered || (dlc && launch)) NoticeOk(TrT().cd_request_done);
         else Notice(TrT().cd_version_fail);
         return;
     }
-    // the version of what is installed, as the console reads it from its records
-    if (R_SUCCEEDED(sphaira::ns::Initialize()) && R_SUCCEEDED(sphaira::ns::SetLowestLaunchVersion(app))) {
+    if (launch) {
         NoticeOk(TrT().cd_version_done);
     } else {
         Notice(TrT().cd_version_fail);
