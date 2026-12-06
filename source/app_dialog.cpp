@@ -369,12 +369,14 @@ void App::DrawDialog(NVGcontext* vg) {
                             : m_dialog.kind == DialogKind::Where     ? s.internal
                             : m_dialog.kind == DialogKind::Nand      ? m.nand_sd_button
                             : m_dialog.kind == DialogKind::DlcNeeds  ? m.dn_skip
+                            : m_dialog.kind == DialogKind::GameDlcNeeds ? m.gd_without
                             : m_dialog.kind == DialogKind::Reinstall ? m.ri_skip
                                                                      : m.rs_discard;
         buttons.push_back({extra_mask == HidNpadButton_Y ? ui::glyph::Y : ui::glyph::X, label, false, extra, extra_mask});
     }
     // the action has no button of its own: A, when it is in focus (#11)
-    if (!info) buttons.push_back({nullptr, primary, true, 1, 0});
+    // (none when it has no words and cannot be pressed: a button that does nothing, #18)
+    if (!info && (can || !primary.empty())) buttons.push_back({nullptr, primary, true, 1, 0});
     // three long labels that do not fit get a smaller size
     float all = 14 * float(buttons.size() - 1);
     for (const auto& b : buttons) all += ui::TextWidth(vg, 18, b.label.c_str()) + 78;
@@ -588,6 +590,14 @@ int App::DialogExtra(u64& mask) const {
             }
             mask = 0;
             return -1;
+        case DialogKind::GameDlcNeeds:
+            // without the update, when the library has it and A adds it (#18)
+            if (GameDlcUpdatesThere()) {
+                mask = HidNpadButton_X;
+                return 2;
+            }
+            mask = 0;
+            return -1;
         default: mask = 0; return -1;
     }
 }
@@ -637,6 +647,14 @@ void App::DialogExtraChosen() {
         // to the SD card instead, the default
         auto jobs = std::move(m_dialog.jobs);
         for (auto& j : jobs) j.nand = false;
+        m_dialog = Dialog{};
+        AddJobs(std::move(jobs));
+        return;
+    }
+    if (m_dialog.kind == DialogKind::GameDlcNeeds) {
+        // the games go without their update (#18)
+        auto jobs = std::move(m_dialog.jobs);
+        for (auto& j : jobs) j.dlc_update_ok = true;
         m_dialog = Dialog{};
         AddJobs(std::move(jobs));
         return;
@@ -868,6 +886,27 @@ void App::ConfirmDialog() {
             for (size_t i = 0; i < checks.size(); i++) {
                 if (StopsTheGame(checks[i].over) && !(OriginalHelps(checks[i].over) && have.count(checks[i].app))) continue;
                 jobs.push_back(std::move(m_dialog.jobs[i]));
+            }
+            m_dialog = Dialog{};
+            AddJobs(std::move(jobs));
+            return;
+        }
+        case DialogKind::GameDlcNeeds: {
+            // each game with the newest update of the library behind it, when there is one (#18)
+            const auto installed = m_queue ? m_queue->Installed() : std::map<u64, InstalledState>{};
+            const auto asked = std::move(m_dialog.jobs);
+            std::vector<InstallJob> jobs;
+            for (const auto& j : asked) {
+                jobs.push_back(j);
+                jobs.back().dlc_update_ok = true;
+                const u32 needs = GameDlcBehind(j, asked, installed);
+                const Game* g = needs ? LibraryGame(j.title_id & ~u64(0xFFF)) : nullptr;
+                const CatalogFile* f = g ? UpdateInLibrary(g->title_id, needs) : nullptr;
+                if (!f) continue;
+                InstallJob update = JobFor(*g, *f);
+                update.nand = j.nand; // where its game goes
+                update.dlc_update_ok = true;
+                jobs.push_back(std::move(update));
             }
             m_dialog = Dialog{};
             AddJobs(std::move(jobs));

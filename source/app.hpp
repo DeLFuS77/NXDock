@@ -65,6 +65,8 @@ enum class Tab { Library, Shops, Queue, Installed, More, Settings };
 bool TitleFromName(const std::string& name, u64& id, u32& version);
 // What a title ID is: 0 a game, 1 its update, 2 a DLC.
 int TitleKind(u64 id);
+// How many rows of the window of actions fit on the screen (more_actions.cpp, #18).
+int ActRowsFit();
 inline constexpr int kTabs = 6;
 
 // The name of a style of Settings › Look, in the language in use.
@@ -88,7 +90,7 @@ private:
                          MoreTile, MorePlace, MoreRow, MoreMark, MoreSide, VaultGame, VaultCopy, SpaceAction, PickRow, ShopRow, ModRow, SdChoice, DialogLine, VersionChip, CompressRow, CompressMark, CompressFilter, Wifi, SearchChip,
                          OpenBubble, QuickRow, QuickBack, StyleCard,
                          FilesMenuRow, FilesMenuBack, FilesView, FilesAfter, ConsoleMissing, MtpUnit, VaultKind, VaultMenuRow, VaultMark, VaultCopyMark,
-                         ActRow, ActBack, DialogTick, ConsoleButton, ConsoleOrphans, ConsoleHidden, DialogTickExtra, RemoveStop, TicketRow,
+                         ActRow, ActBack, ActMore, DialogTick, ConsoleButton, ConsoleOrphans, ConsoleHidden, DialogTickExtra, RemoveStop, TicketRow,
                          NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote };
     struct Hit {
         ui::HitRect rect;
@@ -584,6 +586,7 @@ private:
     bool m_act = false;
     ActScreen m_act_screen = ActScreen::None;
     int m_act_focus = 0;
+    int m_act_first = 0; // the first row shown, when they do not all fit (#18)
     double m_act_at = -100;
     int m_menu_focus = 0;
     double m_menu_at = 0; // when the Options menu opened
@@ -641,6 +644,14 @@ private:
         u64 app = 0;
     };
     std::vector<UpdateCheck> UpdatesThatStop(const std::vector<InstallJob>& jobs) const;
+    // A game in `jobs` whose DLC on the console ask for a newer version than it gets: the version
+    // asked for (0: none), and in `have` the one it will have (#18).
+    u32 GameDlcBehind(const InstallJob& j, const std::vector<InstallJob>& jobs, const std::map<u64, InstalledState>& installed,
+                      u32* have = nullptr) const;
+    // The newest update of game `app` in the library, when it is `needs` or newer (#18).
+    const CatalogFile* UpdateInLibrary(u64 app, u32 needs) const;
+    // Whether the library has the update of every game the GameDlcNeeds question is about.
+    bool GameDlcUpdatesThere() const;
     std::vector<InstallJob> OriginalsFor(const std::vector<InstallJob>& jobs);
     // A job for a file of a game of the library.
     InstallJob JobFor(const Game& g, const CatalogFile& f);
@@ -1051,7 +1062,7 @@ private:
     float m_inst_view_dir = 1, m_view_alpha = 1;
     double m_inst_view_at = -100;
     // the question shown over everything, if any
-    enum class DialogKind { None, Nand, Undo, ClearHistory, HistoryInfo, UpdateAll, Verify, Push, Share, Where, Risk, PreCheck, MtpNand, VaultRestore, VaultError, SaveCopyAsk, ModsAsk, Versions, Downgrade, WebCancel, Resume, CompressGo, CompressUndo, CompressInfo, CompressDone, CompressStop, SpaceClean, SpaceArchive, SpaceMove, SpaceCard, SpaceDump, ShopRemove, ConsoleRemove, Reinstall, Preflight, DlcNeeds, QueueCancel, Quit, Forget, ResumeDiscard, HomeAdd, HomeRemove,
+    enum class DialogKind { None, Nand, Undo, ClearHistory, HistoryInfo, UpdateAll, Verify, Push, Share, Where, Risk, PreCheck, MtpNand, VaultRestore, VaultError, SaveCopyAsk, ModsAsk, Versions, Downgrade, WebCancel, Resume, CompressGo, CompressUndo, CompressInfo, CompressDone, CompressStop, SpaceClean, SpaceArchive, SpaceMove, SpaceCard, SpaceDump, ShopRemove, ConsoleRemove, Reinstall, Preflight, DlcNeeds, GameDlcNeeds, QueueCancel, Quit, Forget, ResumeDiscard, HomeAdd, HomeRemove,
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete, CopiesDelete, ModOver, ModOffBoth,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
                             Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove, CompressExperimental,

@@ -46,6 +46,7 @@ struct InstallJob {
     bool preflighted = false;  // a file: what it needs was read before it was queued
     u32 dlc_needs = 0;         // a DLC: the version of its game it needs (0: any)
     bool dlc_ok = false;       // the game is older than the DLC asks: the user chose to install it anyway
+    bool dlc_update_ok = false; // a game whose DLC on the console asks for its update: asked already (#18)
     bool firmware_ok = false; // the user chose to install it although the firmware is older
     std::vector<NcmContentId> repair; // a repair: these damaged parts go, and only what is missing comes
     u32 version = 0;          // an update: its version

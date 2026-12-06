@@ -425,6 +425,18 @@ bool App::Tap(float x, float y, u64& down) {
             case HitKind::WizMusic: down |= HidNpadButton_Minus; break;
             case HitKind::MenuBack: m_menu = false; break;
             case HitKind::ActBack: m_act = false; break;
+            case HitKind::ActMore: {
+                // a page up or down; the focus goes with it, onto a row that can be chosen (#18)
+                std::string title;
+                const auto rows = ActRows(m_act_screen, title);
+                const int n = int(rows.size());
+                const int fit = ActRowsFit();
+                if (n > fit) {
+                    m_act_first = std::clamp(m_act_first + it->index * fit, 0, n - fit);
+                    m_act_focus = it->index < 0 ? m_act_first : m_act_first + fit - 1;
+                }
+                break;
+            }
             case HitKind::ActRow: {
                 // a row acts at once, as a button of a question does
                 std::string title;

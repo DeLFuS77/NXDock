@@ -437,6 +437,62 @@ bool TitleFromName(const std::string& name, u64& id, u32& version) {
     return found;
 }
 
+u32 App::GameDlcBehind(const InstallJob& j, const std::vector<InstallJob>& jobs, const std::map<u64, InstalledState>& installed,
+                         u32* have) const {
+    const auto idof = [](const InstallJob& o, u32& version) {
+        u64 id = o.title_id;
+        version = o.version;
+        if (o.origin != InstallJob::Origin::Library) TitleFromName(o.game + " " + o.label, id, version);
+        return id;
+    };
+    u32 version = 0;
+    const u64 app = idof(j, version);
+    if (!app || TitleKind(app) != 0) return 0;
+    const auto it = installed.find(app);
+    if (it == installed.end() || !it->second.dlc_needs) return 0;
+    // what the game will have: itself, its update on the console, and an update in these jobs
+    u32 gets = std::max(version, it->second.patch);
+    for (const auto& o : jobs) {
+        u32 ov = 0;
+        const u64 oid = idof(o, ov);
+        if (oid && TitleKind(oid) == 1 && (oid & ~u64(0xFFF)) == app) gets = std::max(gets, ov);
+    }
+    // or in the queue already
+    if (m_queue) {
+        m_queue->AnyJob([&](const InstallJob& o) {
+            if (o.state == InstallJob::State::Waiting && TitleKind(o.title_id) == 1 && (o.title_id & ~u64(0xFFF)) == app) {
+                gets = std::max(gets, o.version);
+            }
+            return false;
+        });
+    }
+    if (have) *have = gets;
+    return it->second.dlc_needs > gets ? it->second.dlc_needs : 0;
+}
+
+const CatalogFile* App::UpdateInLibrary(u64 app, u32 needs) const {
+    const Game* g = LibraryGame(app);
+    if (!g) return nullptr;
+    const CatalogFile* best = nullptr;
+    for (const auto& f : g->files) {
+        if (f.kind != CatalogFile::Kind::Update || f.version < needs) continue;
+        if (!best || f.version > best->version) best = &f;
+    }
+    return best;
+}
+
+bool App::GameDlcUpdatesThere() const {
+    const auto installed = m_queue ? m_queue->Installed() : std::map<u64, InstalledState>{};
+    bool any = false;
+    for (const auto& j : m_dialog.jobs) {
+        const u32 needs = GameDlcBehind(j, m_dialog.jobs, installed);
+        if (!needs) continue;
+        if (!UpdateInLibrary(j.title_id & ~u64(0xFFF), needs)) return false;
+        any = true;
+    }
+    return any;
+}
+
 int TitleKind(u64 id) {
     const u64 low = id & 0xFFF;
     return low == 0 ? 0 : low == 0x800 ? 1 : 2;
@@ -580,6 +636,19 @@ void App::AddJobs(std::vector<InstallJob> jobs) {
             return;
         }
         for (auto& j : jobs) j.dlc_ok = true;
+    }
+    // a game whose DLC on the console ask for a newer version than it gets: without that update the
+    // console offers to download it each time the game starts; the library's can come along (#18)
+    {
+        const auto installed = m_queue ? m_queue->Installed() : std::map<u64, InstalledState>{};
+        const bool any = std::any_of(jobs.begin(), jobs.end(), [&](const InstallJob& j) {
+            return !j.dlc_update_ok && GameDlcBehind(j, jobs, installed);
+        });
+        if (any) {
+            OpenDialog(DialogKind::GameDlcNeeds);
+            m_dialog.jobs = std::move(jobs);
+            return;
+        }
     }
     // an official update over a game compressed by NXDock, or over an optimized one: the game would
     // not start with it; asked first, with the original game as the way out

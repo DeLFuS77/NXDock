@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Improvements
+
+- Installing a game whose DLC on the console needs a newer version now says so, and offers to add the update from the library; without it, the console offers the update each time the game starts. Thanks to @gosseux (#18)
+
+### Fixes
+
+- The window of actions scrolls when its rows do not fit on the screen. Thanks to @gosseux (#18)
+- The details of a game in In the console no longer show a button that does nothing. Thanks to @gosseux (#18)
+
 ## 1.0.0-rc.17
 
 Seventeenth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.

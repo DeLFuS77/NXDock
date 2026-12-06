@@ -39,6 +39,8 @@ ErrorText RefusedModified(ErrorText e);
 // An error is kept in a job and in the history as one line: the four parts with a unit
 // separator between them. A line without one (older history) is only "what happened".
 std::string PackError(const ErrorText& e);
+// Installed, but a DLC of the game on the console asks for a newer version than it has (#18).
+ErrorText DlcUpdateNotice(const std::string& needs, const std::string& have); // the versions as shown
 ErrorText UnpackError(const std::string& line);
 
 // A firmware in the form of the cnmt (major << 26 | minor << 20 | micro << 16) as 15.0.1.

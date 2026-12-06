@@ -1394,8 +1394,23 @@ void App::OpenContentDetails(const InstalledApp& a, const InstalledApp::Content&
         }
         avmExit();
     }
+    // a DLC asking for a newer game than the console has: the console offers the update each time
+    // the game starts (#18); said on the game and on that DLC
+    {
+        u32 needs = 0;
+        for (const auto& o : a.contents) {
+            if (NeedsNewer(a, o) && (c.type == NcmContentMetaType_Application || (o.id == c.id && o.version == c.version))) {
+                needs = std::max(needs, o.required);
+            }
+        }
+        if (needs) {
+            std::snprintf(text, sizeof(text), TrM().dn_line_fmt, VersionText(needs).c_str(), VersionText(GameVersion(a)).c_str());
+            m_tool.lines.push_back({tt.cd_dlc_asks, text, true});
+        }
+    }
     if (ticket_missing) m_tool.note = tt.cd_missing_note;
-    m_tool.primary = tt.cd_version_go;
+    // only when the console asks for another version: otherwise the button would do nothing (#18)
+    m_tool.primary = asks_more ? tt.cd_version_go : "";
     m_tool.can = asks_more;
     m_tool.cancel = s.close;
     OpenDialog(DialogKind::ContentDetails);

@@ -168,6 +168,23 @@ App::Fill App::DialogInstallText(DialogContent& dc) {
             dc.body = TrM().pf_body;
             dc.cancel_label = s.cancel;
             break;
+        case DialogKind::GameDlcNeeds: {
+            const More& m = TrM();
+            const auto installed = m_queue ? m_queue->Installed() : std::map<u64, InstalledState>{};
+            for (const auto& j : m_dialog.jobs) {
+                u32 have = 0;
+                const u32 needs = GameDlcBehind(j, m_dialog.jobs, installed, &have);
+                if (!needs) continue;
+                char right[200];
+                std::snprintf(right, sizeof(right), m.dn_line_fmt, VersionText(needs).c_str(), VersionText(have).c_str());
+                dc.lines.push_back({j.game, "", right, t.orange});
+            }
+            const bool there = GameDlcUpdatesThere();
+            dc.title = m.gd_title;
+            dc.body = there ? std::string(m.gd_body) + " " + m.gd_body_lib : std::string(m.gd_body);
+            dc.primary = there ? m.gd_add : m.dn_go;
+            break;
+        }
         case DialogKind::DlcNeeds: {
             const More& m = TrM();
             const auto installed = m_queue ? m_queue->Installed() : std::map<u64, InstalledState>{};

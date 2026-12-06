@@ -35,6 +35,7 @@ struct InstalledState {
     u32 patch = 0; // version of the update installed, 0 without one
     std::set<u64> dlc;
     bool base_nand = false; // the game is in the internal memory (an update goes there too)
+    u32 dlc_needs = 0;      // the newest version of the game its DLC here ask for (0: any) (#18)
 };
 
 // A game of the library with its files, and what the console has of it.
@@ -148,6 +149,11 @@ std::string InventoryJson(const std::vector<InstalledContent>& items, const Cons
 
 // What the console has installed, by application id; with list, every content too.
 std::map<u64, InstalledState> ReadInstalled(std::vector<InstalledContent>* list = nullptr);
+
+// The newest version of game `app` that its DLC on the console ask for (0: none asks), and in `have`
+// the version of the game and its update there. A DLC asking for more makes the console offer the
+// update each time the game starts, even without network (#18).
+u32 DlcNeedsOnConsole(u64 app, u32* have = nullptr);
 
 // The whole inventory as it is now: what is installed, what the console is (ReadConsoleFacts)
 // and how long each game was played (ReadPlayStats). On the console; it asks the system for a
