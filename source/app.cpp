@@ -1254,13 +1254,20 @@ void App::FollowLink() {
     const Link::View link = m_link.Snapshot();
     if (link.state == Link::State::Connected) {
         const Config c = m_link.CurrentConfig();
-        if (c.url == m_loaded_url && m_loaded_lang != LanguageCode(CurrentLanguage())) {
+        if (c.url == m_loaded_url && !m_lang_asked.empty() && m_catalog.GetState() != Catalog::State::Loading) {
+            // the catalog in the new language came, or not: then it is asked again in a while
+            if (!m_catalog.Stale() && m_catalog.Error().empty()) m_loaded_lang = m_lang_asked;
+            else m_lang_retry_at = m_time + 30;
+            m_lang_asked.clear();
+        }
+        if (c.url == m_loaded_url && m_lang_asked.empty() && m_time >= m_lang_retry_at && m_loaded_lang != LanguageCode(CurrentLanguage())) {
             // NXDock speaks another language: the catalog again, with its names and covers (#16)
-            if (m_catalog.Relanguage(c.url, c.key)) m_loaded_lang = LanguageCode(CurrentLanguage());
+            if (m_catalog.Relanguage(c.url, c.key)) m_lang_asked = LanguageCode(CurrentLanguage());
         }
         if (c.url != m_loaded_url) {
             m_loaded_url = c.url;
             m_loaded_lang = LanguageCode(CurrentLanguage());
+            m_lang_asked.clear();
             m_covers.Stop();
             m_covers.Free(m_gfx.vg());
             m_covers.Start(c.url, c.key);

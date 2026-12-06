@@ -73,8 +73,8 @@ public:
     std::vector<Game> TakeGames();
     // Stops a load that waits on the library; what was shown stays.
     void Cancel() { m_cancel = true; }
-    // The language changed (#16): the copy kept on the SD card goes, and the catalog is asked again
-    // in the new one. Waits for a load going on; true when a new one started.
+    // The language changed (#16): the catalog is asked again in the new one, the games on screen
+    // staying until it comes (Stale() and Error() tell it did not). False while a load goes on.
     bool Relanguage(const std::string& url, const std::string& key);
     // The library is still preparing its catalog (a large one, the first time): how far it is.
     bool Preparing(int& done, int& total) const {
@@ -86,7 +86,7 @@ public:
     bool Stale() const { return m_stale.load(); }
 
 private:
-    void Run(std::string url, std::string key, std::string lang);
+    void Run(std::string url, std::string key, std::string lang, bool again);
     void Publish(std::vector<Game> games);
 
     std::thread m_thread;
@@ -99,6 +99,7 @@ private:
     std::vector<Game> m_games_out; // a copy of m_games for TakeGames
     bool m_out_ready = false;
     std::string m_error;
+    bool m_relanguage = false; // the load being started is Relanguage's
 };
 
 // Reads the catalog JSON of the app; false when it is not one. Tested on the computer.

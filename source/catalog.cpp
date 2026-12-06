@@ -478,15 +478,16 @@ void Catalog::Load(const std::string& url, const std::string& key) {
     m_preparing = false;
     m_state = State::Loading;
     // the names and covers in the language of NXDock (#16); an older library ignores it
-    m_thread = std::thread(&Catalog::Run, this, url, key, std::string(LanguageCode(CurrentLanguage())));
+    m_thread = std::thread(&Catalog::Run, this, url, key, std::string(LanguageCode(CurrentLanguage())), m_relanguage && m_version > 0);
 }
 
 bool Catalog::Relanguage(const std::string& url, const std::string& key) {
     if (m_state == State::Loading) return false; // asked again when it ends
-    if (m_thread.joinable()) m_thread.join();
-    // the copy kept is in the language before: the next start must not show it
-    std::remove(kCatalogCache);
+    // the games on screen stay until the new ones come; the copy on the SD card is replaced only
+    // by them, so a failure keeps everything as it was
+    m_relanguage = true;
     Load(url, key);
+    m_relanguage = false;
     return true;
 }
 
@@ -526,10 +527,11 @@ void Catalog::Publish(std::vector<Game> games) {
     m_version++;
 }
 
-void Catalog::Run(std::string url, std::string key, std::string lang) {
-    // 1. the list kept on the SD card, at once
-    bool shown = false;
-    {
+void Catalog::Run(std::string url, std::string key, std::string lang, bool again) {
+    // 1. the list kept on the SD card, at once; not when the games are on screen already (asked
+    // again in another language), it would only be read and shown again
+    bool shown = again;
+    if (!again) {
         std::string cached;
         std::vector<Game> games;
         bool ok;
@@ -551,6 +553,7 @@ void Catalog::Run(std::string url, std::string key, std::string lang) {
             m_error = std::move(error);
         }
         // with the kept list on screen, it stays usable; the error only tells it is not new
+        if (shown) m_stale = true;
         m_state = shown ? State::Ready : State::Failed;
     };
 

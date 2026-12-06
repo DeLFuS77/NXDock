@@ -792,7 +792,9 @@ private:
     std::vector<int> m_name_rank; // where each game is in A-Z: the orders compare numbers, not names
     unsigned m_games_version = 0;
     std::string m_loaded_url;       // the library the catalog and covers come from
-    std::string m_loaded_lang;      // the language its names and covers were asked in (#16)
+    std::string m_loaded_lang;      // the language its names and covers came in (#16)
+    std::string m_lang_asked;       // asked again in this language, not come yet
+    double m_lang_retry_at = 0;     // after a failure, asked again from then
     std::string m_search;
     // the page of a game
     bool m_detail = false;
@@ -1264,6 +1266,12 @@ private:
     void WantLibraryMod(LibraryMod mod);
     // The row of the mods (after the red card) that is a mod still in the library, or -1.
     int CloudModRow(int row) const;
+    // The row of the mods in focus, by what it is (the red card, a package, a mod of the library),
+    // and the focus put back on it after the rows changed under it.
+    std::string ModsFocusKey() const;
+    void ModsRefocus(const std::string& key);
+    // A mod of the library coming down or waiting its turn.
+    bool ModQueued(const LibraryMod& mod) const;
     // a mod put in place or taken away, on a thread of its own (a mod of GBs held the screen, and
     // the HOME button, for minutes); its end is followed on every frame
     struct ModWork {
@@ -1287,7 +1295,10 @@ private:
     std::vector<LibraryMod> m_mods_lib, m_mods_list_new;
     std::thread m_mods_list;
     std::atomic<bool> m_mods_listed{false}, m_mods_list_cancel{false};
-    unsigned long long m_mods_list_app = 0;
+    // the game the list on its way is for, and the one wanted: another game opened meanwhile stops
+    // that one and is asked when it ends, the screen never waits for it
+    unsigned long long m_mods_list_app = 0, m_mods_list_want = 0;
+    void StartModsList(unsigned long long app);
     std::thread m_mods_fetch;
     std::atomic<bool> m_mods_fetched{false};
     // asks the download of the mods of the library to stop: it is waited for on the thread of the

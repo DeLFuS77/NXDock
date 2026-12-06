@@ -237,6 +237,7 @@ void App::ListDragStarts() {
     if (m_tab != Tab::More) return;
     if (m_more == MoreScreen::Files) m_files_side = false;
     if (m_more == MoreScreen::Saves) m_vault_side = 0;
+    if (m_more == MoreScreen::Mods && m_mods_game >= 0) m_mods_side = 1; // the mods of the game
 }
 
 bool App::Tap(float x, float y, u64& down) {
@@ -552,10 +553,7 @@ bool App::Tap(float x, float y, u64& down) {
             case HitKind::ModRow: {
                 const int side = it->index >= 100 ? 1 : 0, row = it->index >= 100 ? it->index - 100 : it->index;
                 int& focus = side == 1 ? m_mods_focus : m_cheat_focus; // a cheat, or a mod (4A of 01/12)
-                // a mod still in the library downloads with one touch, its whole row is the button (#17)
-                if ((m_mods_side == side && focus == row) || (side == 1 && CloudModRow(row) >= 0)) {
-                    m_mods_side = side;
-                    focus = row;
+                if (m_mods_side == side && focus == row) {
                     down |= HidNpadButton_A;
                 } else {
                     m_mods_side = side;
