@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0
+
+The first version: everything the betas and the 20 release candidates brought, with the fixes found while testing them. Thanks to everyone who tried them and reported problems, especially @gosseux, @KimPig, @dc-ode-r, @SwedishGojira, @TerrorSource and @h3llb3nt.
+
 ## 1.0.0-rc.20
 
 Twentieth release candidate for 1.0. If something fails, please open an issue with the report NXDock makes.
