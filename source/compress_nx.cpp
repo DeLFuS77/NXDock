@@ -1023,6 +1023,9 @@ void MergeOne(Storage& s, u64 app, const keys::Keys& k, const Pair& p, const std
             drop_ph();
             return failed("writing around the data level", wrc);
         }
+        // the file NCM keeps open from the writes is flushed and closed first: SetPlaceHolderSize takes
+        // it from its cache and closes it unflushed, which stops NCM (fs::ResultNeedFlush, #20)
+        ncmContentStorageFlushPlaceHolder(&s.cs);
         const bool taken = R_SUCCEEDED(ncmContentStorageSetPlaceHolderSize(&s.cs, &ph, s64(new_size))) && R_SUCCEEDED(RegisterAs(s.cs, once_temp, ph));
         if (taken) {
             const bool same = ReadBackParts(s.cs, once_temp, new_size, parts, stop, [&](u64 d) { progress(3, d, new_size); }, hash, rc);
@@ -1649,6 +1652,7 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
         }
         // the parts make the whole NCA, one after another, none empty
         if (!PartsWhole(parts, new_size) || new_at != new_size) return fail(Result(0));
+        ncmContentStorageFlushPlaceHolder(&s.cs); // see the merge above (#20)
         bool taken = R_SUCCEEDED(ncmContentStorageSetPlaceHolderSize(&s.cs, &ph, s64(new_size))) && R_SUCCEEDED(RegisterAs(s.cs, once_temp, ph));
         if (taken) {
             // read back whole: the SHA-256 in order, and every part as it was written
