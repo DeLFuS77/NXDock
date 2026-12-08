@@ -301,7 +301,7 @@ std::vector<App::ActRow> App::ActRows(ActScreen screen, std::string& title) {
     char text[160];
     switch (screen) {
         case ActScreen::ConsoleList: {
-            const auto v = ConsoleView(m_space->Snapshot());
+            const auto& v = ConsoleNow();
             unsigned long long bytes = 0;
             int picked = 0, can = 0;
             for (const auto& a : v.apps) {
@@ -333,7 +333,7 @@ std::vector<App::ActRow> App::ActRows(ActScreen screen, std::string& title) {
             rows.push_back({kCompressAll, m.cz_menu_all, {}, true, 0, false, kIconPress});
             // those without their game (5C), when there are some
             {
-                const auto all = m_space->Snapshot();
+                const auto& all = SpaceNow();
                 const int orphans = int(std::count_if(all.apps.begin(), all.apps.end(), WithoutGame));
                 if (orphans || m_console_orphans) {
                     std::snprintf(text, sizeof(text), "%d", orphans);
@@ -343,7 +343,7 @@ std::vector<App::ActRow> App::ActRows(ActScreen screen, std::string& title) {
             }
             // the games the HOME menu does not show (1A), when there are some: put back, or only them
             {
-                const auto all = m_space->Snapshot();
+                const auto& all = SpaceNow();
                 const int hidden = int(std::count_if(all.apps.begin(), all.apps.end(), NotOnHome));
                 if (hidden) {
                     std::snprintf(text, sizeof(text), "%d", hidden);
@@ -355,7 +355,7 @@ std::vector<App::ActRow> App::ActRows(ActScreen screen, std::string& title) {
             }
             // a game at random (21A of groups 3 and 4)
             {
-                const auto all = m_space->Snapshot();
+                const auto& all = SpaceNow();
                 const bool any = std::any_of(all.apps.begin(), all.apps.end(), [this](const InstalledApp& a) { return ConsoleCanPlay(a); });
                 rows.push_back({kRandom, m.rg_row, {}, any, 0, false, kIconDie});
             }
@@ -366,7 +366,7 @@ std::vector<App::ActRow> App::ActRows(ActScreen screen, std::string& title) {
             break;
         }
         case ActScreen::ConsoleGame: {
-            const auto v = m_space->Snapshot();
+            const auto& v = SpaceNow();
             const InstalledApp* found = nullptr;
             for (const auto& a : v.apps) {
                 if (a.app_id == m_console_app) found = &a;
@@ -505,8 +505,8 @@ std::vector<App::ActRow> App::ActRows(ActScreen screen, std::string& title) {
         }
         case ActScreen::Compress: {
             // compress the marked or the one in focus, the marks, the queue, the filter (1A, 4A)
-            const auto c = m_compress->Snapshot();
-            const auto v = m_space->Snapshot();
+            const auto& c = CompressNow();
+            const auto& v = SpaceNow();
             const auto visible = CompressVisible(v, c);
             const bool busy = c.running || !m_compress_queue.empty();
             const auto it = c.games.find(m_compress_app);

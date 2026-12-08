@@ -194,7 +194,7 @@ void App::OpenPlanner() {
 
 void App::FollowSpace() {
     if (!m_space) return;
-    const auto v = m_space->Snapshot();
+    const auto& v = SpaceNow();
     if (v.finished == m_space_finished) return;
     m_space_finished = v.finished;
     if (v.last == Space::Task::Scan) return;
@@ -302,7 +302,7 @@ void App::DrawSpace(NVGcontext* vg) {
     const auto& s = Tr();
     const More& m = TrM();
     FollowSpace();
-    const auto v = m_space ? m_space->Snapshot() : Space::View{};
+    const auto& v = SpaceNow();
     if (m_space_mode == 1) {
         DrawPicker(vg, v);
         return;
