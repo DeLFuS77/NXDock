@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <functional>
 #include "http.hpp"
+#include "net.hpp"
 #include "perf.hpp"
 #include <switch.h>
 #include <cstdlib>
@@ -53,11 +54,16 @@ constexpr size_t kMaxDecoded = 48;
 constexpr size_t kMaxDecodedApplet = 24;
 
 bool Applet() {
-    static const bool applet = [] {
-        const AppletType type = appletGetAppletType();
-        return type != AppletType_Application && type != AppletType_SystemApplication;
-    }();
+    static const bool applet = net::IsAppletMode();
     return applet;
+}
+
+// A picture is decoded whole before it is scaled: 4 MB for one of 1024 px, 16 MB for one of
+// 2048. Opened from the Album, one at a time: five readers decoding at once took up to 80 MB,
+// asked for and freed again and again, and cut the little memory there is into pieces (#20).
+std::mutex g_decode;
+std::unique_lock<std::mutex> DecodeTurn() {
+    return Applet() ? std::unique_lock(g_decode) : std::unique_lock<std::mutex>{};
 }
 // the largest picture decoded (16 MB of pixels): it is drawn at kMaxSide
 constexpr int kMaxDecodeSide = 2048;
@@ -437,6 +443,7 @@ void Covers::Work(int net) {
 #endif
         if (found && stbi_info_from_memory(bytes.data(), int(bytes.size()), &w, &h, &comp) && w > 0 && h > 0 && w <= kMaxDecodeSide &&
             h <= kMaxDecodeSide) {
+            const auto turn = DecodeTurn();
             int channels = 0;
             unsigned char* pixels = stbi_load_from_memory(bytes.data(), int(bytes.size()), &w, &h, &channels, 4);
             if (pixels) {
@@ -532,6 +539,7 @@ bool DecodePicture(const std::string& path, int max_w, int max_h, std::vector<un
     // at most 24 million pixels (96 MB once decoded, a photo of a phone): one of 16384 x 16384 took
     // 1 GB with the buffers of the decoder, more than NXDock has as an applet
     if (iw <= 0 || ih <= 0 || iw > 16384 || ih > 16384 || (long long)iw * ih > 24ll * 1000 * 1000) return false;
+    const auto turn = DecodeTurn(); // after the covers being decoded, as an applet
     int channels = 0;
     unsigned char* pixels = stbi_load_from_memory(bytes.data(), int(bytes.size()), &iw, &ih, &channels, 4);
     if (!pixels) return false;
