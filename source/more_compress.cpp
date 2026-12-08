@@ -210,14 +210,6 @@ void App::AskCompress(const std::vector<unsigned long long>& apps) {
         m_dialog.from = m.cz_fw_body;
         return;
     }
-    if (net::IsAppletMode()) {
-        // from the Album there is too little memory for it and the screen (#20): from HOME or R
-        OpenDialog(DialogKind::CompressInfo);
-        m_dialog.single = true;
-        m_dialog.text = m.cz_applet_title;
-        m_dialog.from = m.cz_applet_body;
-        return;
-    }
     if (!m_sigpatches.found) {
         // never without them: the game would not start
         OpenDialog(DialogKind::CompressInfo);
@@ -227,6 +219,21 @@ void App::AskCompress(const std::vector<unsigned long long>& apps) {
         return;
     }
     const auto c = m_compress->Snapshot();
+    if (net::IsAppletMode()) {
+        // merging with the update can take 128 MB of the base at once: from the Album there is too
+        // little memory for it (#20), from HOME or R there is. Compressing alone takes little.
+        const bool merge = std::any_of(apps.begin(), apps.end(), [&](unsigned long long app) {
+            const auto it = c.games.find(app);
+            return it != c.games.end() && it->second.merge;
+        });
+        if (merge) {
+            OpenDialog(DialogKind::CompressInfo);
+            m_dialog.single = true;
+            m_dialog.text = m.cz_applet_title;
+            m_dialog.from = m.cz_applet_body;
+            return;
+        }
+    }
     OpenDialog(DialogKind::CompressGo);
     m_dialog.ids = apps;
     if (apps.size() == 1) {
