@@ -42,6 +42,10 @@ bool Gfx::Init() {
     if (!m_vg) {
         return false;
     }
+    // The letters are copied to the GPU through this pool, as much as the whole texture of the
+    // letters (2048 x 2048) at once. Its block is made now, while there is memory in one piece:
+    // made later, from the Album, it failed and stopped NXDock (#20). Freed, it stays in the pool.
+    m_pool_data->allocate(4 * 1024 * 1024 + 64 * 1024).destroy();
 
     LoadFonts();
     return true;

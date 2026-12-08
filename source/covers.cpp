@@ -42,12 +42,23 @@ constexpr int kUploadsPerFrame = 3;
 // covers kept on the GPU at once (288 x 288, ~330 KB each): several screens, so going back finds them. They are slots made once
 // and filled again: creating and freeing images while scrolling fast broke the memory pool of nanovg-deko3d
 constexpr size_t kMaxImages = 128;
+// opened from the Album NXDock has much less memory: half of them (#20)
+constexpr size_t kMaxImagesApplet = 64;
 // covers waiting to be fetched: scrolling fast through a large library keeps only the newest
 constexpr size_t kMaxWanted = 48;
 // covers decoded and waiting for the GPU (~330 KB each): the readers of the SD card decode faster
 // than the frames upload, so scrolling fast kept piling them up; a screen of them at most (~16 MB),
 // past that the oldest go and are asked again if they are still on screen
 constexpr size_t kMaxDecoded = 48;
+constexpr size_t kMaxDecodedApplet = 24;
+
+bool Applet() {
+    static const bool applet = [] {
+        const AppletType type = appletGetAppletType();
+        return type != AppletType_Application && type != AppletType_SystemApplication;
+    }();
+    return applet;
+}
 // the largest picture decoded (16 MB of pixels): it is drawn at kMaxSide
 constexpr int kMaxDecodeSide = 2048;
 // every cover is cut to a square (it is drawn as one) and scaled to this side, whatever its size
@@ -252,7 +263,7 @@ int Covers::Upload(NVGcontext* vg) {
             if (!m_free.empty()) {
                 slot = m_free.back();
                 m_free.pop_back();
-            } else if (m_slots.size() < kMaxImages) {
+            } else if (m_slots.size() < (Applet() ? kMaxImagesApplet : kMaxImages)) {
                 slot = -1; // a new slot
             } else {
                 // the slot not drawn for longest, if it has not been drawn for a few frames
@@ -483,7 +494,7 @@ void Covers::Work(int net) {
                 }
             }
             m_decoded.push_back(std::move(d));
-            while (m_decoded.size() > kMaxDecoded) {
+            while (m_decoded.size() > (Applet() ? kMaxDecodedApplet : kMaxDecoded)) {
                 m_asked.erase(m_decoded.front().path);
                 m_decoded.pop_front();
             }
