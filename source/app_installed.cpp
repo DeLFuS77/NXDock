@@ -82,8 +82,8 @@ void App::DrawInstalled(NVGcontext* vg) {
     }
     const int session = int(m_queue->Session().size());
     ReadConsole();
-    const auto console = m_space ? m_space->Snapshot() : Space::View{};
-    const auto listed = ConsoleApps(console); // its count: the games, without the shortcuts of homebrew
+    const auto& console = SpaceNow();
+    const auto& listed = ConsoleAllNow(); // its count: the games, without the shortcuts of homebrew
     const char* names[] = {TrM().ic_console, s.this_session, s.history};
     const int counts[] = {int(listed.apps.size()), session, int(m_history.size())};
     float x = 48;

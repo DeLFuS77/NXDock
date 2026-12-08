@@ -336,8 +336,8 @@ void App::DrawCompress(NVGcontext* vg) {
     const Theme& t = m_theme;
     const auto& s = Tr();
     const More& m = TrM();
-    const auto v = m_space->Snapshot();
-    const auto c = m_compress->Snapshot();
+    const auto& v = SpaceNow();
+    const auto& c = CompressNow();
     const bool busy = c.running || !m_compress_queue.empty();
     const float lx = 48, lw = 440, rx = 516, rw = kWidth - 48 - rx;
     char text[300];
@@ -1210,8 +1210,8 @@ void App::UpdateCompressDone(u64 down) {
 }
 
 void App::UpdateCompress(u64 down, u64 held) {
-    const auto v = m_space->Snapshot();
-    const auto c = m_compress->Snapshot();
+    const auto& v = SpaceNow();
+    const auto& c = CompressNow();
     const auto rows = CompressVisible(v, c);
     const More& m = TrM();
     const bool busy = c.running || !m_compress_queue.empty();

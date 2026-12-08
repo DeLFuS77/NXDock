@@ -199,8 +199,9 @@ void App::DrawConsole(NVGcontext* vg, const Space::View& raw) {
         DrawConsolePage(vg, raw);
         return;
     }
-    const Space::View all = ConsoleApps(raw); // the counts of the filters, of what is listed
-    const Space::View v = ConsoleViewOf(all);  // made from it: one copy of the list less per frame
+    // raw is SpaceNow(): both made from it once for the drawing of this frame
+    const Space::View& all = ConsoleAllNow(); // the counts of the filters, of what is listed
+    const Space::View& v = ConsoleNow();
     if (!v.scanned) {
         DrawSkeletonRows(vg, 148, 72, 6, m.ic_reading);
         ui::HintBar(vg, t, nullptr, {{Glyphs(), s.view_switch, HidNpadButton_ZR}, {ui::glyph::B, s.back, HidNpadButton_B}}, m_hint_rects);
@@ -893,11 +894,11 @@ void App::AskConsoleRemoveMany(const Space::View& v) {
 
 void App::UpdateConsole(u64 down, u64 held) {
     if (!m_space) return;
-    const auto all = m_space->Snapshot();
+    const auto& all = SpaceNow();
     if (!m_console_app) {
         // the filter of what is missing (6A), the size and deleting what is marked are in the menu
         // of + (1A, 14/11)
-        const auto v = ConsoleView(all);
+        const auto& v = ConsoleNow();
         if (v.apps.empty()) return;
         const int n = int(v.apps.size());
         m_console_focus = std::clamp(m_console_focus, 0, n - 1);
@@ -1300,6 +1301,38 @@ Space::View App::ConsoleViewOf(const Space::View& in) {
     }
     SortConsole(out.apps, m_ui.console_sort);
     return out;
+}
+
+const Space::View& App::SpaceNow() {
+    if (m_space_part != m_views_part) {
+        m_space_now = m_space ? m_space->Snapshot() : Space::View{};
+        m_space_part = m_views_part;
+    }
+    return m_space_now;
+}
+
+const Space::View& App::ConsoleAllNow() {
+    if (m_console_all_part != m_views_part) {
+        m_console_all_now = ConsoleApps(SpaceNow());
+        m_console_all_part = m_views_part;
+    }
+    return m_console_all_now;
+}
+
+const Space::View& App::ConsoleNow() {
+    if (m_console_part != m_views_part) {
+        m_console_now = ConsoleViewOf(ConsoleAllNow());
+        m_console_part = m_views_part;
+    }
+    return m_console_now;
+}
+
+const Compressor::View& App::CompressNow() {
+    if (m_compress_part != m_views_part) {
+        m_compress_now = m_compress ? m_compress->Snapshot() : Compressor::View{};
+        m_compress_part = m_views_part;
+    }
+    return m_compress_now;
 }
 
 // ---- the details of a content (7A) ----

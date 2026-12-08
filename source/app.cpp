@@ -660,6 +660,7 @@ bool App::Frame() {
         down = 0;
         m_stick_firm_down = 0;
     }
+    FreshViews(); // the lists as they are now, for touch
     const u64 focus_before = FocusSignature();
     { perf::Timer t_("frame: ReadTouch"); ReadTouch(down); }
     // a list being dragged: one row a frame, as a press of the pad
@@ -676,6 +677,7 @@ bool App::Frame() {
     }
     GridSize(m_ui.library_size, m_ui.focus_view == 1);
     SeeQueue();
+    FreshViews(); // what touch changed, read by the buttons
     { perf::Timer t_("frame: Update"); Update(down, held); }
     { perf::Timer t_("frame: FollowPreflight"); FollowPreflight(); }
     // the game card coming and going (14A), the updates looked for in a folder or a shop (15A)
@@ -783,6 +785,7 @@ bool App::Frame() {
     NVGcontext* vg = m_gfx.BeginFrame();
     perf::Lap(perf::kAcquire);
     SeeQueue(); // what Update changed in the queue, drawn in this frame
+    FreshViews(); // and in the lists
     perf::Count(m_covers.Upload(vg));
     perf::Lap(perf::kUpload);
     if (ScreenDark()) {

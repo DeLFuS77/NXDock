@@ -353,6 +353,20 @@ private:
     void SpaceDialogText(std::string& title, std::string& body, std::string& primary);
     void ConfirmSpaceDialog();
     std::unique_ptr<Space> m_space;
+    // What the screens of the console and of Compress games read while they are drawn or answer
+    // the buttons: copied once for each part of a frame (touch, buttons, drawing), not once in
+    // every function that reads them. A copy of the whole list is many small blocks of memory, and
+    // the console screen made 6 to 10 of them a frame. A copy keeps until the next part, so a
+    // reference to one is good until the function returns; after a change made in the same part
+    // (a task started, a filter turned on) the list read is the one of before until the next part.
+    void FreshViews() { m_views_part++; }
+    const Space::View& SpaceNow();         // Space::Snapshot()
+    const Space::View& ConsoleAllNow();    // ConsoleApps() of it: without the shortcuts of homebrew, unless shown
+    const Space::View& ConsoleNow();       // ConsoleViewOf() of that: the filters and the order
+    const Compressor::View& CompressNow(); // Compressor::Snapshot()
+    unsigned m_views_part = 1, m_space_part = 0, m_console_all_part = 0, m_console_part = 0, m_compress_part = 0;
+    Space::View m_space_now, m_console_all_now, m_console_now;
+    Compressor::View m_compress_now;
     // the check of the SD card (phase 17), a screen of Space and dumps (m_space_mode 2)
     void OpenSdCheck();
     void DrawSdCheck(NVGcontext* vg);
