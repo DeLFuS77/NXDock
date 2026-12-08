@@ -7,6 +7,7 @@ The first version: everything the betas and the 20 release candidates brought, w
 ### Fixes
 
 - Compress games no longer stops the console with an Atmosphère error halfway through a game. Thanks to @gosseux for reporting it (#20)
+- Compress games asks to open NXDock from HOME or from a game holding R when it is open from the Album, where it ran out of memory (#20)
 
 ## 1.0.0-rc.20
 

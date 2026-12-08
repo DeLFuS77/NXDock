@@ -210,6 +210,14 @@ void App::AskCompress(const std::vector<unsigned long long>& apps) {
         m_dialog.from = m.cz_fw_body;
         return;
     }
+    if (net::IsAppletMode()) {
+        // from the Album there is too little memory for it and the screen (#20): from HOME or R
+        OpenDialog(DialogKind::CompressInfo);
+        m_dialog.single = true;
+        m_dialog.text = m.cz_applet_title;
+        m_dialog.from = m.cz_applet_body;
+        return;
+    }
     if (!m_sigpatches.found) {
         // never without them: the game would not start
         OpenDialog(DialogKind::CompressInfo);
