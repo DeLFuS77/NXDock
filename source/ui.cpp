@@ -655,12 +655,13 @@ void TabIcon(NVGcontext* vg, int tab, float cx, float cy, NVGcolor c) {
 } // namespace
 
 float TopBar(NVGcontext* vg, const Theme& t, int tab, int queue_count, HitRect tabs_out[6], const char* sd_free, int battery,
-             bool charging, int wifi, HitRect* wifi_hit, float sd_used, int from_tab, float slide) {
+             bool charging, int wifi, HitRect* wifi_hit, float sd_used, int from_tab, float slide, const char* nand_free,
+             float nand_used) {
     // only the icon: the name of NXDock is on its opening and in the HOME menu (8A)
     Brand(vg, 36, 19, 34);
     const auto& s = Tr();
     const char* tabs[] = {s.library, TrM().t_shops, s.queue, s.installed, TrM().more_tab, s.settings};
-    // Right side, in a capsule: the SD card, the WiFi, the battery and the clock (measured first);
+    // Right side, in a capsule: the internal memory, the SD card, the WiFi, the battery and the clock (measured first);
     // before them, in orange, a program built without NXDOCK_OFFICIAL says it is not official
     // (brand.hpp), always in sight
     char clock[16];
@@ -673,21 +674,47 @@ float TopBar(NVGcontext* vg, const Theme& t, int tab, int queue_count, HitRect t
     float inner = TextWidth(vg, 17, clock);
     if (battery >= 0) inner += gap + TextWidth(vg, 16, pct) + 7 + 34;
     if (wifi > -2) inner += gap + 26;
-    const bool sd = sd_free && sd_free[0];
-    if (sd) inner += gap + 12 + 7 + (sd_used >= 0 ? 38 + 7 : 0) + TextWidth(vg, 16, sd_free);
     const char* unofficial = brand::kOfficial ? nullptr : TrT().ub_cap;
     if (unofficial) inner += gap + TextWidth(vg, 16, unofficial);
-    const float cap_x = 1244 - inner - 2 * pad;
     // the tabs, every one with its icon and its name (2A): in a long language the names get a
     // little smaller first; only when even that does not fit before the capsule do the tabs not
     // shown keep only their icon
     constexpr float kPad = 48; // the icon, the gap after it and the ends of the light
-    const float room = cap_x - 16 - 114 - 30;
     const auto row = [&](float size) {
         float w = 0;
         for (int i = 0; i < 6; i++) w += TextWidth(vg, size, tabs[i]) + kPad + 4 + ((i == 2 && queue_count > 0) ? 32.f : 0.f);
         return w;
     };
+    // the card and the internal memory (#20): the most of them that fits with every tab named,
+    // both with their little bars, both without, or one at a time, taking turns every 4 seconds
+    bool sd = sd_free && sd_free[0];
+    bool nand = nand_free && nand_free[0];
+    const float names = row(15);
+    const auto fits = [&](float w) { return names <= 1244 - w - 2 * pad - 16 - 114 - 30; };
+    const float w_sd = sd ? gap + 12 + 7 + TextWidth(vg, 16, sd_free) : 0.f;
+    const float w_nand = nand ? gap + 14 + 7 + TextWidth(vg, 16, nand_free) : 0.f;
+    const float bar = 38 + 7;
+    const float b_sd = sd && sd_used >= 0 ? bar : 0.f, b_nand = nand && nand_used >= 0 ? bar : 0.f;
+    if (fits(inner + w_sd + w_nand + b_sd + b_nand) || !sd || !nand) {
+        inner += w_sd + w_nand + b_sd + b_nand;
+    } else if (fits(inner + w_sd + w_nand)) {
+        inner += w_sd + w_nand;
+        sd_used = nand_used = -1;
+    } else if (fits(inner + std::max(w_sd, w_nand))) {
+        if ((now / 4) % 2) sd = false;
+        else nand = false;
+        const float w = std::max(w_sd, w_nand);
+        if (fits(inner + w + bar)) {
+            inner += w + (sd ? b_sd : b_nand);
+        } else {
+            inner += w;
+            sd_used = nand_used = -1;
+        }
+    } else {
+        inner += w_sd + w_nand + b_sd + b_nand;
+    }
+    const float cap_x = 1244 - inner - 2 * pad;
+    const float room = cap_x - 16 - 114 - 30;
     float size = 17;
     while (size > 15 && row(size) > room) size -= 1;
     const bool compact = row(size) > room;
@@ -783,6 +810,22 @@ float TopBar(NVGcontext* vg, const Theme& t, int tab, int queue_count, HitRect t
         nvgLineJoin(vg, NVG_ROUND);
         nvgStroke(vg);
         right -= 12 + gap;
+    }
+    if (nand) {
+        Text(vg, right, 36, 16, t.text, nand_free, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        right -= TextWidth(vg, 16, nand_free) + 7;
+        if (nand_used >= 0) {
+            NVGcolor track = t.work;
+            track.a = 0.22f;
+            FillRound(vg, right - 38, 32.5f, 38, 7, 3.5f, track);
+            FillRound(vg, right - 38, 32.5f, std::max(7.f, 38 * std::clamp(nand_used, 0.f, 1.f)), 7, 3.5f,
+                      nand_used > 0.95f ? t.warn : t.work);
+            right -= 38 + 7;
+        }
+        // the chip of the internal memory, as in the choice of where to install
+        StrokeRound(vg, right - 14, 29.5f, 13, 13, 2.5f, t.muted, 1.6f);
+        FillRound(vg, right - 10.5f, 33, 6, 6, 1, t.muted);
+        right -= 14 + gap;
     }
     if (unofficial) {
         Text(vg, right, 36, 16, t.warn, unofficial, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);

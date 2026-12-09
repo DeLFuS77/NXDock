@@ -403,6 +403,8 @@ private:
     Sigpatches m_sigpatches;
     bool m_prodkeys = false; // prod.keys on the SD card, for Compress games
     double m_compress_opened = 0;
+    // the free space when Compress games opened, to show what it has gained (#20)
+    long long m_compress_nand_start = -1, m_compress_sd_start = -1;
     int m_compress_focus = 0, m_compress_finished = 0;
     unsigned long long m_compress_app = 0; // the game in focus: kept when the order changes
     bool m_compress_all = false;     // the list shows every game, or only those that can be compressed
@@ -841,6 +843,7 @@ private:
     void UseCompressed();
     bool m_to_nand = false;
     std::string m_sd_free;
+    std::string m_nand_free; // the internal memory free, in the top bar (#20)
     s64 m_sd_free_bytes = -1;
     s64 m_nand_free_bytes = -1, m_nand_total_bytes = -1;
     double m_sd_checked = -100;
