@@ -897,8 +897,9 @@ void App::Draw(NVGcontext* vg) {
     const bool changing = m_tab != m_shown_tab;
     const int from_tab = changing ? int(m_shown_tab) : m_tab_before;
     const float slide = changing ? 0.f : ui::EaseOut(ui::Appear(m_tab_at, 0.26f));
+    const float nand_used = m_nand_total_bytes > 0 && m_nand_free_bytes >= 0 ? 1.f - float(double(m_nand_free_bytes) / double(m_nand_total_bytes)) : -1.f;
     const float capsule = ui::TopBar(vg, m_theme, int(m_tab), queued, tabs, m_sd_free.c_str(), m_battery, m_charging, m_wifi, &m_wifi_rect, sd_used,
-                                     from_tab, slide);
+                                     from_tab, slide, m_nand_free.c_str(), nand_used);
     if (m_wifi > -2) m_hits.push_back({m_wifi_rect, HitKind::Wifi, 0});
     if (!brand::kOfficial) {
         // "Unofficial", at the start of the capsule: a tap shows Settings › Help › Code and license
@@ -1236,6 +1237,7 @@ void App::CheckSdSpace() {
         if (r.sd_total > 0) m_sd_total_bytes = r.sd_total;
         m_nand_free_bytes = r.nand_free;
         m_nand_total_bytes = r.nand_total;
+        m_nand_free = r.nand_free >= 0 ? SizeText(u64(r.nand_free)) : std::string();
     }
     if (m_space_running || m_time - m_sd_checked < 10) {
         return;
@@ -1248,6 +1250,17 @@ void App::CheckSdSpace() {
         SpaceRead& r = m_space_read;
         SdCardSpace(r.sd_free, r.sd_total);
         StorageSpace(NcmStorageId_BuiltInUser, r.nand_free, r.nand_total);
+        // its file system when the content storage does not say, as Space reads it
+        if (r.nand_free < 0 || r.nand_total <= 0) {
+            FsFileSystem bis;
+            if (R_SUCCEEDED(fsOpenBisFileSystem(&bis, FsBisPartitionId_User, ""))) {
+                char root[FS_MAX_PATH] = "/";
+                s64 v = 0;
+                if (R_SUCCEEDED(fsFsGetFreeSpace(&bis, root, &v))) r.nand_free = v;
+                if (R_SUCCEEDED(fsFsGetTotalSpace(&bis, root, &v))) r.nand_total = v;
+                fsFsClose(&bis);
+            }
+        }
         m_space_ready = true;
     });
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- The free space of the internal memory is shown next to the SD card in the top bar (the two take turns when the tab names would not fit), and Compress games shows both with the space gained. Thanks to @gosseux for asking (#20)
+
 ## 1.0.0
 
 The first version: everything the betas and the 20 release candidates brought, with the fixes found while testing them. Thanks to everyone who tried them and reported problems, especially @gosseux, @KimPig, @dc-ode-r, @SwedishGojira, @TerrorSource and @h3llb3nt.

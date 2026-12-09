@@ -52,6 +52,7 @@ void App::OpenCompress() {
         }
     }
     m_compress_opened = m_time;
+    m_compress_nand_start = m_compress_sd_start = -1;
     m_compress_focus = 0;
     m_space_mode = 3;
     // every game is checked from the header of its program (fast); the list fills as it goes
@@ -381,6 +382,40 @@ void App::DrawCompress(NVGcontext* vg) {
         }
         // the keys of the tickets come from the user's prod.keys, read only here
         line(m_prodkeys, m_prodkeys ? m.cz_keys_ok : m.cz_keys_missing);
+
+        // the free space of the internal memory and of the card, and what compressing has gained (#20)
+        if (v.scanned) {
+            if (m_compress_nand_start < 0) m_compress_nand_start = v.storage.nand_free;
+            if (m_compress_sd_start < 0) m_compress_sd_start = v.storage.sd_free;
+            y += 10;
+            const float bh = 2 * 50 + 24;
+            ui::FillRound(vg, lx, y, lw, bh, 12, t.panel);
+            ui::StrokeRound(vg, lx + .5f, y + .5f, lw - 1, bh - 1, 12, t.line, 1);
+            float ry = y + 14;
+            const auto storage = [&](const char* fmt, long long free_b, long long total_b, long long start) {
+                std::snprintf(text, sizeof(text), fmt, free_b >= 0 ? draw::Size(u64(free_b)).c_str() : m.pc_unknown,
+                              total_b >= 0 ? draw::Size(u64(total_b)).c_str() : m.pc_unknown);
+                nvgSave(vg);
+                nvgIntersectScissor(vg, lx + 16, ry, lw - 32 - 90, 24);
+                ui::Text(vg, lx + 16, ry + 10, 15, t.text, text);
+                nvgRestore(vg);
+                if (start >= 0 && free_b > start) {
+                    const std::string gain = "+" + draw::Size(u64(free_b - start));
+                    ui::Text(vg, lx + lw - 16, ry + 10, 15, t.ok, gain.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+                }
+                const float bw = lw - 32;
+                NVGcolor track = t.work;
+                track.a = 0.22f;
+                ui::FillRound(vg, lx + 16, ry + 26, bw, 9, 4.5f, track);
+                if (total_b > 0 && free_b >= 0) {
+                    const float used = std::clamp(float(double(total_b - free_b) / double(total_b)), 0.f, 1.f);
+                    ui::FillRound(vg, lx + 16, ry + 26, std::max(9.f, bw * used), 9, 4.5f, used > 0.95f ? t.warn : t.work);
+                }
+                ry += 50;
+            };
+            storage(m.sp_nand_fmt, v.storage.nand_free, v.storage.nand_total, m_compress_nand_start);
+            storage(m.sp_sd_fmt, v.storage.sd_free, v.storage.sd_total, m_compress_sd_start);
+        }
         nvgRestore(vg);
     }
 
@@ -963,6 +998,7 @@ void App::FollowCompress(const Compressor::View& c) {
     m_compress_opened = m_time; // the left column comes back in
     m_compressed_marks = Compressor::Marks();
     if (m_space) m_space->StartScan();
+    m_sd_checked = -100; // the top bar shows the space gained too
 }
 
 // The summary of the round (3A): a green ring that draws itself, the total counting up, the covers
