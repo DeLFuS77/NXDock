@@ -892,7 +892,7 @@ void App::DrawCompressCard(NVGcontext* vg, const Space::View& v, const Compresso
         }
     }
 
-    // the figures: before, after, saved so far, time so far
+    // the figures: before, after, what this game saved so far, time so far
     const auto figure = [&](float fx, float fy, const char* label, const std::string& value, NVGcolor col) {
         ui::Text(vg, fx, fy, 13, t.muted, label);
         ui::Title(vg, fx, fy + 24, 20, col, value.c_str());
@@ -904,13 +904,14 @@ void App::DrawCompressCard(NVGcontext* vg, const Space::View& v, const Compresso
     figure(x, 414, m.cz_before, c.before ? draw::Size(c.before) : std::string("\xE2\x80\x94"), t.text);
     figure(c2, 414, c.after_exact ? m.cz_after : m.cz_after_estimate,
            after_known ? std::string(c.after_exact ? "" : "\xE2\x89\x88 ") + draw::Size(c.after) : std::string("\xE2\x80\x94"), t.text);
-    // what this piece saves, as far as it was written, and the games done before it
+    // what this game saves, as far as it was written: from 0 for each game; the games done before
+    // it are in the total of the round, below (#21)
     unsigned long long now_saved = 0;
     if (after_known && c.after < c.before) {
         const float written = m_compress_measuring ? std::clamp((m_compress_frac - 0.45f) / 0.45f, 0.f, 1.f) : std::clamp(m_compress_frac / 0.88f, 0.f, 1.f);
         now_saved = (unsigned long long)(double(c.before - c.after) * written);
     }
-    figure(x, 470, m.cz_saved_so_far, "\xE2\x88\x92" + draw::Size(round_saved + now_saved), t.ok);
+    figure(x, 470, m.cz_saved_game, "\xE2\x88\x92" + draw::Size(now_saved), t.ok);
     figure(c2, 470, m.cz_elapsed, appui::Duration(m_time - m_compress_round.game_at), t.text);
 
     // what comes next in the queue, and the total of the round
