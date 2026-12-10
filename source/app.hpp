@@ -46,7 +46,9 @@
 #include "compress_meta.hpp"
 #include "report.hpp"
 #include "shop_find.hpp"
+#include "net.hpp"
 #include <deque>
+#include <optional>
 
 namespace nxdock {
 
@@ -247,6 +249,7 @@ private:
     unsigned long long m_clip_bytes = 0;
     std::unique_ptr<fileops::Progress> m_fwork;
     std::thread m_fwork_thread;
+    std::optional<net::Awake> m_fwork_awake; // the console awake while the files are copied or deleted
     int m_fwork_kind = 0;              // 0 delete, 1 copy, 2 move
     std::string m_fwork_to, m_fwork_place;
     bool m_fwork_split = false;
@@ -399,6 +402,9 @@ private:
     void FollowCompress(const Compressor::View& c);
     void CompressDialogText(std::string& title, std::string& body, std::string& note, std::string& primary);
     void ConfirmCompressDialog();
+    // X, only this game: the game at work stops, its changes undone, and the queue goes on (#21)
+    bool CompressCanSkip() const;
+    void CompressSkipGame();
     std::unique_ptr<Compressor> m_compress;
     Sigpatches m_sigpatches;
     bool m_prodkeys = false; // prod.keys on the SD card, for Compress games
@@ -423,6 +429,7 @@ private:
         double started = 0;     // when it began
         double game_at = 0;     // when the game at work began
         bool stopped = false;   // X: the rest of the queue is dropped
+        unsigned long long skipped = 0; // X, only this game: the game stopped while the queue goes on (#21)
         bool log_new = true;    // its first game empties compress.log, the others add to it
         std::vector<unsigned long long> order; // the games as they ended, done or failed (the summary)
     };
@@ -542,6 +549,16 @@ private:
     ui::Glide m_glide_prep_focus, m_glide_prep_scroll;
     int m_more_seen = -1; // the screen of More last drawn, to start its entrance
     std::vector<float> m_tile_lift; // how much each tile of More is lifted
+    // how the words of each tile of More fit in it, measured once for each text (a language
+    // changed, the game card in): the size of the title and of the line under it, and where they go
+    struct TileFit {
+        const char* title = nullptr;
+        std::string sub;
+        float title_size = 19, sub_size = 14, title_y = 88, sub_y = 104;
+    };
+    std::vector<TileFit> m_tile_fit;
+    TileFit FitTile(NVGcontext* vg, const char* title, const std::string& sub);
+    void DrawTileWords(NVGcontext* vg, float x, float y, const TileFit& fit, const char* title, const char* sub);
     bool m_screen_off = false, m_lbl = false, m_screen_busy_before = false;
     unsigned m_mods_version = 0;
     int m_mods_game = -1, m_mods_pick = 0, m_mods_side = 0, m_mods_focus = 0;

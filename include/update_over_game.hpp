@@ -11,6 +11,8 @@
 // original game first, under the update; Compress games can then merge the two.
 // A game NXDock merged and keeps the recipe of is the exception: a newer update is merged with it
 // right after it is installed (25G).
+// A game above v0 whose program still has Nintendo's signature is not an optimized one: no tool
+// can sign a program it wrote again. A newer update works over it as over any game (#21).
 //
 // Plain C++: tested on the computer.
 #include <cstddef>
@@ -31,6 +33,11 @@ struct BaseGame {
     bool base_bytes = true;
     unsigned long long program_size = 0; // of the program installed: a merge writes one as large
     bool nand = false;                   // where it is installed
+    // its program has Nintendo's signature (the header passes the check of the fixed key): as
+    // Nintendo made it. Read only for a game above v0 without the mark of NXDock; false when not
+    // read, or when it could not be (#21)
+    bool nintendo = false;
+    bool nintendo_read = false; // whether it was read, for the log
 };
 
 enum class UpdateOver {
@@ -42,6 +49,9 @@ enum class UpdateOver {
 
 constexpr UpdateOver UpdateOverGame(const BaseGame& b, uint32_t update_version) {
     if (!b.installed) return UpdateOver::Fine;
+    // above v0 as Nintendo made it: a newer update reads it as the console does; an older one, or
+    // the same, is in it already (#21)
+    if (b.nintendo && !b.compressed && !b.merged) return update_version > b.version ? UpdateOver::Fine : UpdateOver::InGame;
     const bool holds_update = b.merged || b.version > 0;
     if (holds_update && update_version <= b.version) return UpdateOver::InGame;
     if (b.merged) return b.recipe && b.base_bytes ? UpdateOver::MergedAfter : UpdateOver::Breaks;

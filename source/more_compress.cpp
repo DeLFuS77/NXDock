@@ -892,7 +892,7 @@ void App::DrawCompressCard(NVGcontext* vg, const Space::View& v, const Compresso
         }
     }
 
-    // the figures: before, after, saved so far, time so far
+    // the figures: before, after, what this game saved so far, time so far
     const auto figure = [&](float fx, float fy, const char* label, const std::string& value, NVGcolor col) {
         ui::Text(vg, fx, fy, 13, t.muted, label);
         ui::Title(vg, fx, fy + 24, 20, col, value.c_str());
@@ -904,13 +904,14 @@ void App::DrawCompressCard(NVGcontext* vg, const Space::View& v, const Compresso
     figure(x, 414, m.cz_before, c.before ? draw::Size(c.before) : std::string("\xE2\x80\x94"), t.text);
     figure(c2, 414, c.after_exact ? m.cz_after : m.cz_after_estimate,
            after_known ? std::string(c.after_exact ? "" : "\xE2\x89\x88 ") + draw::Size(c.after) : std::string("\xE2\x80\x94"), t.text);
-    // what this piece saves, as far as it was written, and the games done before it
+    // what this game saves, as far as it was written: from 0 for each game; the games done before
+    // it are in the total of the round, below (#21)
     unsigned long long now_saved = 0;
     if (after_known && c.after < c.before) {
         const float written = m_compress_measuring ? std::clamp((m_compress_frac - 0.45f) / 0.45f, 0.f, 1.f) : std::clamp(m_compress_frac / 0.88f, 0.f, 1.f);
         now_saved = (unsigned long long)(double(c.before - c.after) * written);
     }
-    figure(x, 470, m.cz_saved_so_far, "\xE2\x88\x92" + draw::Size(round_saved + now_saved), t.ok);
+    figure(x, 470, m.cz_saved_game, "\xE2\x88\x92" + draw::Size(now_saved), t.ok);
     figure(c2, 470, m.cz_elapsed, appui::Duration(m_time - m_compress_round.game_at), t.text);
 
     // what comes next in the queue, and the total of the round
@@ -946,7 +947,15 @@ void App::FollowCompress(const Compressor::View& c) {
     std::string name;
     if (m_space) name = CompressName(m_space->Snapshot(), c.app);
     const bool alone = m_compress_round.total <= 1 && m_compress_queue.empty();
-    if (!c.error.empty()) {
+    // stopped alone (#21): it stays as it was, it is not a failure, and it leaves the round
+    const bool skipped = m_compress_round.skipped && m_compress_round.skipped == c.app;
+    if (skipped) m_compress_round.skipped = 0;
+    if (skipped && !c.error.empty()) {
+        char text[300];
+        std::snprintf(text, sizeof(text), m.cz_skipped_fmt, name.c_str());
+        Notice(text);
+        m_compress_round.total = std::max(0, m_compress_round.total - 1);
+    } else if (!c.error.empty()) {
         if (!m_compress_round.stopped) {
             m_compress_round.failed.push_back({c.app, c.error});
             m_compress_round.order.push_back(c.app);
@@ -1424,6 +1433,11 @@ void App::CompressDialogText(std::string& title, std::string& body, std::string&
             const std::string name = m_compress ? CompressName(v, m_compress->Progress().app) : std::string{};
             std::snprintf(text, sizeof(text), m.cz_stop_body_fmt, name.c_str(), int(m_compress_queue.size()));
             body = text;
+            // or only this game, and the queue goes on (#21)
+            if (CompressCanSkip()) {
+                std::snprintf(text, sizeof(text), m.cz_skip_note_fmt, name.c_str());
+                note = text;
+            }
             primary = m.cz_stop;
             break;
         }
@@ -1453,7 +1467,17 @@ void App::CompressDialogText(std::string& title, std::string& body, std::string&
             break;
         default: break;
     }
-    (void)note;
+}
+
+bool App::CompressCanSkip() const {
+    return m_compress && m_compress->Progress().running && !m_compress_queue.empty() && !m_compress_round.stopped;
+}
+
+void App::CompressSkipGame() {
+    // what is at work now: the game could have ended while the question was open
+    if (!CompressCanSkip()) return;
+    m_compress_round.skipped = m_compress->Progress().app;
+    m_compress->Stop();
 }
 
 void App::ConfirmCompressDialog() {
