@@ -242,9 +242,22 @@ void App::DrawTiles(NVGcontext* vg) {
     const int tiles = TileCount(card);
     m_tile = std::clamp(m_tile, 0, tiles - 1);
     m_tile_lift.resize(size_t(tiles), 0.f);
+    // the words of each tile fitted in it (#21), measured only when they change, and without the
+    // lift and the bounce of the tile, so the lines do not change while it moves
+    m_tile_fit.resize(size_t(tiles));
+    for (int i = 0; i < tiles; i++) {
+        const int tool = ToolAt(i, card);
+        TileFit& f = m_tile_fit[size_t(i)];
+        if (f.title == titles[tool] && f.sub == subs[tool]) continue;
+        nvgSave(vg);
+        nvgResetTransform(vg);
+        f = FitTile(vg, titles[tool], subs[tool]);
+        nvgRestore(vg);
+    }
     for (int i = 0; i < tiles; i++) {
         const int row = RowOf(i), col = ColOf(i);
         const int tool = ToolAt(i, card);
+        const TileFit& fit = m_tile_fit[size_t(i)];
         // the title of each group over its first row; the third row follows the second
         const float y0 = row == 0 ? 100 : 100 + (kTileH + 42) + float(row - 1) * (kTileH + kRowGap);
         if (col == 0 && row < 2) draw::Section(vg, t, 50, y0, row == 0 ? m.sect_noserver : m.sect_console);
@@ -297,11 +310,7 @@ void App::DrawTiles(NVGcontext* vg) {
         if (tool == kCardTool) {
             // the game card: its cover with a card on it and "inserted", not a picture in a bubble
             DrawCardTile(vg, x + 20, y + 16, 52, 52);
-            nvgSave(vg);
-            nvgIntersectScissor(vg, x + 12, y, tile_w - 24, kTileH);
-            ui::Title(vg, x + 20, y + 88, 19, t.text, titles[tool]);
-            nvgRestore(vg);
-            draw::Box(vg, x + 20, y + 104, tile_w - 40, 14, t.muted, subs[tool]);
+            DrawTileWords(vg, x, y, fit, titles[tool], subs[tool]);
             nvgRestore(vg);
             continue;
         }
@@ -333,17 +342,60 @@ void App::DrawTiles(NVGcontext* vg) {
         nvgRestore(vg);
         // Compress games is experimental for 1.0 (1A): its pill beside the picture
         if (tool == kCompressTool) draw::ExperimentalPill(vg, t, bx + bs + 14, by + bs / 2, m.cz_exp_pill, 12);
-        nvgSave(vg);
-        nvgIntersectScissor(vg, x + 12, y, tile_w - 24, kTileH);
-        // a long name (as «Desde el ordenador (MTP)») gets a little smaller instead of being cut
-        const float tw = ui::TextWidth(vg, 19, titles[tool]);
-        ui::Title(vg, x + 20, y + 88, tw > tile_w - 40 ? std::max(15.f, 19 * (tile_w - 40) / tw) : 19.f, t.text, titles[tool]);
-        nvgRestore(vg);
-        draw::Box(vg, x + 20, y + 104, tile_w - 40, 14, t.muted, subs[tool]);
+        DrawTileWords(vg, x, y, fit, titles[tool], subs[tool]);
         nvgRestore(vg);
     }
     std::vector<ui::Hint> hints = {{ui::glyph::A, m.open, HidNpadButton_A}};
     ui::HintBar(vg, t, nullptr, hints, m_hint_rects);
+}
+
+// The title of a tile and the line under it, as they fit (#21). The title a little smaller when it
+// is long (as «Desde el ordenador (MTP)»). The line in two lines at 14, else smaller; when it needs
+// three, the two go up into the room under the picture. Measured only when a text changes.
+App::TileFit App::FitTile(NVGcontext* vg, const char* title, const std::string& sub) {
+    TileFit f;
+    f.title = title;
+    f.sub = sub;
+    const float w = kTileW - 40;
+    const float tw = ui::TextWidth(vg, 19, title);
+    f.title_size = tw > w ? std::max(15.f, 19 * w / tw) : 19.f;
+    if (sub.empty()) return f;
+    const auto lines = [&](float size) {
+        const float one = draw::BoxHeight(vg, w, size, "Ag");
+        return one > 0 ? int(draw::BoxHeight(vg, w, size, sub.c_str()) / one + 0.5f) : 1;
+    };
+    for (const float size : {14.f, 13.f, 12.f}) {
+        if (lines(size) <= 2) {
+            f.sub_size = size;
+            return f;
+        }
+    }
+    // where two lines at 14 end is where the words of a tile end; the title stays under the
+    // picture (its bubble ends at 68)
+    const float bottom = f.sub_y + 2 * draw::BoxHeight(vg, w, 14, "Ag");
+    for (const float size : {12.f, 11.f}) {
+        const float top = bottom - draw::BoxHeight(vg, w, size, sub.c_str());
+        if (top - 16 >= 80) {
+            f.sub_size = size;
+            f.sub_y = top;
+            f.title_y = top - 16;
+            return f;
+        }
+    }
+    // longer still: as high as it goes, and cut by the tile
+    f.sub_size = 11;
+    f.title_y = 80;
+    f.sub_y = 96;
+    return f;
+}
+
+void App::DrawTileWords(NVGcontext* vg, float x, float y, const TileFit& fit, const char* title, const char* sub) {
+    const Theme& t = m_theme;
+    nvgSave(vg);
+    nvgIntersectScissor(vg, x + 12, y, kTileW - 24, kTileH - 6);
+    ui::Title(vg, x + 20, y + fit.title_y, fit.title_size, t.text, title);
+    draw::Box(vg, x + 20, y + fit.sub_y, kTileW - 40, fit.sub_size, t.muted, sub);
+    nvgRestore(vg);
 }
 
 // The pictures of the tiles, drawn in the blue of work: an SD card, a screen, a plug, a shop, a

@@ -542,6 +542,16 @@ private:
     ui::Glide m_glide_prep_focus, m_glide_prep_scroll;
     int m_more_seen = -1; // the screen of More last drawn, to start its entrance
     std::vector<float> m_tile_lift; // how much each tile of More is lifted
+    // how the words of each tile of More fit in it, measured once for each text (a language
+    // changed, the game card in): the size of the title and of the line under it, and where they go
+    struct TileFit {
+        const char* title = nullptr;
+        std::string sub;
+        float title_size = 19, sub_size = 14, title_y = 88, sub_y = 104;
+    };
+    std::vector<TileFit> m_tile_fit;
+    TileFit FitTile(NVGcontext* vg, const char* title, const std::string& sub);
+    void DrawTileWords(NVGcontext* vg, float x, float y, const TileFit& fit, const char* title, const char* sub);
     bool m_screen_off = false, m_lbl = false, m_screen_busy_before = false;
     unsigned m_mods_version = 0;
     int m_mods_game = -1, m_mods_pick = 0, m_mods_side = 0, m_mods_focus = 0;
