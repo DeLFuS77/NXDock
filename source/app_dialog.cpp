@@ -366,6 +366,7 @@ void App::DrawDialog(NVGcontext* vg) {
                                        ? TrT().cr_delete_old
                                        : TrT().cr_delete_all)
                             : m_dialog.kind == DialogKind::PlayRandom ? m.rg_another
+                            : m_dialog.kind == DialogKind::CompressStop ? m.cz_skip_game
                             : m_dialog.kind == DialogKind::Where     ? s.internal
                             : m_dialog.kind == DialogKind::Nand      ? m.nand_sd_button
                             : m_dialog.kind == DialogKind::DlcNeeds  ? m.dn_skip
@@ -582,6 +583,14 @@ int App::DialogExtra(u64& mask) const {
         case DialogKind::CrashReports: mask = HidNpadButton_X; return 2; // delete the old ones (10A of 01/12)
         case DialogKind::SpaceDump:
         case DialogKind::SpaceCard: mask = HidNpadButton_X; return 2; // NSP or NSZ (11A of 01/12)
+        case DialogKind::CompressStop:
+            // only the game at work, while others wait after it (#21)
+            if (CompressCanSkip()) {
+                mask = HidNpadButton_Y;
+                return 2;
+            }
+            mask = 0;
+            return -1;
         case DialogKind::Risk:
             // Nintendo reachable: blocked from here (6A of 01/12)
             if (m_safety && m_safety->NintendoBlocked() == Safety::Answer::No && !m_hosts_check) {
@@ -613,6 +622,11 @@ void App::DialogExtraChosen() {
     }
     if (m_dialog.kind == DialogKind::SpaceDump || m_dialog.kind == DialogKind::SpaceCard) {
         m_dump_nsz = !m_dump_nsz; // the question stays
+        return;
+    }
+    if (m_dialog.kind == DialogKind::CompressStop) {
+        m_dialog = Dialog{};
+        CompressSkipGame();
         return;
     }
     if (m_dialog.kind == DialogKind::Risk) {

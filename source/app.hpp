@@ -399,6 +399,9 @@ private:
     void FollowCompress(const Compressor::View& c);
     void CompressDialogText(std::string& title, std::string& body, std::string& note, std::string& primary);
     void ConfirmCompressDialog();
+    // X, only this game: the game at work stops, its changes undone, and the queue goes on (#21)
+    bool CompressCanSkip() const;
+    void CompressSkipGame();
     std::unique_ptr<Compressor> m_compress;
     Sigpatches m_sigpatches;
     bool m_prodkeys = false; // prod.keys on the SD card, for Compress games
@@ -423,6 +426,7 @@ private:
         double started = 0;     // when it began
         double game_at = 0;     // when the game at work began
         bool stopped = false;   // X: the rest of the queue is dropped
+        unsigned long long skipped = 0; // X, only this game: the game stopped while the queue goes on (#21)
         bool log_new = true;    // its first game empties compress.log, the others add to it
         std::vector<unsigned long long> order; // the games as they ended, done or failed (the summary)
     };

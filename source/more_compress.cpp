@@ -947,7 +947,15 @@ void App::FollowCompress(const Compressor::View& c) {
     std::string name;
     if (m_space) name = CompressName(m_space->Snapshot(), c.app);
     const bool alone = m_compress_round.total <= 1 && m_compress_queue.empty();
-    if (!c.error.empty()) {
+    // stopped alone (#21): it stays as it was, it is not a failure, and it leaves the round
+    const bool skipped = m_compress_round.skipped && m_compress_round.skipped == c.app;
+    if (skipped) m_compress_round.skipped = 0;
+    if (skipped && !c.error.empty()) {
+        char text[300];
+        std::snprintf(text, sizeof(text), m.cz_skipped_fmt, name.c_str());
+        Notice(text);
+        m_compress_round.total = std::max(0, m_compress_round.total - 1);
+    } else if (!c.error.empty()) {
         if (!m_compress_round.stopped) {
             m_compress_round.failed.push_back({c.app, c.error});
             m_compress_round.order.push_back(c.app);
@@ -1425,6 +1433,11 @@ void App::CompressDialogText(std::string& title, std::string& body, std::string&
             const std::string name = m_compress ? CompressName(v, m_compress->Progress().app) : std::string{};
             std::snprintf(text, sizeof(text), m.cz_stop_body_fmt, name.c_str(), int(m_compress_queue.size()));
             body = text;
+            // or only this game, and the queue goes on (#21)
+            if (CompressCanSkip()) {
+                std::snprintf(text, sizeof(text), m.cz_skip_note_fmt, name.c_str());
+                note = text;
+            }
             primary = m.cz_stop;
             break;
         }
@@ -1454,7 +1467,17 @@ void App::CompressDialogText(std::string& title, std::string& body, std::string&
             break;
         default: break;
     }
-    (void)note;
+}
+
+bool App::CompressCanSkip() const {
+    return m_compress && m_compress->Progress().running && !m_compress_queue.empty() && !m_compress_round.stopped;
+}
+
+void App::CompressSkipGame() {
+    // what is at work now: the game could have ended while the question was open
+    if (!CompressCanSkip()) return;
+    m_compress_round.skipped = m_compress->Progress().app;
+    m_compress->Stop();
 }
 
 void App::ConfirmCompressDialog() {
