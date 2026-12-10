@@ -37,6 +37,29 @@ int main() {
     Check(StopsTheGame(UpdateOverGame(optimized, v1)) && !OriginalHelps(UpdateOverGame(optimized, v1)),
           "one in the game stays out: the original does not help");
 
+    // above v0 with Nintendo's signature on its program: as Nintendo made it, not optimized (#21)
+    const BaseGame signed_game{.installed = true, .version = v7, .nintendo = true, .nintendo_read = true};
+    Check(UpdateOverGame(signed_game, v8) == UpdateOver::Fine, "a newer update over a game Nintendo signed above v0 works");
+    Check(!StopsTheGame(UpdateOverGame(signed_game, v8)), "and nothing is said");
+    Check(UpdateOverGame(signed_game, v7) == UpdateOver::InGame, "the same update is in it already");
+    Check(UpdateOverGame(signed_game, v1) == UpdateOver::InGame, "an older update is in it already");
+    Check(!OriginalHelps(UpdateOverGame(signed_game, v1)), "the original does not help with one in it");
+    // read, without the signature: optimized on a computer, as before
+    BaseGame rewritten = signed_game;
+    rewritten.nintendo = false;
+    Check(UpdateOverGame(rewritten, v8) == UpdateOver::Breaks, "without the signature, a newer update still stops it");
+    // the signature never takes the place of a mark of NXDock
+    BaseGame signed_compressed = signed_game;
+    signed_compressed.compressed = true;
+    Check(UpdateOverGame(signed_compressed, v8) == UpdateOver::Breaks, "compressed by NXDock, a newer update stops it");
+    const BaseGame signed_merged{.installed = true, .version = v7, .compressed = true, .merged = true, .recipe = true, .nintendo = true};
+    Check(UpdateOverGame(signed_merged, v8) == UpdateOver::MergedAfter, "merged by NXDock, a newer update is merged after");
+    BaseGame signed_merged_bare = signed_merged;
+    signed_merged_bare.base_bytes = false;
+    Check(UpdateOverGame(signed_merged_bare, v8) == UpdateOver::Breaks, "merged without the bytes of the original, it stops it");
+    // at v0 the signature is not read: as before
+    Check(UpdateOverGame(BaseGame{.installed = true, .nintendo = true}, v1) == UpdateOver::Fine, "a game at v0 takes its update");
+
     // merged by NXDock with its recipe: a newer update is merged right after it is installed (25G)
     const BaseGame merged{.installed = true, .version = v7, .compressed = true, .merged = true, .recipe = true};
     Check(UpdateOverGame(merged, v8) == UpdateOver::MergedAfter, "a newer update over a merged game is merged after");

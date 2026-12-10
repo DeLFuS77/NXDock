@@ -153,6 +153,19 @@ struct GameContents {
 // the most contents read of one key of the database
 constexpr s32 kMaxContents = 64;
 
+// Whether a program has Nintendo's signature (#21): its header passes the check of the fixed key.
+// A program written again has a new header (its sections, their hashes, its size) that no tool can
+// sign: NXDock's compressed and merged games, and the optimized ones of any other tool. Only the
+// header is read (0xC00 bytes), with the header key the console gives.
+bool NintendoProgram(Storage& s, const NcmContentId& program) {
+    keys::Keys k;
+    if (R_FAILED(keys::parse_keys(k, false))) return false;
+    u8 raw[0xC00];
+    nca::Header h;
+    if (R_FAILED(ncmContentStorageReadContentIdFile(&s.cs, raw, sizeof(raw), &program, 0)) || R_FAILED(nca::DecryptHeader(raw, k, h))) return false;
+    return h.content_type == nca::ContentType_Program && R_SUCCEEDED(nca::VerifyFixedKey(h));
+}
+
 bool FindGame(Storage& s, u64 app, GameContents& g) {
     const auto found = KeysOf(&s.db, NcmContentMetaType_Application, app, app, app);
     if (found.empty()) return false;
@@ -2101,12 +2114,19 @@ bool Compressor::StartAnalysis(std::vector<unsigned long long> apps) {
         // compression that failed before keeps its lines)
         nxdock_log_append("sdmc:/switch/NXDock/compress.log");
         log_write("=== the check of %zu games ===\n", apps.size());
-        const auto note = [](unsigned long long app, const GameEstimate& e) {
+        // with an update installed, what the game installed is too (#21): its version, compressed or
+        // merged, whether its program has Nintendo's signature, and the version of the update
+        const auto note = [](unsigned long long app, const GameEstimate& e, const BaseGame* base, unsigned update) {
             static const char* states[] = {"pending", "possible", "worth", "low", "already compressed", "compressed by NXDock", "cannot"};
             static const char* whys[] = {"", "not found", "sparse", "no key (ticket)", "could not be read", "update", "merged when compressed: undo first",
                                           "an official update over it: it does not start"};
-            log_write("[NXDock] %016llX: %s%s%s, %llu MB, saves %.0f %%\n", app, states[int(e.state)], e.why != GameEstimate::Why::None ? ": " : "",
-                      whys[int(e.why)], e.bytes >> 20, e.gain * 100);
+            char game[160] = "";
+            if (base) {
+                std::snprintf(game, sizeof(game), "; game v%u%s%s, Nintendo's signature %s; update v%u", base->version, base->compressed ? ", compressed" : "",
+                              base->merged ? ", merged" : "", !base->nintendo_read ? "not read" : base->nintendo ? "yes" : "no", update);
+            }
+            log_write("[NXDock] %016llX: %s%s%s, %llu MB, saves %.0f %%%s\n", app, states[int(e.state)], e.why != GameEstimate::Why::None ? ": " : "",
+                      whys[int(e.why)], e.bytes >> 20, e.gain * 100, game);
         };
         const auto marks = Marks();
         keys::Keys k;
@@ -2125,18 +2145,21 @@ bool Compressor::StartAnalysis(std::vector<unsigned long long> apps) {
             if (e.state != GameEstimate::State::Pending && e.state != GameEstimate::State::Possible) continue;
             e.state = GameEstimate::State::Unsupported;
             e.why = GameEstimate::Why::NotFound;
-            if (HasUpdate(app)) {
+            const bool has_update = HasUpdate(app);
+            const BaseGame base = has_update ? BaseGameOf(app) : BaseGame{};
+            const unsigned update = has_update ? UpdateVersion(app) : 0;
+            const BaseGame* told = has_update ? &base : nullptr;
+            if (has_update) {
                 // an official update over a game NXDock compressed, or over an optimized one: the
                 // game does not start; it cannot be merged from what is installed (the update reads
                 // the original), so the original goes first, or the update goes. A game NXDock
                 // merged keeps its own way (merged again, or undone and merged again).
-                const BaseGame base = BaseGameOf(app);
-                if (!base.merged && StopsTheGame(UpdateOverGame(base, UpdateVersion(app)))) {
+                if (!base.merged && StopsTheGame(UpdateOverGame(base, update))) {
                     e.why = GameEstimate::Why::Stops;
-                    e.patch = UpdateVersion(app);
+                    e.patch = update;
                     std::lock_guard lock(m_mutex);
                     m_view.games[app] = e;
-                    note(app, e);
+                    note(app, e, told, update);
                     continue;
                 }
             }
@@ -2162,7 +2185,7 @@ bool Compressor::StartAnalysis(std::vector<unsigned long long> apps) {
                 const int r = RomfsSection(h, already, sparse);
                 if (r < 0) {
                     e.why = sparse ? GameEstimate::Why::Sparse : GameEstimate::Why::Read;
-                } else if (HasUpdate(app) && IsMergedGame(app) && !HasRecipe(app)) {
+                } else if (has_update && base.merged && !HasRecipe(app)) {
                     // a newer update over a game merged when Nintendo had compressed it: Undo, then
                     // merge again
                     e.state = GameEstimate::State::Unsupported;
@@ -2175,7 +2198,7 @@ bool Compressor::StartAnalysis(std::vector<unsigned long long> apps) {
                     e.why = GameEstimate::Why::Update;
                     e.merge = true;
                     e.patch = UpdateVersion(app);
-                    e.merged = IsMergedGame(app);
+                    e.merged = base.merged;
                 } else {
                     e.state = GameEstimate::State::Possible;
                     e.why = GameEstimate::Why::None;
@@ -2197,7 +2220,7 @@ bool Compressor::StartAnalysis(std::vector<unsigned long long> apps) {
             }
             std::lock_guard lock(m_mutex);
             m_view.games[app] = e;
-            note(app, e);
+            note(app, e, told, update);
         }
         ncmExit();
         splCryptoExit();
@@ -2268,17 +2291,25 @@ BaseGame BaseGameOf(unsigned long long app) {
         s64 program_size = 0;
         if (R_SUCCEEDED(ncmContentStorageGetSizeFromContentId(&s.cs, &program_size, &g.program))) b.program_size = u64(program_size);
         // compressed while the program NXDock wrote is the one installed
-        const std::string program = Hex(&g.program, sizeof(g.program));
-        std::lock_guard lock(g_marks);
-        for (const auto& m : LoadCompressed(kCompressedList)) {
-            if (m.app_id == app && m.program == program) b.compressed = true;
+        {
+            const std::string program = Hex(&g.program, sizeof(g.program));
+            std::lock_guard lock(g_marks);
+            for (const auto& m : LoadCompressed(kCompressedList)) {
+                if (m.app_id == app && m.program == program) b.compressed = true;
+            }
+        }
+        // above v0 without the mark of NXDock: optimized by a tool, or as Nintendo made it (#21)
+        if (b.version > 0 && !b.compressed) {
+            b.nintendo_read = true;
+            b.nintendo = NintendoProgram(s, g.program);
         }
         break;
     }
     ncmExit();
     // a merged game is an Application at the version of its update: the original installed again
-    // by another installer leaves the files of the merge behind, and is not one
-    b.merged = b.version > 0 && IsMergedGame(app);
+    // by another installer leaves the files of the merge behind, and is not one; nor is a program
+    // with Nintendo's signature
+    b.merged = b.version > 0 && !b.nintendo && IsMergedGame(app);
     b.recipe = b.merged && HasRecipe(app);
     // the bytes of the original not in the merged game: the spare beside it, or the library
     if (b.merged) b.base_bytes = Exists(SparePath(app)) || Config::Load().Linked();
