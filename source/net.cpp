@@ -6,6 +6,8 @@
 
 #include <curl/curl.h>
 
+#include <mutex>
+
 namespace nxdock::net {
 namespace {
 
@@ -62,16 +64,29 @@ int ReceiveBuffer() {
     return g_rx_max;
 }
 
-Boost::Boost() {
-    appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad);
-    appletSetAutoSleepDisabled(true);
-    appletSetMediaPlaybackState(true); // the screen does not dim during a long transfer
+namespace {
+std::mutex g_awake_mutex;
+int g_awake = 0;
+} // namespace
+
+Awake::Awake() {
+    std::lock_guard lock(g_awake_mutex);
+    if (g_awake++ == 0) {
+        appletSetAutoSleepDisabled(true);
+        appletSetMediaPlaybackState(true); // the screen does not dim during a long transfer
+    }
 }
 
-Boost::~Boost() {
-    appletSetMediaPlaybackState(false);
-    appletSetAutoSleepDisabled(false);
-    appletSetCpuBoostMode(ApmCpuBoostMode_Normal);
+Awake::~Awake() {
+    std::lock_guard lock(g_awake_mutex);
+    if (--g_awake == 0) {
+        appletSetMediaPlaybackState(false);
+        appletSetAutoSleepDisabled(false);
+    }
 }
+
+Boost::Boost() { appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad); }
+
+Boost::~Boost() { appletSetCpuBoostMode(ApmCpuBoostMode_Normal); }
 
 } // namespace nxdock::net

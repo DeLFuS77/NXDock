@@ -13,6 +13,7 @@
 #include "i18n_more.hpp"
 #include "log.hpp"
 #include "mtp_pipe.hpp"
+#include "net.hpp"
 #include "mtp_session_files.hpp"
 #include "stream_head.hpp"
 #include "ui/progress_box.hpp"
@@ -22,6 +23,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #include "mtp_storage.hpp"
@@ -369,6 +371,8 @@ private:
 
 std::thread g_thread;
 std::atomic<bool> g_running{false};
+// the console stays awake while MTP runs, without the fast CPU (#21)
+std::optional<net::Awake> g_awake;
 mtp::UsbTransport* g_usb = nullptr;
 bool g_ncm = false;
 
@@ -401,6 +405,7 @@ bool MtpStart(std::function<bool(InstallJob)> enqueue, std::function<bool()> que
                                              [](const std::string& path, uint64_t size) { return fileops::OpenOut(path, size, true); }),
     };
     MtpAddMore(storages, units); // the read-only folders of 8A
+    g_awake.emplace();
     g_running = true;
     {
         std::lock_guard lock(g_mutex);
@@ -445,6 +450,7 @@ void MtpStop() {
         ncmExit();
         g_ncm = false;
     }
+    g_awake.reset();
 }
 
 MtpView MtpSnapshot() {

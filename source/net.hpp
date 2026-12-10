@@ -18,6 +18,17 @@ void Exit();
 // The largest TCP receive buffer asked for in this mode.
 int ReceiveBuffer();
 
+// Keeps the console awake, without sleep and without dimming, while one is held. They are
+// counted: the console may sleep again only once the last one goes, so an install that ends does
+// not let it sleep while MTP or a copy still runs (#21).
+class Awake {
+public:
+    Awake();
+    ~Awake();
+    Awake(const Awake&) = delete;
+    Awake& operator=(const Awake&) = delete;
+};
+
 // Keeps the CPU at its fast clock and the console awake while a transfer runs.
 class Boost {
 public:
@@ -25,6 +36,9 @@ public:
     ~Boost();
     Boost(const Boost&) = delete;
     Boost& operator=(const Boost&) = delete;
+
+private:
+    Awake m_awake;
 };
 
 } // namespace nxdock::net
