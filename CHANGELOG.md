@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.2
+
+### New
+
+- Compress games can skip only the game at work and go on with the queue: X with games waiting has a third choice, "Only this game". Thanks to @gosseux for asking (#21)
+- The console no longer goes to sleep or dims while MTP runs. Thanks to @gosseux (#21)
+
+### Fixes
+
+- A game whose installed program is the one Nintendo made, at a version above 0, is no longer refused in Compress games, nor its update at install, with "Does not start with its update". Thanks to @gosseux for reporting it (#21)
+- Compress games shows "Saved on this game", from 0 for each game, instead of a figure that kept growing over the round; the total of the round stays below it (#21)
+- The tiles of More fit their texts in every language (#21)
+
 ## 1.0.1
 
 ### New
