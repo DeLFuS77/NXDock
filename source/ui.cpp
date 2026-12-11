@@ -682,7 +682,7 @@ float TopBar(NVGcontext* vg, const Theme& t, int tab, int queue_count, HitRect t
     constexpr float kPad = 48; // the icon, the gap after it and the ends of the light
     const auto row = [&](float size) {
         float w = 0;
-        for (int i = 0; i < 6; i++) w += TextWidth(vg, size, tabs[i]) + kPad + 4 + ((i == 2 && queue_count > 0) ? 32.f : 0.f);
+        for (int i = 0; i < 6; i++) w += TextWidth(vg, size, tabs[i]) + kPad + 4;
         return w;
     };
     // the card and the internal memory (#20): the most of them that fits with every tab named,
@@ -728,8 +728,7 @@ float TopBar(NVGcontext* vg, const Theme& t, int tab, int queue_count, HitRect t
     for (int i = 0; i < 6; i++) {
         const bool named = i == tab || !compact;
         const float tw = named ? TextWidth(vg, size, tabs[i]) : 0.f;
-        const float badge = (i == 2 && queue_count > 0) ? 32.f : 0.f;
-        box[i] = {x, named ? tw + kPad + badge : 46 + badge, tw, named};
+        box[i] = {x, named ? tw + kPad : 46.f, tw, named};
         tabs_out[i] = {x - 2, 0, box[i].w + 4, 72, 0};
         x += box[i].w + 4;
     }
@@ -761,11 +760,15 @@ float TopBar(NVGcontext* vg, const Theme& t, int tab, int queue_count, HitRect t
         TabIcon(vg, i, b.x + (b.named ? 22 : 23), 36, on ? t.work : t.muted);
         if (b.named) Text(vg, b.x + 38, 36, size, on ? t.text : t.muted, tabs[i]);
         if (i == 2 && queue_count > 0) {
+            // the number of tasks on the corner of the icon: it takes no room of its own, so the
+            // free space of the card and of the internal memory still fit beside the tabs (#21)
             char n[12];
-            std::snprintf(n, sizeof(n), "%d", queue_count);
-            const float bx = b.named ? b.x + 38 + b.tw + 8 : b.x + 40;
-            FillRound(vg, bx, 26, 24, 20, 10, t.work);
-            Text(vg, bx + 12, 36, 13, t.on_work, n, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            std::snprintf(n, sizeof(n), "%d", std::min(queue_count, 99));
+            const float cx = b.x + (b.named ? 22 : 23) + 10;
+            const float bw = std::max(16.f, TextWidth(vg, 11, n) + 8);
+            FillRound(vg, cx - bw / 2 - 1.5f, 16.5f, bw + 3, 19, 9.5f, t.bg);
+            FillRound(vg, cx - bw / 2, 18, bw, 16, 8, t.work);
+            Text(vg, cx, 26, 11, t.on_work, n, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         }
     }
     Text(vg, x + 8, 37, 22, t.muted, glyph::R, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
