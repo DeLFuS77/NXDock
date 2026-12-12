@@ -37,6 +37,9 @@ constexpr int kCompressTool = 10;
 // get this console ready from another one (P3 of 01/12)
 constexpr int kPrepareTool = 11;
 constexpr int kOrder[kTiles] = {0, 1, 2, 3, 4, 5, kCompressTool, 8, 6, 7, kPrepareTool};
+// the place of the tile of MTP (tool 1), which X opens from any tile (#19)
+constexpr int kMtpPlace = 1;
+static_assert(kOrder[kMtpPlace] == 1);
 constexpr float kTileGap = 18, kTileH = 148, kRowGap = 14;
 constexpr float kTileW = (kWidth - 96 - float(kCols - 1) * kTileGap) / float(kCols);
 constexpr float kSideW = 250;
@@ -345,7 +348,8 @@ void App::DrawTiles(NVGcontext* vg) {
         DrawTileWords(vg, x, y, fit, titles[tool], subs[tool]);
         nvgRestore(vg);
     }
-    std::vector<ui::Hint> hints = {{ui::glyph::A, m.open, HidNpadButton_A}};
+    // X opens MTP from any tile (#19)
+    std::vector<ui::Hint> hints = {{ui::glyph::X, "MTP", HidNpadButton_X}, {ui::glyph::A, m.open, HidNpadButton_A}};
     ui::HintBar(vg, t, nullptr, hints, m_hint_rects);
 }
 
@@ -576,6 +580,7 @@ void App::UpdateTiles(u64 down, u64 held) {
     if (Repeat(down, held, HidNpadButton_AnyUp) && row > 0) m_tile = PlaceAt(row - 1, col, tiles);
     if (Repeat(down, held, HidNpadButton_AnyDown) && row + 1 < Rows(tiles)) m_tile = PlaceAt(row + 1, col, tiles);
     if (down & HidNpadButton_A) OpenMoreTile(m_tile);
+    else if (down & HidNpadButton_X) OpenMoreTile(kMtpPlace); // a shortcut to MTP (#19)
 }
 
 // ---- the SD card and USB disks (4A) ----

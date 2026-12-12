@@ -313,6 +313,11 @@ void App::UpdateLibrary(u64 down, u64 held) {
         m_shop_cached = -1;
         return;
     }
+    if ((down & HidNpadButton_B) && LibraryStuck()) {
+        // no games and none coming: B leaves NXDock (#19)
+        LeaveNxdock();
+        return;
+    }
     if (m_shop_active && (down & (HidNpadButton_ZL | HidNpadButton_ZR)) && !m_shops.empty()) {
         // ZL and ZR: the shop before or after
         const int n = int(m_shops.size());
@@ -383,6 +388,21 @@ void App::UpdateLibrary(u64 down, u64 held) {
         } else {
             m_tab = Tab::Queue;
         }
+    }
+}
+
+bool App::LibraryStuck() const {
+    if (!m_games.empty() || m_shop_active) return false;
+    const Catalog::State state = m_catalog.GetState();
+    return (m_wifi == -1 && state != Catalog::State::Loading) || state == Catalog::State::Ready ||
+           state == Catalog::State::Failed;
+}
+
+void App::LeaveNxdock() {
+    if (m_queue && m_queue->Busy()) {
+        OpenDialog(DialogKind::Quit); // what installs would stop: ask first
+    } else {
+        m_quit = true;
     }
 }
 
@@ -639,9 +659,10 @@ void App::DrawLibrary(NVGcontext* vg) {
             nvgFillColor(vg, t.muted);
             nvgTextBox(vg, kWidth / 2 - 330, 330, 660, m.lb_empty, nullptr);
             nvgRestore(vg);
-            ui::HintBar(vg, t, where.c_str(), {{ui::glyph::X, m.lb_reload, HidNpadButton_X}},
+            // B leaves NXDock here (#19)
+            ui::HintBar(vg, t, where.c_str(),
+                        {{ui::glyph::X, m.lb_reload, HidNpadButton_X}, {ui::glyph::B, m.quit_go, HidNpadButton_B}},
                         m_hint_rects);
-            HomeToLeave(vg);
             return;
         }
         if (state == Catalog::State::Failed) {
@@ -649,9 +670,9 @@ void App::DrawLibrary(NVGcontext* vg) {
             const std::string error = m_catalog.Error();
             const float cw = 700, ch = ErrorCard(vg, t, 0, 0, cw, error, false);
             ErrorCard(vg, t, (kWidth - cw) / 2, std::max(96.f, 360 - ch / 2), cw, error, true);
-            ui::HintBar(vg, t, where.c_str(), {{ui::glyph::X, s.retry, HidNpadButton_X}},
+            ui::HintBar(vg, t, where.c_str(),
+                        {{ui::glyph::X, s.retry, HidNpadButton_X}, {ui::glyph::B, TrM().quit_go, HidNpadButton_B}},
                         m_hint_rects);
-            HomeToLeave(vg);
         } else {
             // the shape of the library while it comes, a light running over it (14A); below, how far
             // a large library is in preparing its catalog the first time

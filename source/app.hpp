@@ -904,6 +904,11 @@ private:
     float RowComesIn(NVGcontext* vg, double at, int row, float alpha);
     // the line that says NXDock is left with the HOME button
     void HomeToLeave(NVGcontext* vg);
+    // The Library shows no games and nothing is coming: no network, an error, or an empty
+    // library. B leaves NXDock there (#19).
+    bool LibraryStuck() const;
+    // Leaves NXDock, asking first while something installs.
+    void LeaveNxdock();
     void CoverLoading(NVGcontext* vg, float x, float y, float size, const std::string& path);
     void CheckWifi();
     void DrawWifiCard(NVGcontext* vg);
