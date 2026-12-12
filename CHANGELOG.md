@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- With no network, B leaves NXDock again from the Library, as its hint says. Thanks to @gosseux for reporting it (#19)
+
 ## 1.0.4
 
 ### New
