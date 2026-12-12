@@ -412,6 +412,79 @@ Result RegisterAs(NcmContentStorage& cs, const NcmContentId& id, const NcmPlaceH
     return sphaira::ncm::Register(&cs, &id, &ph);
 }
 
+// The key of an NCA NXDock writes, kept in the NCA itself, as in an NCA made without a ticket: its
+// title key in the key area, encrypted with the key area key of its key generation, and no rights
+// ID. The game then needs no ticket to start, so a ticket that is missing or not taken cannot make
+// the system ask to check it online (the notice to turn off airplane mode, #21). A header with no
+// rights ID is left as it is. False when prod.keys has no key area key for its generation.
+bool KeyIntoNca(nca::Header& h, const keys::Keys& k, const keys::KeyEntry& title_key) {
+    if (!sphaira::es::IsRightsIdValid(h.rights_id)) return true;
+    const u8 gen = h.GetKeyGeneration();
+    nca::Header out = h;
+    std::memset(out.key_area, 0, sizeof(out.key_area));
+    std::memcpy(&out.key_area[0x2], title_key.key, sizeof(title_key.key));
+    if (const Result rc = nca::EncryptKeak(k, out, gen); R_FAILED(rc)) {
+        log_write("[NXDock] the key area key of generation %u is not in prod.keys, 0x%X\n", unsigned(gen), rc);
+        return false;
+    }
+    std::memset(&out.rights_id, 0, sizeof(out.rights_id));
+    // read back as the console will: the key area opened again must give the title key
+    nca::Header check = out;
+    keys::KeyEntry again;
+    if (R_FAILED(nca::GetDecryptedTitleKey(check, k, again)) || std::memcmp(again.key, title_key.key, sizeof(again.key)) != 0) {
+        log_write("[NXDock] the key put into the NCA does not read back\n");
+        return false;
+    }
+    h = out;
+    return true;
+}
+
+// A content a merged game keeps as it is (its Control, its manual, its legal information), with its
+// key put into its NCA (KeyIntoNca): the same bytes under the new header, registered under their
+// new SHA-256, and `c` changed to it. `made` true when a new content was registered, to be removed
+// if the merge goes back. One with no rights ID is left as it is.
+bool KeptKeyIntoNca(Storage& s, const keys::Keys& k, mergemeta::Content& c, NcmContentId& made_id, bool& made, const std::atomic<bool>& stop) {
+    made = false;
+    NcmContentId old{};
+    std::memcpy(&old, c.id.data(), sizeof(old));
+    s64 size = 0;
+    u8 raw[0xC00];
+    nca::Header h;
+    if (R_FAILED(ncmContentStorageGetSizeFromContentId(&s.cs, &size, &old)) || size <= s64(sizeof(raw)) ||
+        R_FAILED(ncmContentStorageReadContentIdFile(&s.cs, raw, sizeof(raw), &old, 0)) || R_FAILED(nca::DecryptHeader(raw, k, h))) {
+        // one the record lists that is not there or cannot be read: left as it is, as before
+        log_write("[NXDock] a content listed is not there or cannot be read: left as it is\n");
+        return true;
+    }
+    if (!sphaira::es::IsRightsIdValid(h.rights_id)) return true;
+    nca::Header copy = h;
+    keys::KeyEntry key;
+    if (R_FAILED(nca::GetDecryptedTitleKey(copy, k, key)) || !KeyIntoNca(h, k, key)) return false;
+    u8 enc[0xC00];
+    sphaira::crypto::cryptoAes128Xts(&h, enc, k.header_key, 0, 0x200, sizeof(enc), true);
+    NcmPlaceHolderId ph{};
+    if (!HasRoom(s.cs, u64(size)) || R_FAILED(ncmContentStorageGeneratePlaceHolderId(&s.cs, &ph)) ||
+        R_FAILED(ncmContentStorageCreatePlaceHolder(&s.cs, &old, &ph, size))) {
+        return false;
+    }
+    Writer w(s.cs, ph);
+    std::vector<u8> buf;
+    Result rc = w.Write(enc, sizeof(enc));
+    if (R_SUCCEEDED(rc)) rc = CopyRaw(s.cs, old, w, sizeof(enc), u64(size), buf);
+    if (R_SUCCEEDED(rc)) rc = w.Flush();
+    u8 hash[32];
+    w.Hash(hash);
+    std::memcpy(&made_id, hash, sizeof(made_id));
+    if (stop || R_FAILED(rc) || w.At() != u64(size) || R_FAILED(rc = RegisterAs(s.cs, made_id, ph))) {
+        ncmContentStorageDeletePlaceHolder(&s.cs, &ph);
+        return false;
+    }
+    made = true;
+    std::memcpy(c.id.data(), &made_id, 16);
+    std::memcpy(c.hash.data(), hash, 32);
+    return true;
+}
+
 // One pass (4A): a part of the new NCA written apart into the placeholder, with the SHA-256 of
 // what was handed to the card.
 struct WrittenPart {
@@ -753,7 +826,16 @@ bool OpenMerger(Storage& s, const keys::Keys& k, const Pair& p, Opened& o, merge
     else in.base = SectionOf(s.cs, p.base_program, o.base_h, bi, o.base_key.key, "base");
     in.update = SectionOf(s.cs, p.patch_program, o.patch_h, ui, o.patch_key.key);
     in.update_index = ui;
-    in.update_header.assign(reinterpret_cast<const u8*>(&o.patch_h), reinterpret_cast<const u8*>(&o.patch_h) + 0xC00);
+    // the merged program keeps its key in its own header, with no rights ID (#21): it needs no
+    // ticket. o.patch_h stays as it is, as the update is still read with it.
+    nca::Header uh = o.patch_h;
+    log_write("[NXDock] merge %016llX: update program %s rights ID, key generation %u\n", (unsigned long long)p.base.id,
+              sphaira::es::IsRightsIdValid(o.patch_h.rights_id) ? "with a" : "with no", unsigned(o.patch_h.GetKeyGeneration()));
+    if (!KeyIntoNca(uh, k, o.patch_key)) {
+        why = GameEstimate::Why::Key;
+        return false;
+    }
+    in.update_header.assign(reinterpret_cast<const u8*>(&uh), reinterpret_cast<const u8*>(&uh) + 0xC00);
     in.update_raw = NcaReader(s.cs, p.patch_program);
     in.hash = Sha256;
     const u8* header_key = k.header_key;
@@ -1136,6 +1218,26 @@ void MergeOne(Storage& s, u64 app, const keys::Keys& k, const Pair& p, const std
             drop_ph();
             return failed("merging the CNMT");
         }
+        // the contents it keeps as they are (Control, manual, legal information) keep their key in
+        // their own header too (#21): the merged game needs no ticket at all. Registered next to the
+        // old ones, and removed if the merge goes back.
+        std::vector<NcmContentId> kept_new;
+        const auto drop_kept = [&] {
+            for (const auto& id : kept_new) sphaira::ncm::Delete(&s.cs, &id);
+            kept_new.clear();
+        };
+        for (auto& c : mc.contents) {
+            if (c.type == mergemeta::kContentProgram || c.type == mergemeta::kContentMeta) continue;
+            NcmContentId made_id{};
+            bool made = false;
+            if (!KeptKeyIntoNca(s, k, c, made_id, made, stop)) {
+                drop_kept();
+                drop_ph();
+                return failed("putting the key of a kept content into its NCA");
+            }
+            if (made) kept_new.push_back(made_id);
+        }
+        if (!kept_new.empty()) log_write("[NXDock] merge %016llX: %zu kept contents with their key in the NCA\n", (unsigned long long)app, kept_new.size());
         // no more of the system than the record of the update installed asks: an installer may
         // have lowered it so this console starts the game
         {
@@ -1146,6 +1248,7 @@ void MergeOne(Storage& s, u64 app, const keys::Keys& k, const Pair& p, const std
             }
         }
         if (!mergemeta::MetaNca(reinterpret_cast<const u8*>(&bmh), mc, Sha256, mheader, msection)) {
+            drop_kept();
             drop_ph();
             return failed("making the meta NCA");
         }
@@ -1164,6 +1267,7 @@ void MergeOne(Storage& s, u64 app, const keys::Keys& k, const Pair& p, const std
         NcmContentId new_meta{};
         NcmPlaceHolderId mph{};
         if (R_FAILED(rc = PutContent(s.cs, meta_nca, new_meta, mph))) {
+            drop_kept();
             drop_ph();
             return failed("writing the meta NCA", rc);
         }
@@ -1171,6 +1275,7 @@ void MergeOne(Storage& s, u64 app, const keys::Keys& k, const Pair& p, const std
         // 2. both registered, next to the old contents
         if (R_FAILED(rc = RegisterAs(s.cs, new_program, ph))) {
             ncmContentStorageDeletePlaceHolder(&s.cs, &mph);
+            drop_kept();
             drop_ph();
             return failed("registering the program", rc);
         }
@@ -1178,11 +1283,13 @@ void MergeOne(Storage& s, u64 app, const keys::Keys& k, const Pair& p, const std
         if (R_FAILED(rc = RegisterAs(s.cs, new_meta, mph))) {
             ncmContentStorageDeletePlaceHolder(&s.cs, &mph);
             sphaira::ncm::Delete(&s.cs, &new_program);
+            drop_kept();
             return failed("registering the meta", rc);
         }
         const auto remove_new = [&] {
             sphaira::ncm::Delete(&s.cs, &new_program);
             sphaira::ncm::Delete(&s.cs, &new_meta);
+            drop_kept();
         };
 
         // 3. the database and the record: the one Application of the version of the update. What
@@ -1557,6 +1664,15 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
     const u64 new_size = u64(s64(h.size) + shift);
     nh.size = new_size;
     g_meter.exact = new_size;
+    // its key in its own header, with no rights ID (#21), as a merged game has it
+    log_write("[NXDock] compress %016llX: %s rights ID, key generation %u\n", (unsigned long long)g.key.id,
+              sphaira::es::IsRightsIdValid(h.rights_id) ? "with a" : "with no", unsigned(h.GetKeyGeneration()));
+    if (!KeyIntoNca(nh, k, key)) {
+        stream.reset();
+        drop_once();
+        error = k.from_file ? Packed(m.cz_failed_t, m.cz_failed_d) : Packed(m.cz_keys_t, m.cz_keys_d);
+        return;
+    }
     u8 enc_header[0xC00];
     sphaira::crypto::cryptoAes128Xts(&nh, enc_header, k.header_key, 0, 0x200, sizeof(nh), true);
 
@@ -1774,6 +1890,13 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
     NcmContentId new_meta{};
     NcmPlaceHolderId mph{};
     s64 meta_size = 0;
+    // the other contents of the title (Control, manual, legal information) with their key put
+    // into their own NCA too (#21): old and new, registered next to the old ones
+    std::vector<std::pair<NcmContentId, NcmContentId>> swapped;
+    const auto drop_swapped = [&] {
+        for (const auto& [old_id, new_id] : swapped) sphaira::ncm::Delete(&s.cs, &new_id);
+        swapped.clear();
+    };
     if (g.has_meta) {
     if (R_FAILED(rc = ncmContentStorageGetSizeFromContentId(&s.cs, &meta_size, &g.meta)) || meta_size <= 0xC00 || meta_size > 16 * 1024 * 1024) {
         return fail(rc);
@@ -1808,6 +1931,38 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
                    new_size, [](const u8* d, size_t n, u8 out[32]) { sha256CalculateHash(out, d, n); }, master, mergemeta::kFirmware12)) {
         return fail(Result(0));
     }
+    {
+        std::vector<u8> r0(0x10000);
+        u64 r0_size = 0;
+        if (R_FAILED(rc = ncmContentMetaDatabaseGet(&s.db, &g.key, &r0_size, r0.data(), r0.size())) || r0_size < 8) return fail(rc);
+        const u16 ext0 = u16(r0[0] | r0[1] << 8), count0 = u16(r0[2] | r0[3] << 8);
+        for (u16 c = 0; c < count0; c++) {
+            const size_t at = 8 + ext0 + size_t(c) * sizeof(NcmContentInfo);
+            if (at + sizeof(NcmContentInfo) > r0_size) break;
+            NcmContentInfo ci;
+            std::memcpy(&ci, r0.data() + at, sizeof(ci));
+            if (!std::memcmp(&ci.content_id, &g.program, sizeof(ci.content_id)) || !std::memcmp(&ci.content_id, &g.meta, sizeof(ci.content_id))) continue;
+            mergemeta::Content kept{};
+            std::memcpy(kept.id.data(), &ci.content_id, 16);
+            NcmContentId made_id{};
+            bool made = false;
+            if (!KeptKeyIntoNca(s, k, kept, made_id, made, stop)) {
+                drop_swapped();
+                log_write("[NXDock] %016llX: the key of a content could not be put into its NCA\n", (unsigned long long)g.key.id);
+                return fail(Result(0));
+            }
+            if (!made) continue;
+            swapped.push_back({ci.content_id, made_id});
+            u64 size = 0;
+            ncmContentInfoSizeToU64(&ci, &size);
+            if (!PatchCnmt(section, layers, reinterpret_cast<const u8*>(&ci.content_id), kept.id.data(), kept.hash.data(), size,
+                           [](const u8* d, size_t n, u8 out[32]) { sha256CalculateHash(out, d, n); }, master, mergemeta::kFirmware12)) {
+                drop_swapped();
+                return fail(Result(0));
+            }
+        }
+        if (!swapped.empty()) log_write("[NXDock] %016llX: %zu other contents with their key in the NCA\n", (unsigned long long)g.key.id, swapped.size());
+    }
     std::memcpy(mfh.hash_data.hierarchical_sha256_data.master_hash, master, 32);
     sha256CalculateHash(mh.fs_header_hash[0].sha256, &mfh, sizeof(mfh));
     {
@@ -1826,6 +1981,7 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
         R_FAILED(rc = ncmContentStorageCreatePlaceHolder(&s.cs, &g.meta, &mph, meta_size)) ||
         R_FAILED(rc = ncmContentStorageWritePlaceHolder(&s.cs, &mph, 0, mn.data(), mn.size()))) {
         ncmContentStorageDeletePlaceHolder(&s.cs, &mph);
+        drop_swapped();
         return fail(rc);
     }
     }
@@ -1833,11 +1989,13 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
     // 6. both registered, then the record of the game; only then the old ones go
     if (R_FAILED(rc = RegisterAs(s.cs, new_program, ph))) {
         ncmContentStorageDeletePlaceHolder(&s.cs, &mph);
+        drop_swapped();
         return fail(rc);
     }
     keep_ph = true;
     const auto undo = [&] {
         sphaira::ncm::Delete(&s.cs, &new_program);
+        drop_swapped();
         if (g.has_meta) {
             sphaira::ncm::Delete(&s.cs, &new_meta);
             ncmContentStorageDeletePlaceHolder(&s.cs, &mph);
@@ -1880,6 +2038,10 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
         } else if (g.has_meta && !std::memcmp(&ci.content_id, &g.meta, sizeof(ci.content_id))) {
             ci.content_id = new_meta;
             ncmU64ToContentInfoSize(u64(meta_size), &ci);
+        } else {
+            for (const auto& [old_id, new_id] : swapped) {
+                if (!std::memcmp(&ci.content_id, &old_id, sizeof(old_id))) ci.content_id = new_id;
+            }
         }
         std::memcpy(rec.data() + at, &ci, sizeof(ci));
     }
@@ -1917,6 +2079,10 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
             } else if (g.has_meta && !std::memcmp(&ci.content_id, &new_meta, sizeof(ci.content_id))) {
                 ci.content_id = g.meta;
                 ncmU64ToContentInfoSize(u64(meta_size), &ci);
+            } else {
+                for (const auto& [old_id, new_id] : swapped) {
+                    if (!std::memcmp(&ci.content_id, &new_id, sizeof(new_id))) ci.content_id = old_id;
+                }
             }
             std::memcpy(old.data() + at, &ci, sizeof(ci));
         }
@@ -1928,6 +2094,7 @@ void CompressNca(Storage& s, const keys::Keys& k, GameContents& g, const std::at
     }
     sphaira::ncm::Delete(&s.cs, &g.program);
     if (g.has_meta) sphaira::ncm::Delete(&s.cs, &g.meta);
+    for (const auto& [old_id, new_id] : swapped) sphaira::ncm::Delete(&s.cs, &old_id);
     saved = u64(g.program_size) - new_size;
     out = new_program;
     log_write("[NXDock] compressed %016llX: %llu bytes saved\n", (unsigned long long)g.key.id, (unsigned long long)saved);
