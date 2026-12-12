@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- X opens MTP from any tile of More. Thanks to @gosseux for asking (#19)
+- With no network, an error or an empty library, B leaves NXDock from the Library; it asks first while something installs. Thanks to @gosseux (#19)
+
 ## 1.0.3
 
 ### Fixes

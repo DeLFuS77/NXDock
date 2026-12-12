@@ -684,9 +684,14 @@ void App::DrawNoNetwork(NVGcontext* vg, const char* retry) {
     nvgFillColor(vg, t.muted);
     nvgTextBox(vg, cx - 330, cy + 100, 660, m.wf_none_hint, nullptr);
     nvgRestore(vg);
-    ui::HintBar(vg, t, nullptr, {{ui::glyph::X, retry, HidNpadButton_X}},
-                m_hint_rects);
-    HomeToLeave(vg);
+    if (m_tab == Tab::Library) {
+        // in the Library, B leaves NXDock (#19)
+        ui::HintBar(vg, t, nullptr, {{ui::glyph::X, retry, HidNpadButton_X}, {ui::glyph::B, m.quit_go, HidNpadButton_B}},
+                    m_hint_rects);
+    } else {
+        ui::HintBar(vg, t, nullptr, {{ui::glyph::X, retry, HidNpadButton_X}}, m_hint_rects);
+        HomeToLeave(vg);
+    }
 }
 
 void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
