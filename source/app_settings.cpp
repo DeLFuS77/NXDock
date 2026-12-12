@@ -385,6 +385,11 @@ void App::ActivatePairRow(int row, const Link::View& v) {
 }
 
 void App::UpdatePairing(u64 down, u64 held, const Link::View& v) {
+    if ((down & HidNpadButton_B) && m_wifi == -1 && v.state != Link::State::Waiting) {
+        // no network, before any library is linked: B leaves NXDock, as its hint says (#19)
+        LeaveNxdock();
+        return;
+    }
     const int rows = int(v.found.size()) + 1; // the apps found and "Type the address"
     const u64 up = HidNpadButton_AnyUp, dn = HidNpadButton_AnyDown;
     if (Repeat(down, held, up) && m_pair_focus > 0) m_pair_focus--;
@@ -684,8 +689,8 @@ void App::DrawNoNetwork(NVGcontext* vg, const char* retry) {
     nvgFillColor(vg, t.muted);
     nvgTextBox(vg, cx - 330, cy + 100, 660, m.wf_none_hint, nullptr);
     nvgRestore(vg);
-    if (m_tab == Tab::Library) {
-        // in the Library, B leaves NXDock (#19)
+    if (m_tab == Tab::Library && !m_wizard) {
+        // in the Library, B leaves NXDock (#19); in the first steps, B goes a step back
         ui::HintBar(vg, t, nullptr, {{ui::glyph::X, retry, HidNpadButton_X}, {ui::glyph::B, m.quit_go, HidNpadButton_B}},
                     m_hint_rects);
     } else {
