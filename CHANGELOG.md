@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.3
+
+### Fixes
+
+- Games compressed or merged no longer need a ticket: the key goes inside their NCAs, so the system does not ask to check the license online. Thanks to @gosseux for reporting it (#21)
+- Before compressing, the notes no longer say it can always be undone: Undo and Repair need the game in the Switch Library Manager Web library (#21)
+- The free space of the SD card and of the internal memory fit together at the top with tasks in the queue: the number of tasks goes on the corner of the Queue icon. Thanks to @gosseux (#21)
+
 ## 1.0.2
 
 ### New

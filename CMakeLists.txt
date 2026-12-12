@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.13)
 
-project(NXDock VERSION 1.0.2 LANGUAGES C CXX)
+project(NXDock VERSION 1.0.3 LANGUAGES C CXX)
 # A beta or a release candidate adds its number to the version (0.9.0-beta.1, 1.0.0-rc.1); empty
 # for a version. The tag of a release is
 # the whole of it.
