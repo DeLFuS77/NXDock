@@ -678,6 +678,8 @@ App::Fill App::DialogMoreText(DialogContent& dc) {
         case DialogKind::SpaceDump:
             SpaceDialogText(dc.title, dc.body, dc.primary);
             DumpDestLines(dc); // where it goes and the format (11A of 01/12)
+            // its only ticket is personal: the dump starts only on this console (C of 13/12)
+            if (m_dialog.kind == DialogKind::SpaceDump && m_dialog.personal) dc.warn = TrM().dm_personal;
             break;
         case DialogKind::ShopRemove: {
             const More& m = TrM();

@@ -93,7 +93,7 @@ private:
                          OpenBubble, QuickRow, QuickBack, StyleCard,
                          FilesMenuRow, FilesMenuBack, FilesView, FilesAfter, ConsoleMissing, MtpUnit, VaultKind, VaultMenuRow, VaultMark, VaultCopyMark,
                          ActRow, ActBack, ActMore, DialogTick, ConsoleButton, ConsoleOrphans, ConsoleHidden, DialogTickExtra, RemoveStop, TicketRow,
-                         NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote };
+                         NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote, WakeButton, WakeRetry };
     struct Hit {
         ui::HitRect rect;
         HitKind kind;
@@ -650,6 +650,22 @@ private:
     void DrawPairing(NVGcontext* vg, const Link::View& v);
     // Without network: said in large, in place of what needs it (the pairing, the library).
     void DrawNoNetwork(NVGcontext* vg, const char* retry);
+    // Waking the computer of the library (app_wake.cpp): when its card shows, starting it, each
+    // frame while it waits, the keys of the card, the card.
+    bool WakeForLink(Link::State state) const;
+    bool WakeForLibrary();
+    void StartWake();
+    void StepWake();
+    bool UpdateWake(u64 down, bool library);
+    void DrawWake(NVGcontext* vg, bool library);
+    std::string m_wake_mac;      // the MAC address the app told (Config::wake), empty when none
+    double m_wake_at = -1;       // when waking started; -1 when not waking
+    double m_wake_retry_at = 0;  // when the library is asked again
+    bool m_wake_failed = false;  // the last try ran out of time
+    // the dumps (C of the visual test of 13/12): what the library has, by title and version, and
+    // the titles whose only ticket is personal; both made when the list of dumps opens
+    std::set<std::pair<u64, u32>> m_lib_have;
+    std::set<u64> m_personal_titles;
     void UpdatePairing(u64 down, u64 held, const Link::View& v);
     void ActivatePairRow(int row, const Link::View& v);
     void DrawQueue(NVGcontext* vg);
@@ -1135,6 +1151,7 @@ private:
         bool report = false;             // VaultError: the error can be sent in a report (4A)
         std::vector<int> langs;          // GameLanguage: -1 (as the console), then the languages of the game
         int region = 0;                  // GameLanguage: 0 as the console, 1.. jpn usa eur aus chn kor twn
+        bool personal = false;           // SpaceDump: its only ticket is personal, made for this console
     };
     // "Send to console" and the inventory (only when the user said yes)
     std::unique_ptr<Push> m_push;

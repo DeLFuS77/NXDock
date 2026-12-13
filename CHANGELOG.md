@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- When the library does not answer, NXDock can wake its computer with Wake-on-LAN (Y, or a touch on "Wake the PC"). It needs Switch Library Manager Web 2.0.55 or newer on a computer, not in Docker
+- The list of dumps tells which games the library already has, and the dump of a game with a personal ticket warns that it starts only on this console
+
 ## 1.0.5
 
 ### Fixes

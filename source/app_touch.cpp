@@ -310,6 +310,8 @@ bool App::Tap(float x, float y, u64& down) {
                 }
                 break;
             case HitKind::Remember: down |= HidNpadButton_Y; break;
+            case HitKind::WakeButton: down |= HidNpadButton_Y; break;
+            case HitKind::WakeRetry: down |= HidNpadButton_X; break;
             case HitKind::Install:
                 // the button acts at once, as a button of a question does
                 m_detail_focus = it->index;

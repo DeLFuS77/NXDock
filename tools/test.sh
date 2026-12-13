@@ -56,6 +56,8 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$src:/src" -w /src devkitpro/devkita64 sh
   /tmp/shop_find_test /tmp
   # the names of mod packages on the SD card, Korean ones made safe (#15)
   g++ -std=c++20 -Wall -Wextra -O1 -Isource -o /tmp/mod_name_test tests/mod_name_test.cpp && /tmp/mod_name_test
+  # waking the computer of the library: its MAC address, and the magic packet (E7)
+  g++ -std=c++20 -Wall -Wextra -O1 -Isource -o /tmp/wake_test tests/wake_test.cpp source/wake.cpp && /tmp/wake_test
   # mod packages put and taken away
   g++ -std=c++20 -Wall -Wextra -O1 -Isource -I/tmp/zinc -o /tmp/mods_test tests/mods_test.cpp source/mods.cpp source/zip.cpp /usr/lib/x86_64-linux-gnu/libz.so.1
   /tmp/mods_test

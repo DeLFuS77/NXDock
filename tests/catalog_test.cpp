@@ -73,6 +73,10 @@ int main() {
     Expect(ParseCatalog(R"({"games":[],"language":""})", lang, &later) && later, "names later");
     Expect(ParseCatalog(R"({"games":[]})", lang, &later) && !later, "an older app says nothing");
 
+    std::string mac = "x";
+    Expect(ParseCatalog(R"({"games":[],"wake":"a4:bb:6d:01:2f:ee"})", lang, nullptr, &mac) && mac == "a4:bb:6d:01:2f:ee", "the MAC address to wake the computer");
+    Expect(ParseCatalog(R"({"games":[]})", lang, nullptr, &mac) && mac.empty(), "an app that tells none");
+    Expect(ParseCatalog(R"({"games":[],"wake":"nonsense"})", lang, nullptr, &mac) && mac.empty(), "something that is not one");
     Expect(!ParseCatalog("not json", games), "not JSON");
     Expect(!ParseCatalog(R"({"games":3})", games), "no list of games");
 

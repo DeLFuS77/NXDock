@@ -52,6 +52,8 @@ public:
     // Starts with what the SD card holds: reconnects when paired, else looks for the app.
     void Start(const Config& config);
     void Search();
+    // The app it is paired with, asked again where it was (after waking its computer).
+    void Reconnect();
     void Choose(int index);
     // An address typed by hand (an app outside home, or behind a proxy).
     void UseAddress(const std::string& url);
@@ -66,6 +68,8 @@ public:
     State CurrentState();
     Config CurrentConfig();
     void SaveTheme(bool light);
+    // The MAC address the app tells in its catalog, kept with the link it belongs to (wake.hpp).
+    void SaveWake(const std::string& mac);
 
 private:
     void Run(void (Link::*job)());

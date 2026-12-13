@@ -140,7 +140,7 @@ u64 Game::SizeOfAll() const {
     return total;
 }
 
-bool ParseCatalog(const std::string& json, std::vector<Game>& out, bool* names_later) {
+bool ParseCatalog(const std::string& json, std::vector<Game>& out, bool* names_later, std::string* wake) {
     yyjson_doc* doc = yyjson_read(json.data(), json.size(), 0);
     if (!doc) {
         return false;
@@ -150,6 +150,12 @@ bool ParseCatalog(const std::string& json, std::vector<Game>& out, bool* names_l
         // "language": "" — the library is still reading the names of the language asked (#16)
         const char* lang = yyjson_get_str(yyjson_obj_get(root, "language"));
         *names_later = lang && !*lang;
+    }
+    if (wake) {
+        // the MAC address of the computer of the app, to wake it; an older app, or one in a
+        // container, says none
+        const char* mac = yyjson_get_str(yyjson_obj_get(root, "wake"));
+        *wake = mac && std::strlen(mac) == 17 ? mac : "";
     }
     yyjson_val* games = yyjson_obj_get(root, "games");
     if (!yyjson_is_arr(games)) {
@@ -609,6 +615,7 @@ void Catalog::Load(const std::string& url, const std::string& key) {
     m_cancel = false;
     m_preparing = false;
     m_names_later = false;
+    m_unreachable = false;
     m_state = State::Loading;
     // the names and covers in the language of NXDock (#16); an older library ignores it
     m_thread = std::thread(&Catalog::Run, this, url, key, std::string(LanguageCode(CurrentLanguage())), m_relanguage && m_version > 0);
@@ -719,8 +726,14 @@ void Catalog::Run(std::string url, std::string key, std::string lang, bool again
         {
             perf::Timer timer("catalog: parse");
             bool later = false;
-            parsed = r.status == 200 && ParseCatalog(r.body, games, &later);
+            std::string mac;
+            parsed = r.status == 200 && ParseCatalog(r.body, games, &later, &mac);
             m_names_later = parsed && later;
+            if (parsed) {
+                std::lock_guard lock(m_mutex);
+                m_wake = mac;
+                m_wake_new = true;
+            }
         }
         if (parsed) {
             {
@@ -737,10 +750,19 @@ void Catalog::Run(std::string url, std::string key, std::string lang, bool again
             m_state = State::Ready;
             return;
         }
+        m_unreachable = r.status <= 0;
         fail(LibraryError(r.status, r.error));
         return;
     }
     fail(LibraryError(-2, ""));
+}
+
+bool Catalog::TakeWake(std::string& mac) {
+    std::lock_guard lock(m_mutex);
+    if (!m_wake_new) return false;
+    m_wake_new = false;
+    mac = m_wake;
+    return true;
 }
 
 #endif

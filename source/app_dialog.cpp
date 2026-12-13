@@ -829,6 +829,7 @@ void App::ConfirmDialog() {
         case DialogKind::Forget:
             m_speed.Cancel();
             m_link.Forget();
+            m_wake_mac.clear();
             m_tab = Tab::Library;
             break;
         case DialogKind::HomeAdd:

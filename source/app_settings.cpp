@@ -390,6 +390,11 @@ void App::UpdatePairing(u64 down, u64 held, const Link::View& v) {
         LeaveNxdock();
         return;
     }
+    if (WakeForLink(v.state)) {
+        // the library it is paired with does not answer: wake its computer (app_wake.cpp)
+        UpdateWake(down, false);
+        return;
+    }
     const int rows = int(v.found.size()) + 1; // the apps found and "Type the address"
     const u64 up = HidNpadButton_AnyUp, dn = HidNpadButton_AnyDown;
     if (Repeat(down, held, up) && m_pair_focus > 0) m_pair_focus--;
@@ -706,6 +711,10 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
     if (m_wifi == -1 && v.state != State::Waiting) {
         // no network: nothing below can work, said in large
         DrawNoNetwork(vg, s.search_again);
+        return;
+    }
+    if (WakeForLink(v.state)) {
+        DrawWake(vg, false);
         return;
     }
     const float top = 100, ph = 520;

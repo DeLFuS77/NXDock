@@ -165,6 +165,19 @@ void App::OpenPicker(int kind) {
         }
     }
     m_pick_marks.assign(m_pick_rows.size(), 0);
+    if (kind == 2) {
+        // what the library has, to say it beside each content, and the titles whose only ticket is
+        // personal: their dump starts only on this console (C of the visual test of 13/12)
+        m_lib_have.clear();
+        for (const auto& g : m_games)
+            for (const auto& f : g.files) m_lib_have.insert({f.title_id, f.version});
+        m_personal_titles.clear();
+        std::vector<TicketId> tickets;
+        ListTickets(tickets);
+        std::set<u64> common;
+        for (const auto& t : tickets) (t.personal ? m_personal_titles : common).insert(TitleOfRights(t.rights));
+        for (const u64 id : common) m_personal_titles.erase(id);
+    }
     m_pick_focus = m_pick_first = 0;
     m_list_at = m_time;
     m_glide_list = {};
@@ -483,6 +496,21 @@ void App::DrawPicker(NVGcontext* vg, const Space::View& v) {
             else std::snprintf(idle, sizeof(idle), m.idle_days_fmt, int(a.idle_minutes / (60 * 24)));
             ui::Text(vg, kWidth - 330, cy, 14, t.muted, idle, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         }
+        if (m_pick_kind == 2) {
+            const auto& c = a.contents[size_t(m_pick_rows[size_t(i)].second)];
+            // the library has it in this version (it can be dumped all the same)
+            if (m_lib_have.count({c.id, c.version})) {
+                const float w = ui::TextWidth(vg, 14, m.dm_in_library);
+                ui::CheckMark(vg, kWidth - 330 - w - 14, cy, 12, t.ok, 2.2f);
+                ui::Text(vg, kWidth - 330, cy, 14, t.ok, m.dm_in_library, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            }
+            // a personal ticket: in orange, it is not an error
+            if (m_personal_titles.count(c.id)) {
+                const float w = ui::TextWidth(vg, 13, m.dm_personal_tag) + 16;
+                ui::StrokeRound(vg, kWidth - 470, cy - 11, w, 22, 6, t.warn, 1.2f);
+                ui::Text(vg, kWidth - 462, cy, 13, t.warn, m.dm_personal_tag, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            }
+        }
         ui::Text(vg, kWidth - 200, cy, 15, t.muted, where.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         ui::Text(vg, kWidth - 60, cy, 15, t.muted, size.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
     }
@@ -560,6 +588,7 @@ void App::UpdateSpace(u64 down, u64 held) {
             const auto& c = a.contents[size_t(row.second)];
             m_dialog.kind = DialogKind::SpaceDump;
             m_dialog.ids = {c.id, c.version, c.type, c.nand ? 1ull : 0ull};
+            m_dialog.personal = m_personal_titles.count(c.id) > 0;
             char tid[24];
             std::snprintf(tid, sizeof(tid), "%016llX", c.id);
             m_dialog.from = Clean(a.name) + " [" + tid + "][v" + std::to_string(c.version) + "].nsp";
