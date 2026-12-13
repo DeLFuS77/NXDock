@@ -50,18 +50,15 @@ bool Send(const std::string& mac) {
     u32 ip = 0, mask = 0, gateway = 0, dns1 = 0, dns2 = 0;
     if (R_SUCCEEDED(nifmGetCurrentIpConfigInfo(&ip, &mask, &gateway, &dns1, &dns2)) && ip && mask) targets[1] = (ip & mask) | ~mask;
     bool sent = false;
-    for (int round = 0; round < 3; round++) {
-        for (const u32 target : targets) {
-            if (!target) continue;
-            for (const unsigned short port : {9, 7}) {
-                sockaddr_in to{};
-                to.sin_family = AF_INET;
-                to.sin_port = htons(port);
-                to.sin_addr.s_addr = target;
-                sent = sendto(fd, packet.data(), packet.size(), 0, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == ssize_t(packet.size()) || sent;
-            }
+    for (const u32 target : targets) {
+        if (!target) continue;
+        for (const unsigned short port : {9, 7}) {
+            sockaddr_in to{};
+            to.sin_family = AF_INET;
+            to.sin_port = htons(port);
+            to.sin_addr.s_addr = target;
+            sent = sendto(fd, packet.data(), packet.size(), 0, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == ssize_t(packet.size()) || sent;
         }
-        if (round < 2) svcSleepThread(150'000'000);
     }
     close(fd);
     return sent;

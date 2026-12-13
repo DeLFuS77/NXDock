@@ -11,7 +11,6 @@
 #include "wake.hpp"
 
 #include <cmath>
-#include <thread>
 
 namespace nxdock {
 namespace {
@@ -38,8 +37,9 @@ void App::StartWake() {
     m_wake_retry_at = m_time + kWakeEvery;
     m_wake_failed = false;
     log_write("[NXDock] waking the computer of the library\n");
-    // sent away from the frames: three rounds a moment apart
-    std::thread([mac = m_wake_mac] { wake::Send(mac); }).detach();
+    // four datagrams, at once; sent again each time the library is asked again (StepWake), for a
+    // card that misses the first
+    wake::Send(m_wake_mac);
 }
 
 void App::StepWake() {
@@ -58,6 +58,7 @@ void App::StepWake() {
     }
     if (m_time < m_wake_retry_at) return;
     m_wake_retry_at = m_time + kWakeEvery;
+    wake::Send(m_wake_mac);
     if (link == Link::State::Offline) {
         m_link.Reconnect();
     } else if (link == Link::State::Connected && cat == Catalog::State::Failed) {

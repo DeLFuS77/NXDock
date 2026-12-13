@@ -16,8 +16,9 @@ namespace nxdock::wake {
 bool ParseMac(const std::string& text, std::array<unsigned char, 6>& out);
 // The magic packet of an address: 102 bytes.
 std::array<unsigned char, 102> MagicPacket(const std::array<unsigned char, 6>& mac);
-// Sends it to the broadcast of this network and the general one, on ports 9 and 7, three times.
-// False when the address is not one or nothing could be sent.
+// Sends it to the broadcast of this network and the general one, on ports 9 and 7: four small
+// datagrams, at once (no wait, it is called from the frame). False when the address is not one or
+// nothing could be sent.
 bool Send(const std::string& mac);
 
 } // namespace nxdock::wake

@@ -169,8 +169,9 @@ void App::OpenPicker(int kind) {
         // what the library has, to say it beside each content, and the titles whose only ticket is
         // personal: their dump starts only on this console (C of the visual test of 13/12)
         m_lib_have.clear();
-        for (const auto& g : m_games)
-            for (const auto& f : g.files) m_lib_have.insert({f.title_id, f.version});
+        if (!m_shop_active) // with a shop open, the games are the shop's
+            for (const auto& g : m_games)
+                for (const auto& f : g.files) m_lib_have.insert({f.title_id, f.version});
         m_personal_titles.clear();
         std::vector<TicketId> tickets;
         ListTickets(tickets);
@@ -484,10 +485,19 @@ void App::DrawPicker(NVGcontext* vg, const Space::View& v) {
             where = a.nand_bytes && a.sd_bytes ? std::string("SD + ") + s.internal_short : a.nand_bytes ? s.internal_short : "SD";
             size = draw::Size(a.Bytes());
         }
+        // a personal ticket (C of 13/12): a tag in orange right after the name, it is not an error
+        const bool personal = m_pick_kind == 2 && m_personal_titles.count(a.contents[size_t(m_pick_rows[size_t(i)].second)].id);
+        const float tag_w = personal ? ui::TextWidth(vg, 13, m.dm_personal_tag) + 16 : 0;
+        const float name_room = kWidth - x - 480 - (personal ? tag_w + 12 : 0);
         nvgSave(vg);
-        nvgScissor(vg, x, y, kWidth - x - 480, 46);
-        ui::Text(vg, x, cy, 16, t.text, name.c_str());
+        nvgScissor(vg, x, y, name_room, 46);
+        const float name_w = ui::Text(vg, x, cy, 16, t.text, name.c_str());
         nvgRestore(vg);
+        if (personal) {
+            const float tx = x + std::min(name_w, name_room) + 12;
+            ui::StrokeRound(vg, tx, cy - 11, tag_w, 22, 6, t.warn, 1.2f);
+            ui::Text(vg, tx + 8, cy, 13, t.warn, m.dm_personal_tag, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        }
         if (m_pick_kind == 0) {
             // when it was last played: the planner archives the least used first
             char idle[64];
@@ -503,12 +513,6 @@ void App::DrawPicker(NVGcontext* vg, const Space::View& v) {
                 const float w = ui::TextWidth(vg, 14, m.dm_in_library);
                 ui::CheckMark(vg, kWidth - 330 - w - 14, cy, 12, t.ok, 2.2f);
                 ui::Text(vg, kWidth - 330, cy, 14, t.ok, m.dm_in_library, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-            }
-            // a personal ticket: in orange, it is not an error
-            if (m_personal_titles.count(c.id)) {
-                const float w = ui::TextWidth(vg, 13, m.dm_personal_tag) + 16;
-                ui::StrokeRound(vg, kWidth - 470, cy - 11, w, 22, 6, t.warn, 1.2f);
-                ui::Text(vg, kWidth - 462, cy, 13, t.warn, m.dm_personal_tag, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
             }
         }
         ui::Text(vg, kWidth - 200, cy, 15, t.muted, where.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
@@ -550,6 +554,9 @@ void App::UpdateSpace(u64 down, u64 held) {
         }
         if (down & HidNpadButton_B) {
             m_space_mode = 0;
+            // what the list of dumps kept goes with it (memory is short on the console)
+            std::set<std::pair<u64, u32>>().swap(m_lib_have);
+            std::set<u64>().swap(m_personal_titles);
             return;
         }
         if (m_pick_rows.empty() || m_space->Busy()) return;
