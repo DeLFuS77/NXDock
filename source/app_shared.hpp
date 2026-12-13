@@ -148,7 +148,7 @@ inline bool AskText(const char* guide, const std::string& initial, bool secret, 
 }
 
 // Settings, in groups: the library, installing, the saves, notices, the look, help (the wizard, a
-// report for the library, the code and the license), NXDock, the HOME menu, connecting by hand.
+// report for the library, the code and the license, the credits), NXDock, the HOME menu, connecting by hand.
 enum SettingRow {
     kRowLibrary, kRowForget, kRowShare, kRowUpdates, kRowVersionsList, kRowSpeed,
     kRowDest, kRowPick, kRowScreen, kRowSigpatch, kRowModified, kRowHosts, // Nintendo blocked (6A of 01/12)
@@ -157,6 +157,7 @@ enum SettingRow {
     kRowLanguage, kRowTheme, kRowStyle, kRowSounds, kRowAnim, kRowFocusView, kRowTouchRumble,
     kRowWizard, kRowReport, kRowCrash, kRowNtp, kRowHekate, // crash reports, the time, hekate (10A, 12A of 01/12)
     kRowLicense, // Help › Code and license: who makes NXDock, its license, the code (TRADEMARKS.md)
+    kRowCredits, // Help › Credits: who makes it and who tests it, as in NXPress
     kRowSelfUpdate, kRowSelfNotice, kRowSelfBack,
     kRowHome, kRowHomeRemove,
     kRowAddress, kRowKey,

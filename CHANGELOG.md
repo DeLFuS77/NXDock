@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- Settings › Help has Credits: who makes NXDock and who tests it
+
 ## 1.0.5
 
 ### Fixes
