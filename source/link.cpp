@@ -105,6 +105,17 @@ void Link::SaveTheme(bool light) {
     m_config.Save();
 }
 
+void Link::SaveWake(const std::string& mac) {
+    std::lock_guard lock(m_mutex);
+    if (m_session.wake == mac) return;
+    m_session.wake = mac;
+    // only for the app it was paired with and remembered
+    if (m_config.Linked() && m_config.key == m_session.key && m_config.url == m_session.url) {
+        m_config.wake = mac;
+        m_config.Save();
+    }
+}
+
 void Link::SetRemember(bool remember) {
     std::lock_guard lock(m_mutex);
     m_view.remember = remember;
@@ -148,6 +159,10 @@ void Link::Start(const Config& config) {
 
 void Link::Search() {
     Run(&Link::JobSearch);
+}
+
+void Link::Reconnect() {
+    Run(&Link::JobReconnect);
 }
 
 void Link::Choose(int index) {
@@ -250,6 +265,7 @@ void Link::UseKey(const std::string& typed, const std::string& key) {
         m_session.key = key;
         m_session.id.clear();
         m_session.name.clear();
+        m_session.wake.clear();
     }
     Run(&Link::JobReconnect);
 }
@@ -481,6 +497,7 @@ void Link::JobPair() {
         m_session.key = key;
         m_session.id = target.id;
         m_session.name = http::JsonString(r.body, "name");
+        m_session.wake.clear(); // told by the catalog of this app
         if (m_view.remember) {
             const bool light = m_config.light;
             m_config = m_session;

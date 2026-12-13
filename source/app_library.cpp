@@ -313,6 +313,10 @@ void App::UpdateLibrary(u64 down, u64 held) {
         m_shop_cached = -1;
         return;
     }
+    if (WakeForLibrary()) {
+        UpdateWake(down, true); // the card of waking the computer of the library (app_wake.cpp)
+        return;
+    }
     if ((down & HidNpadButton_B) && LibraryStuck()) {
         // no games and none coming: B leaves NXDock (#19)
         LeaveNxdock();
@@ -665,7 +669,10 @@ void App::DrawLibrary(NVGcontext* vg) {
                         m_hint_rects);
             return;
         }
-        if (state == Catalog::State::Failed) {
+        if (WakeForLibrary()) {
+            // the library does not answer and its computer can be woken (app_wake.cpp)
+            DrawWake(vg, true);
+        } else if (state == Catalog::State::Failed) {
             // the card of an error, as in the queue: what happened, what to do, the code small
             const std::string error = m_catalog.Error();
             const float cw = 700, ch = ErrorCard(vg, t, 0, 0, cw, error, false);

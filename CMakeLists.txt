@@ -202,6 +202,8 @@ add_executable(nxdock
     source/shop_find.cpp
     source/shop_load.cpp
     source/space.cpp
+    source/wake.cpp
+    source/app_wake.cpp
     source/sdcheck.cpp
     source/sdfile.cpp
     source/queue_report.cpp

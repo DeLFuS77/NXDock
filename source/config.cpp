@@ -44,6 +44,7 @@ Config Config::Load() {
         else if (!std::strncmp(line, "id=", 3)) c.id = Trim(line + 3);
         else if (!std::strncmp(line, "name=", 5)) c.name = Trim(line + 5);
         else if (!std::strncmp(line, "pin=", 4)) c.pin = Trim(line + 4);
+        else if (!std::strncmp(line, "wake=", 5)) c.wake = Trim(line + 5);
         else if (!std::strncmp(line, "theme=", 6)) c.light = Trim(line + 6) == "light";
     }
     std::fclose(f);
@@ -70,6 +71,9 @@ bool Config::Save() const {
                  light ? "light" : "dark");
     if (!pin.empty()) {
         std::fprintf(f, "pin=%s\n", line(pin).c_str());
+    }
+    if (!wake.empty()) {
+        std::fprintf(f, "wake=%s\n", line(wake).c_str());
     }
     const bool ok = std::fclose(f) == 0;
     if (!ok) {

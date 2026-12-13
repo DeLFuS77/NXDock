@@ -87,13 +87,19 @@ public:
     bool Stale() const { return m_stale.load(); }
     // The library was still reading the names of the language asked: asked again a bit later (#16).
     bool NamesLater() const { return m_names_later.load(); }
+    // The last load failed because the library did not answer at all (asleep, off, another
+    // network): the moment to offer waking its computer.
+    bool Unreachable() const { return m_unreachable.load(); }
+    // The MAC address the library told in its newest catalog, given once (wake.hpp); false when
+    // there is nothing new.
+    bool TakeWake(std::string& mac);
 
 private:
     void Run(std::string url, std::string key, std::string lang, bool again);
     void Publish(std::vector<Game> games);
 
     std::thread m_thread;
-    std::atomic<bool> m_cancel{false}, m_preparing{false}, m_stale{false}, m_names_later{false};
+    std::atomic<bool> m_cancel{false}, m_preparing{false}, m_stale{false}, m_names_later{false}, m_unreachable{false};
     std::atomic<int> m_done{0}, m_total{0};
     std::atomic<State> m_state{State::Empty};
     std::atomic<unsigned> m_version{0};
@@ -103,12 +109,14 @@ private:
     bool m_out_ready = false;
     std::string m_error;
     bool m_relanguage = false; // the load being started is Relanguage's
+    std::string m_wake;         // the MAC address of the newest catalog, until TakeWake
+    bool m_wake_new = false;
 };
 
 // Reads the catalog JSON of the app; false when it is not one. `names_later`, when given, says the
 // app answered "language": "" (it is still reading the names of the language asked). Tested on the
 // computer.
-bool ParseCatalog(const std::string& json, std::vector<Game>& out, bool* names_later = nullptr);
+bool ParseCatalog(const std::string& json, std::vector<Game>& out, bool* names_later = nullptr, std::string* wake = nullptr);
 
 // A file the library sends from the web ("Send to console"); the console asks before installing.
 // Or, with "action":"remove", a game the library asks to remove: title_id is its application

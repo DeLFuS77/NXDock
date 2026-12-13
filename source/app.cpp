@@ -112,6 +112,7 @@ bool App::Init() {
     perf::Mark("graphics and fonts ready");
     // remembered: connects by itself; else looks for the app on the network
     m_link.Start(config);
+    m_wake_mac = config.wake;
     m_prefs = InstallPrefs::Load();
     m_ui = UiPrefs::Load();
     ui::SetMotion(m_ui.anim);
@@ -541,6 +542,7 @@ void App::Update(u64 down, u64 held) {
     }
 
     const u64 up = HidNpadButton_AnyUp, dn = HidNpadButton_AnyDown;
+    StepWake(); // waking the computer of the library: asked again, and told when it answers
 
     switch (m_tab) {
         case Tab::Library: {
@@ -1299,6 +1301,12 @@ void App::FollowLink() {
     }
     if (!m_shop_active && m_catalog.Version() != m_games_version) {
         m_games_version = m_catalog.Version();
+        // the MAC address of the computer of the app, kept to wake it (app_wake.cpp)
+        std::string mac;
+        if (m_catalog.TakeWake(mac) && mac != m_wake_mac) {
+            m_wake_mac = mac;
+            m_link.SaveWake(mac);
+        }
         // the same game stays in focus; the first time, the one in focus when NXDock was closed
         m_keep_key = m_focus_restored ? FocusedKey() : m_ui.focus;
         // the page of a game and the dialogs of a game hold its place in the list: the new list
