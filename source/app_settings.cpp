@@ -50,6 +50,7 @@ const char* SettingHelp(int row) {
         case kRowHome: return tt.h_home;
         case kRowHomeRemove: return tt.h_home_remove;
         case kRowLicense: return tt.h_license;
+        case kRowCredits: return tt.h_credits;
         case kRowHosts: return tt.hb_set_help;
         case kRowCrash: return tt.cr_help;
         case kRowNtp: return tt.nt_help;
@@ -489,6 +490,7 @@ void App::DrawSettings(NVGcontext* vg) {
         {TrT().nt_row, m_ntp_result, false},
         {TrT().hk_row, m_hekate_ok ? "" : TrT().hk_none, false},
         {TrT().lic_row, "", false},
+        {TrT().cd_row, "", false},
         {TrT().up_row, self_update, self_newer},
         {TrT().up_notice_row, yes(m_ui.self_update_notice), m_ui.self_update_notice},
         {TrT().up_back_row, m_update_has_old ? TrT().up_back_kept : TrT().up_back_none, false},
@@ -500,7 +502,7 @@ void App::DrawSettings(NVGcontext* vg) {
     const char* groups[kGroups] = {m.st_g_library, m.st_g_install, TrT().st_g_saves, m.st_g_notices, m.st_g_look, m.st_g_help, TrT().st_g_nxdock, m.st_g_home, m.st_g_manual};
     const float x = 48, w = 540, h = 56, gap = 8, head = 34;
     // Code and license is taller: under its name, who makes NXDock and its license
-    const auto height = [&](int row) { return row == kRowLicense ? 80.f : h; };
+    const auto height = [&](int row) { return row == kRowLicense || row == kRowCredits ? 80.f : h; };
     // where each row goes: a title before the first of each group
     float top_of[kSettingRows];
     float at = 0;
@@ -567,6 +569,30 @@ void App::DrawSettings(NVGcontext* vg) {
             // its name, and under it who makes NXDock, its license and that it has no warranty
             ui::Text(vg, x + 22, y + 28, 18, t.text, rows[i].label);
             ui::Text(vg, x + 22, y + 54, 15, t.muted, TrT().lic_sub);
+        } else if (i == kRowCredits) {
+            // its name, and under it who makes NXDock and who tests it, each with the badge of
+            // their initial (the creator filled, the tester ringed), as in NXPress
+            ui::Text(vg, x + 22, y + 28, 18, t.text, rows[i].label);
+            float cx = x + 22;
+            const auto person = [&](const char* initial, const char* name, const char* role, bool filled) {
+                const float r = 10, cy = y + 54;
+                nvgBeginPath(vg);
+                nvgCircle(vg, cx + r, cy, r);
+                if (filled) {
+                    nvgFillColor(vg, t.work);
+                    nvgFill(vg);
+                } else {
+                    nvgStrokeColor(vg, t.work);
+                    nvgStrokeWidth(vg, 1.5f);
+                    nvgStroke(vg);
+                }
+                ui::Text(vg, cx + r, cy, 12, filled ? t.on_work : t.work, initial, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                cx += 2 * r + 8;
+                cx = ui::Text(vg, cx, cy, 15, t.text, name) + 6; // Text gives where it ends
+                cx = ui::Text(vg, cx, cy, 15, t.muted, role) + 22;
+            };
+            person("D", "DeLFuS77", TrT().cd_author, true);
+            person("G", "gosseux", TrT().cd_tester, false);
         } else {
             ui::Text(vg, x + 22, y + rh / 2, 18, i == kRowForget ? t.warn : t.text, rows[i].label);
         }
@@ -655,7 +681,7 @@ void App::DrawSettings(NVGcontext* vg) {
         ui::HintBar(vg, t, nullptr, {{ui::glyph::DPad, act, HidNpadButton_AnyRight}, {ui::glyph::B, s.back, HidNpadButton_B}}, m_hint_rects);
         return;
     }
-    if (m_setting == kRowLicense) {
+    if (m_setting == kRowLicense || m_setting == kRowCredits) {
         // only read: nothing to change with A
         ui::HintBar(vg, t, nullptr, {{ui::glyph::X, running ? s.cancel : s.speed_test, HidNpadButton_X}, {ui::glyph::B, s.back, HidNpadButton_B}},
                     m_hint_rects);
