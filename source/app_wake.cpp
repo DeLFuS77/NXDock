@@ -98,7 +98,7 @@ void App::DrawWake(NVGcontext* vg, bool library) {
         for (int i = 0; i < 3; i++) {
             const float k = float(std::fmod((m_time - m_wake_at) / 1.6 + i / 3.0, 1.0));
             nvgBeginPath(vg);
-            nvgCircle(vg, cx, py + ph / 2, 34 + 70 * k);
+            nvgCircle(vg, cx, py + ph / 2, 36 + 32 * k); // stops short of the title
             nvgStrokeColor(vg, nvgTransRGBAf(t.work, 0.7f * (1 - k)));
             nvgStrokeWidth(vg, 2);
             nvgStroke(vg);
@@ -149,6 +149,7 @@ void App::DrawWake(NVGcontext* vg, bool library) {
                     m_hint_rects);
     } else {
         ui::HintBar(vg, t, nullptr, {{ui::glyph::Y, m.wk_go, HidNpadButton_Y}, {ui::glyph::X, retry, HidNpadButton_X}}, m_hint_rects);
+        HomeToLeave(vg); // as on the screen without network (#19)
     }
 }
 
