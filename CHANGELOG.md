@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Improvements
+
+- The console stays awake while moving games between the SD card and the internal memory, dumping or archiving them, sending or bringing back saves, and checking games before compressing
+
 ## 1.0.6
 
 ### New

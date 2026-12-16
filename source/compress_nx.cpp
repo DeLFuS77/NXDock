@@ -2277,6 +2277,7 @@ bool Compressor::StartAnalysis(std::vector<unsigned long long> apps) {
     m_stop = false;
     m_thread = std::thread([this, apps] {
         WorkThread(-1); // below the thread that draws
+        net::Awake awake; // the check of many games can take minutes
         // what each game is found to be, and why, added to sdmc:/switch/NXDock/compress.log (a
         // compression that failed before keeps its lines)
         nxdock_log_append("sdmc:/switch/NXDock/compress.log");

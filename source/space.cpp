@@ -9,6 +9,7 @@
 #include "errors.hpp"
 #include "http.hpp"
 #include "i18n_more.hpp"
+#include "net.hpp"
 #include "yati/nx/es.hpp"
 #include "yati/nx/nca.hpp"
 #include "yati/nx/ncm.hpp"
@@ -28,6 +29,7 @@
 #include <ctime>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 
 namespace nxdock {
@@ -610,6 +612,9 @@ void Space::Run(Task task, std::function<std::string()> work) {
     if (m_thread.joinable()) m_thread.join();
     m_cancel = false;
     m_thread = std::thread([this, task, work] {
+        // a move, a dump or an archive can take long: the console does not sleep in between
+        std::optional<net::Awake> awake;
+        if (task != Task::Scan) awake.emplace();
         const std::string error = work();
         if (task != Task::Scan) ScanNow(); // what changed, read again
         NameLater(); // names not known yet, without holding the screen

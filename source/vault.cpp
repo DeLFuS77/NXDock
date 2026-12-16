@@ -10,6 +10,7 @@
 #include "http.hpp"
 #include "i18n_more.hpp"
 #include "log.hpp"
+#include "net.hpp"
 #include "yati/nx/nca.hpp"
 #include "zip.hpp"
 
@@ -492,7 +493,10 @@ void Vault::Run(std::function<void()> work) {
     m_view.error.clear();
     m_view.last_delete = false;
     m_view.last_copies = false;
-    m_thread = std::thread(std::move(work));
+    m_thread = std::thread([work = std::move(work)] {
+        net::Awake awake; // a save sent to or brought from the library: no sleep in between
+        work();
+    });
 }
 
 void Vault::Done(const std::string& error, bool restore) {
