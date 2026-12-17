@@ -717,7 +717,7 @@ App::Fill App::DialogMoreText(DialogContent& dc) {
         case DialogKind::CompressInfo:
         case DialogKind::CompressStopsOriginal:
         case DialogKind::CompressStopsRemove:
-            CompressDialogText(dc.title, dc.body, dc.note, dc.primary);
+            CompressDialogText(dc.title, dc.body, dc.note, dc.primary, dc.warn);
             break;
         case DialogKind::Usb3Reboot: {
             // USB 3.0 written (USB A): reboot now or later

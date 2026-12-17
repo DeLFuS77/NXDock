@@ -27,6 +27,9 @@ public:
     bool Read(void* buf, size_t size, size_t* got) override;
     bool Write(const void* buf, size_t size) override;
     bool WriteEnd() override;
+    // an event to the computer on the interrupt endpoint (a storage added or removed), from any
+    // thread; false when no computer took it in a short while
+    bool Event(uint16_t code, uint32_t param);
     size_t PacketSize() const override { return m_packet; }
     void Waiting(bool for_command) override { m_for_command = for_command; }
 
@@ -37,6 +40,7 @@ private:
     bool m_for_command = false;
     size_t m_packet = 512;
     unsigned char* m_buffer = nullptr;
+    unsigned char* m_event = nullptr; // its own buffer: the bulk one may be in use
 };
 
 } // namespace nxdock::mtp

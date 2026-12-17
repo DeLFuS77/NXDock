@@ -1371,13 +1371,23 @@ void App::UpdateCompress(u64 down, u64 held) {
 }
 
 // The questions of this screen (drawn by DrawDialog).
-void App::CompressDialogText(std::string& title, std::string& body, std::string& note, std::string& primary) {
+void App::CompressDialogText(std::string& title, std::string& body, std::string& note, std::string& primary, std::string& warn) {
     const More& m = TrM();
     char text[400];
     switch (m_dialog.kind) {
             break;
         case DialogKind::CompressGo: {
             const bool busy = m_compress && (m_compress->Progress().running || !m_compress_queue.empty());
+            // a game on the internal memory is compressed there: said before, in orange, and more
+            // plainly on a console without emuMMC (#21)
+            if (m_space) {
+                const auto v = m_space->Snapshot();
+                bool nand = false;
+                for (const auto id : m_dialog.ids) {
+                    for (const auto& a : v.apps) nand |= a.app_id == id && a.nand_bytes > 0;
+                }
+                if (nand) warn = m_safety && m_safety->EmuMmc() == Safety::Answer::No ? m.cz_nand_sysmmc : m.cz_nand_warn;
+            }
             if (m_dialog.ids.size() > 1 && m_compress) {
                 // every one marked, in one question: their names, then what changes
                 const auto c = m_compress->Snapshot();

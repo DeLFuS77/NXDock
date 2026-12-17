@@ -103,6 +103,9 @@ std::shared_ptr<Pipe> g_pipe;     // the file arriving
 std::shared_ptr<Pipe> g_handed;   // given to the queue, until the job takes it
 std::string g_path;               // the path of the file arriving, inside its install folder
 MtpView g_view;
+std::atomic<bool> g_running{false};
+mtp::UsbTransport* g_usb = nullptr;
+constexpr size_t kNandStorage = 1; // the folder of the internal memory, second in the list of Start
 
 } // namespace
 
@@ -147,8 +150,14 @@ void MtpJobDropped() {
 }
 
 void MtpAllowNand(bool on) {
-    std::lock_guard lock(g_mutex);
-    g_view.nand_allowed = on;
+    {
+        std::lock_guard lock(g_mutex);
+        if (g_view.nand_allowed == on) return;
+        g_view.nand_allowed = on;
+    }
+    // the folder of the internal memory shows up on the computer only while it is allowed (#21):
+    // told at once, so the cable does not have to be plugged again
+    if (g_running && g_usb) g_usb->Event(on ? mtp::EventStoreAdded : mtp::EventStoreRemoved, mtp::StorageId(kNandStorage));
 }
 
 namespace {
@@ -161,6 +170,10 @@ namespace {
 class InstallStorage final : public mtp::Storage {
 public:
     InstallStorage(std::string description, bool nand) : m_description(std::move(description)), m_nand(nand) {}
+    bool Hidden() const override {
+        std::lock_guard lock(g_mutex);
+        return m_nand && !g_view.nand_allowed;
+    }
     std::string Description() const override { return m_description; }
     void Space(uint64_t& total, uint64_t& free) override {
         total = free = 0;
@@ -370,10 +383,8 @@ private:
 };
 
 std::thread g_thread;
-std::atomic<bool> g_running{false};
 // the console stays awake while MTP runs, without the fast CPU (#21)
 std::optional<net::Awake> g_awake;
-mtp::UsbTransport* g_usb = nullptr;
 bool g_ncm = false;
 
 } // namespace

@@ -400,7 +400,7 @@ private:
     bool m_compress_to_tiles = false;      // opened from its tile of More: B goes back to the tiles
     MoreScreen m_compress_back_more = MoreScreen::Tiles;
     void FollowCompress(const Compressor::View& c);
-    void CompressDialogText(std::string& title, std::string& body, std::string& note, std::string& primary);
+    void CompressDialogText(std::string& title, std::string& body, std::string& note, std::string& primary, std::string& warn);
     void ConfirmCompressDialog();
     // X, only this game: the game at work stops, its changes undone, and the queue goes on (#21)
     bool CompressCanSkip() const;

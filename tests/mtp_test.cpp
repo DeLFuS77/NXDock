@@ -748,6 +748,28 @@ int main(int argc, char** argv) {
         }
     }
 
+    // a hidden storage (the internal memory before X, #21): not listed and not reachable, and
+    // there again once shown
+    {
+        struct Hideable : Refusing {
+            bool hidden = true;
+            bool Hidden() const override { return hidden; }
+        };
+        FakeCable c4;
+        auto shown = std::make_shared<Refusing>();
+        auto nand = std::make_shared<Hideable>();
+        Responder r4(c4, {shown, nand}, "NXDock");
+        CHECK(Ask(r4, c4, OpOpenSession, {1}).code == RespOk);
+        auto ids = Ask(r4, c4, OpGetStorageIDs, {});
+        CHECK(ids.code == RespOk && ids.data.size() == 4 + 4);
+        CHECK(Ask(r4, c4, OpGetStorageInfo, {StorageId(1)}).code == RespInvalidStorageId);
+        CHECK(Ask(r4, c4, OpGetObjectHandles, {StorageId(1), 0, 0xFFFFFFFF}).code == RespInvalidStorageId);
+        nand->hidden = false;
+        ids = Ask(r4, c4, OpGetStorageIDs, {});
+        CHECK(ids.code == RespOk && ids.data.size() == 4 + 8);
+        CHECK(Ask(r4, c4, OpGetStorageInfo, {StorageId(1)}).code == RespOk);
+    }
+
     // the list of files copied in a session
     {
         SessionFiles f;
