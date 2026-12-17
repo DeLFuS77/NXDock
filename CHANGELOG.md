@@ -5,6 +5,8 @@
 ### Improvements
 
 - The console stays awake while moving games between the SD card and the internal memory, dumping or archiving them, sending or bringing back saves, and checking games before compressing
+- Over MTP, the folder of the internal memory shows up on the computer only once it is allowed with X. Thanks to @gosseux for the idea (#21)
+- Compressing a game on the internal memory warns before it starts, more plainly on a console without emuMMC. Thanks to @gosseux for reporting it (#21)
 
 ## 1.0.6
 
