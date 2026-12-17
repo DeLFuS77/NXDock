@@ -62,6 +62,8 @@ struct Storage {
     virtual ~Storage() = default;
     virtual std::string Description() const = 0;
     virtual bool ReadOnly() const { return false; }
+    // not shown to the computer for now (the internal memory until it is allowed)
+    virtual bool Hidden() const { return false; }
     virtual void Space(uint64_t& total, uint64_t& free) = 0;
     virtual bool List(const std::string& dir, std::vector<Entry>& out) = 0;
     virtual bool Stat(const std::string& path, Entry& out) = 0;
@@ -83,6 +85,7 @@ enum : uint16_t {
     OpGetObjectPropsSupported = 0x9801, OpGetObjectPropDesc = 0x9802, OpGetObjectPropValue = 0x9803,
     OpSetObjectPropValue = 0x9804, OpGetObjectPropList = 0x9805, OpSendObjectPropList = 0x9808,
     OpGetPartialObject64 = 0x95C1,
+    EventStoreAdded = 0x4004, EventStoreRemoved = 0x4005,
 
     RespOk = 0x2001, RespGeneralError = 0x2002, RespSessionNotOpen = 0x2003, RespInvalidTransaction = 0x2004,
     RespNotSupported = 0x2005, RespIncompleteTransfer = 0x2007, RespInvalidStorageId = 0x2008,

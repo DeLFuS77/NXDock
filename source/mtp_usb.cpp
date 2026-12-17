@@ -139,6 +139,8 @@ bool UsbTransport::Start() {
     m_stop = false;
     if (!m_buffer) m_buffer = static_cast<unsigned char*>(aligned_alloc(0x1000, kBuffer));
     if (!m_buffer) return false;
+    if (!m_event) m_event = static_cast<unsigned char*>(aligned_alloc(0x1000, 0x1000));
+    if (!m_event) return false;
     if (R_FAILED(Setup())) {
         usbDsExit();
         g_interface = nullptr;
@@ -153,6 +155,7 @@ void UsbTransport::Stop() {
     if (m_started) {
         if (g_in) usbDsEndpoint_Cancel(g_in);
         if (g_out) usbDsEndpoint_Cancel(g_out);
+        if (g_event) usbDsEndpoint_Cancel(g_event);
         usbDsExit();
         g_interface = nullptr;
         g_in = g_out = g_event = nullptr;
@@ -160,6 +163,32 @@ void UsbTransport::Stop() {
     }
     std::free(m_buffer);
     m_buffer = nullptr;
+    std::free(m_event);
+    m_event = nullptr;
+}
+
+bool UsbTransport::Event(uint16_t code, uint32_t param) {
+    if (!m_started || m_stop || !g_event || !m_event || !Connected()) return false;
+    // the event container: length, type 4 (event), code, transaction 0, one parameter
+    const uint32_t length = 16;
+    const uint16_t type = 4;
+    const uint32_t transaction = 0;
+    std::memcpy(m_event, &length, 4);
+    std::memcpy(m_event + 4, &type, 2);
+    std::memcpy(m_event + 6, &code, 2);
+    std::memcpy(m_event + 8, &transaction, 4);
+    std::memcpy(m_event + 12, &param, 4);
+    u32 urb = 0;
+    if (R_FAILED(usbDsEndpoint_PostBufferAsync(g_event, m_event, length, &urb))) return false;
+    // a computer polls the interrupt endpoint all the time: a short wait is plenty
+    if (R_FAILED(eventWait(&g_event->CompletionEvent, 4 * kSlice))) {
+        usbDsEndpoint_Cancel(g_event);
+        eventWait(&g_event->CompletionEvent, kSlice);
+        eventClear(&g_event->CompletionEvent);
+        return false;
+    }
+    eventClear(&g_event->CompletionEvent);
+    return true;
 }
 
 bool UsbTransport::Connected() {

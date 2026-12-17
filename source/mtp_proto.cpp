@@ -307,7 +307,7 @@ bool Responder::SendData(const std::vector<uint8_t>& data) {
 
 Storage* Responder::StorageOf(uint32_t id) {
     for (size_t i = 0; i < m_storages.size(); i++) {
-        if (StorageId(i) == id) return m_storages[i].get();
+        if (StorageId(i) == id) return m_storages[i]->Hidden() ? nullptr : m_storages[i].get();
     }
     return nullptr;
 }
@@ -397,7 +397,9 @@ bool Responder::Serve() {
         case OpGetStorageIDs: {
             Writer w;
             std::vector<uint32_t> ids;
-            for (size_t i = 0; i < m_storages.size(); i++) ids.push_back(StorageId(i));
+            for (size_t i = 0; i < m_storages.size(); i++) {
+                if (!m_storages[i]->Hidden()) ids.push_back(StorageId(i));
+            }
             w.Array32(ids);
             return SendData(w.Bytes()) && Respond(RespOk);
         }
@@ -445,7 +447,7 @@ bool Responder::DeviceInfo() {
     w.Str("microsoft.com: 1.0;");
     w.U16(0);
     w.Array16(kOperations);
-    w.Array16({});
+    w.Array16({EventStoreAdded, EventStoreRemoved});
     w.Array16({DevicePropFriendlyName});
     w.Array16({});
     w.Array16({FormatUndefined, FormatAssociation});
@@ -478,6 +480,7 @@ bool Responder::ObjectHandles(uint32_t storage, uint32_t format, uint32_t parent
     for (size_t i = 0; i < m_storages.size(); i++) {
         const uint32_t sid = StorageId(i);
         if (storage != 0xFFFFFFFF && storage != sid) continue;
+        if (m_storages[i]->Hidden()) continue;
         bool ok;
         const std::string dir = ParentPath(sid, parent, ok);
         if (!ok) {
@@ -804,6 +807,7 @@ bool Responder::PropList(uint32_t handle, uint32_t format, uint32_t prop, uint32
         // the objects inside: of a folder, or at the roots
         for (size_t i = 0; i < m_storages.size(); i++) {
             const uint32_t sid = StorageId(i);
+            if (m_storages[i]->Hidden()) continue;
             std::string dir;
             uint32_t parent = 0;
             if (handle != 0 && handle != 0xFFFFFFFF) {
