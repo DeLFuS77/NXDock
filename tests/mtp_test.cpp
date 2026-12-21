@@ -44,7 +44,7 @@ struct FakeCable : Transport {
         // as the hardware: a read that is not whole packets fails when a full packet comes
         if (size % packet && t.size() > size) return false;
         const size_t n = std::min(size, t.size());
-        std::memcpy(buf, t.data(), n);
+        if (n) std::memcpy(buf, t.data(), n); // a transfer of no bytes has no data to copy
         *got = n;
         if (n == t.size()) in.pop_front();
         else t.erase(t.begin(), t.begin() + long(n));

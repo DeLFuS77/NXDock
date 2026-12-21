@@ -13,6 +13,7 @@
 #include "i18n_more.hpp"
 #include "log.hpp"
 #include "mtp_pipe.hpp"
+#include "memwatch.hpp"
 #include "net.hpp"
 #include "mtp_session_files.hpp"
 #include "stream_head.hpp"
@@ -385,6 +386,7 @@ private:
 std::thread g_thread;
 // the console stays awake while MTP runs, without the fast CPU (#21)
 std::optional<net::Awake> g_awake;
+std::optional<memwatch::Task> g_memory; // the most memory MTP took, to memory.log when it stops
 bool g_ncm = false;
 
 } // namespace
@@ -417,6 +419,7 @@ bool MtpStart(std::function<bool(InstallJob)> enqueue, std::function<bool()> que
     };
     MtpAddMore(storages, units); // the read-only folders of 8A
     g_awake.emplace();
+    g_memory.emplace("MTP");
     g_running = true;
     {
         std::lock_guard lock(g_mutex);
@@ -461,6 +464,7 @@ void MtpStop() {
         ncmExit();
         g_ncm = false;
     }
+    g_memory.reset();
     g_awake.reset();
 }
 

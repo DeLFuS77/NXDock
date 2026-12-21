@@ -10,6 +10,7 @@
 #include "http.hpp"
 #include "i18n_more.hpp"
 #include "log.hpp"
+#include "memwatch.hpp"
 #include "net.hpp"
 #include "yati/nx/nca.hpp"
 #include "zip.hpp"
@@ -495,6 +496,7 @@ void Vault::Run(std::function<void()> work) {
     m_view.last_copies = false;
     m_thread = std::thread([work = std::move(work)] {
         net::Awake awake; // a save sent to or brought from the library: no sleep in between
+        memwatch::Task memory("saves");
         work();
     });
 }

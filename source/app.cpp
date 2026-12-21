@@ -5,6 +5,7 @@
 #include "app_shared.hpp"
 #include "brand.hpp"
 #include "log.hpp"
+#include "memwatch.hpp"
 
 namespace nxdock {
 
@@ -613,6 +614,7 @@ bool App::Frame() {
     const double now = Now();
     const float dt = float(std::min(0.1, now - m_time));
     m_time = now;
+    memwatch::Sample(now);
 
     padUpdate(&m_pad);
     u64 down = padGetButtonsDown(&m_pad);

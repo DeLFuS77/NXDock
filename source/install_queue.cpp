@@ -16,6 +16,7 @@
 #include "usb_tinfoil.hpp"
 #include "i18n.hpp"
 #include "uninstall.hpp"
+#include "memwatch.hpp"
 #include "net.hpp"
 #include "ui/progress_box.hpp"
 #include "yati/container/nsp.hpp"
@@ -878,6 +879,7 @@ void InstallQueue::RunJob(InstallJob& job) {
 
     // the CPU at its fast clock and the console awake until the job ends
     net::Boost boost;
+    memwatch::Task memory("install");
     if (job.resumed) {
         // the log of the install that stopped is kept beside the new one, for a report (#4)
         std::remove("sdmc:/switch/NXDock/install-stopped.log");

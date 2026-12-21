@@ -46,6 +46,7 @@
 #include "compress_meta.hpp"
 #include "report.hpp"
 #include "shop_find.hpp"
+#include "memwatch.hpp"
 #include "net.hpp"
 #include <deque>
 #include <optional>
@@ -250,6 +251,7 @@ private:
     std::unique_ptr<fileops::Progress> m_fwork;
     std::thread m_fwork_thread;
     std::optional<net::Awake> m_fwork_awake; // the console awake while the files are copied or deleted
+    std::optional<memwatch::Task> m_fwork_memory; // and the most memory it took, to memory.log
     int m_fwork_kind = 0;              // 0 delete, 1 copy, 2 move
     std::string m_fwork_to, m_fwork_place;
     bool m_fwork_split = false;

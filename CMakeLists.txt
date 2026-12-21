@@ -173,6 +173,7 @@ add_executable(nxdock
     source/install_queue.cpp
     source/json.cpp
     source/link.cpp
+    source/memwatch.cpp
     source/net.cpp
     source/push.cpp
     source/report.cpp
