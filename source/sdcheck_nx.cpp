@@ -2,6 +2,7 @@
 // Copyright (C) 2026 DeLFuS77
 #include "sdcheck_nx.hpp"
 
+#include "memwatch.hpp"
 #include "net.hpp"
 
 #include <map>
@@ -128,6 +129,7 @@ bool SdChecker::Start(bool quick) {
     Space(m_free, m_total);
     m_thread = std::thread([this, quick] {
         net::Boost awake; // no sleep and no dimming while it runs
+        memwatch::Task memory("SD card check");
         NxIo io;
         const auto r = RunSdCheck(io, quick, (uint64_t(time(nullptr)) << 20) ^ armGetSystemTick(), m_progress);
         std::lock_guard lock(m_mutex);

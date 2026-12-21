@@ -72,6 +72,11 @@ jobs:
       - name: Test
         run: sh tools/test.sh
 
+      # the same tests with AddressSanitizer and UndefinedBehaviorSanitizer: memory out of place
+      # or used once freed stops them here, before it reaches a console
+      - name: Test with the sanitizers
+        run: sh tools/test.sh --sanitize
+
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Improvements
+
+- Each long task (installs, compressing, MTP, copies, Space, saves, the SD card check) writes the most memory it used to memory.log, which reports include
+- The tests also run with AddressSanitizer and UndefinedBehaviorSanitizer (tools/test.sh --sanitize)
+
 ## 1.0.7
 
 ### Improvements

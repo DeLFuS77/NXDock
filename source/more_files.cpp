@@ -595,6 +595,7 @@ void App::StartFilesWork(int kind, std::vector<std::string> paths, const std::st
         }
     }
     m_fwork_awake.emplace();
+    m_fwork_memory.emplace("files");
     fileops::Progress* p = m_fwork.get();
     const bool split = m_fwork_split;
     m_fwork_thread = std::thread([p, kind, paths = std::move(paths), to, split] {
@@ -633,6 +634,7 @@ void App::FollowFilesWork() {
     }
     const int kind = m_fwork_kind;
     m_fwork.reset();
+    m_fwork_memory.reset();
     m_fwork_awake.reset();
     if (m_dialog.kind == DialogKind::FilesWork) m_dialog = Dialog{};
     std::fill(m_marked.begin(), m_marked.end(), 0);

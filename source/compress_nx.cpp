@@ -11,6 +11,7 @@
 #include "errors.hpp"
 #include "i18n_more.hpp"
 #include "log.hpp"
+#include "memwatch.hpp"
 #include "net.hpp"
 #include "merge_game.hpp"
 #include "merge_meta.hpp"
@@ -2278,6 +2279,7 @@ bool Compressor::StartAnalysis(std::vector<unsigned long long> apps) {
     m_thread = std::thread([this, apps] {
         WorkThread(-1); // below the thread that draws
         net::Awake awake; // the check of many games can take minutes
+        memwatch::Task memory("compress check");
         // what each game is found to be, and why, added to sdmc:/switch/NXDock/compress.log (a
         // compression that failed before keeps its lines)
         nxdock_log_append("sdmc:/switch/NXDock/compress.log");
@@ -2563,6 +2565,7 @@ bool Compressor::StartCompress(unsigned long long app, const std::string& name, 
     m_thread = std::thread([this, app, dlcs, name, new_log] {
         WorkThread(-1); // below the thread that draws, so the screen stays smooth
         net::Boost awake; // the console stays awake while a game is written again
+        memwatch::Task memory("compress");
         // the queue does not install nor remove while a game is written again
         std::lock_guard titles(TitlesLock());
         // what it does goes to sdmc:/switch/NXDock/compress.log, for when something goes wrong: one
