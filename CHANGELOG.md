@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Improvements
+
+- Settings: an icon for each section on the left, to tap or to go through with ZL and ZR, and switches instead of Yes and No
+- The speed test shows a gauge that moves with the speed, and tells which number of connections is best and what sets the limit
+- The setup wizard ends with what you chose; pressing a line goes back to its step
+- The empty queue has a button to the Library, and More keeps a place for the game card, which falls into it when you put one in
+
 ### Fixes
 
 - The setup wizard no longer cuts two of its switches, nor its note about installing without the library, in the longer languages

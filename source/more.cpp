@@ -63,6 +63,34 @@ int PlaceAt(int row, int col, int tiles) {
 }
 int Rows(int tiles) { return 1 + (tiles - kFirstRow + kCols - 1) / kCols; }
 
+// A dashed outline with round corners, in one path.
+void DashedRound(NVGcontext* vg, float x, float y, float w, float h, float r, NVGcolor c) {
+    nvgBeginPath(vg);
+    const auto side = [&](float x1, float y1, float x2, float y2) {
+        const float len = std::fabs(x2 - x1) + std::fabs(y2 - y1);
+        const int n = std::max(1, int(len / 16));
+        for (int i = 0; i < n; i++) {
+            const float a = (float(i) + 0.22f) / float(n), b = (float(i) + 0.78f) / float(n);
+            nvgMoveTo(vg, x1 + (x2 - x1) * a, y1 + (y2 - y1) * a);
+            nvgLineTo(vg, x1 + (x2 - x1) * b, y1 + (y2 - y1) * b);
+        }
+    };
+    side(x + r, y, x + w - r, y);
+    side(x + w, y + r, x + w, y + h - r);
+    side(x + w - r, y + h, x + r, y + h);
+    side(x, y + h - r, x, y + r);
+    const float corners[4][3] = {{x + r, y + r, 1.f}, {x + w - r, y + r, 1.5f}, {x + w - r, y + h - r, 0.f}, {x + r, y + h - r, 0.5f}};
+    for (const auto& k : corners) {
+        // from its own start, not joined to the dash before
+        const float a = (k[2] + 0.12f) * NVG_PI, b = (k[2] + 0.38f) * NVG_PI;
+        nvgMoveTo(vg, k[0] + std::cos(a) * r, k[1] + std::sin(a) * r);
+        nvgArc(vg, k[0], k[1], r, a, b, NVG_CW);
+    }
+    nvgStrokeColor(vg, c);
+    nvgStrokeWidth(vg, 2);
+    nvgStroke(vg);
+}
+
 // A small padlock: what NXDock never deletes, renames or moves.
 void Padlock(NVGcontext* vg, float x, float cy, NVGcolor c) {
     nvgBeginPath(vg);
@@ -276,7 +304,9 @@ void App::DrawTiles(NVGcontext* vg) {
         lift = ui::Still() ? want : lift + (want - lift) * 0.25f;
         const float cx = x + tile_w / 2, cy = y + kTileH / 2;
         nvgSave(vg);
-        nvgTranslate(vg, cx, cy + (1 - in) * 18 - lift * 4); // clear of the title of its group
+        // (the game card, just put in, falls from higher)
+        const float from = tool == kCardTool && m_card_at > m_more_at ? -46.f : 18.f;
+        nvgTranslate(vg, cx, cy + (1 - in) * from - lift * 4); // clear of the title of its group
         if (ui::Lively()) nvgRotate(vg, -0.012f * lift);
         const float sc = (0.94f + 0.06f * in) * (1 + 0.03f * lift);
         nvgScale(vg, sc, sc);
@@ -346,6 +376,26 @@ void App::DrawTiles(NVGcontext* vg) {
         // Compress games is experimental for 1.0 (1A): its pill beside the picture
         if (tool == kCompressTool) draw::ExperimentalPill(vg, t, bx + bs + 14, by + bs / 2, m.cz_exp_pill, 12);
         DrawTileWords(vg, x, y, fit, titles[tool], subs[tool]);
+        nvgRestore(vg);
+    }
+    // without a game card, the place of its tile: a dashed outline, which it falls into once it is in
+    if (!card) {
+        const float x = 48 + ColOf(kTiles) * (kTileW + kTileGap);
+        const float y = 120 + (kTileH + 42) + float(RowOf(kTiles) - 1) * (kTileH + kRowGap);
+        nvgSave(vg);
+        nvgGlobalAlpha(vg, ui::Appear(m_more_at + 0.05 * kTiles, 0.4f));
+        NVGcolor edge = t.muted;
+        edge.a = 0.55f;
+        DashedRound(vg, x + 1, y + 1, kTileW - 2, kTileH - 2, 16, edge);
+        const char* title = m.gc_tile;
+        const char* sub = m_card_in ? m.gc_reading : TrT().gc_ghost;
+        const float tw = ui::TextWidth(vg, 17, title), room = kTileW - 32;
+        ui::Text(vg, x + kTileW / 2, y + kTileH / 2 - 18, tw > room ? 17 * room / tw : 17.f, t.muted, title, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        nvgFontSize(vg, 13);
+        nvgTextLineHeight(vg, 1.3f);
+        nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
+        nvgFillColor(vg, t.muted);
+        nvgTextBox(vg, x + 16, y + kTileH / 2 + 2, room, sub, nullptr);
         nvgRestore(vg);
     }
     // X opens MTP from any tile (#19)

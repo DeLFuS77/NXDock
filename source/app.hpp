@@ -94,7 +94,7 @@ private:
                          OpenBubble, QuickRow, QuickBack, StyleCard,
                          FilesMenuRow, FilesMenuBack, FilesView, FilesAfter, ConsoleMissing, MtpUnit, VaultKind, VaultMenuRow, VaultMark, VaultCopyMark,
                          ActRow, ActBack, ActMore, DialogTick, ConsoleButton, ConsoleOrphans, ConsoleHidden, DialogTickExtra, RemoveStop, TicketRow,
-                         NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote, WakeButton, WakeRetry };
+                         NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote, WakeButton, WakeRetry, SettingsGroup };
     struct Hit {
         ui::HitRect rect;
         HitKind kind;
@@ -102,7 +102,7 @@ private:
     };
 
     // The first-run wizard (wizard.cpp) and the walk through the tabs after it.
-    enum class WizKind { Choice, Toggle, Action, Button };
+    enum class WizKind { Choice, Toggle, Action, Button, Summary };
     struct WizItem {
         std::string label, sub;
         bool on;
@@ -134,6 +134,7 @@ private:
     void DrawTour(NVGcontext* vg);
     bool m_wizard = false;
     int m_wiz_step = 0, m_wiz_group = 0, m_wiz_item = 0;
+    bool m_wiz_fixing = false; // a step opened from the summary of the last one: Next goes back to it
     double m_wiz_step_at = 0;
     double m_tour_at = -100;
     ui::HitRect m_tab_rects[kTabs]{};
@@ -906,6 +907,10 @@ private:
     u64 FocusSignature() const;
     void PlaySounds(u64 down, u64 before);
     float m_settings_scroll = 0;
+    bool m_settings_jump = false;        // to a group: its title goes to the top of the list
+    void StepSettingGroup(int by);       // ZL and ZR: the group before or after
+    void JumpSettingGroup(int group);    // its icon, or ZL and ZR
+    ui::Glide m_glide_set_group, m_glide_speed;
     // the battery in the top bar, read every few seconds
     void CheckBattery();
     bool m_psm = false;
