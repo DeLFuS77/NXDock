@@ -299,7 +299,7 @@ void App::FollowQueueWeb() {
         }
     }
     // a cancel is asked about on the screen first, as what the web sends to install
-    if (!m_web_cancels.empty() && m_dialog.kind == DialogKind::None && !m_wizard) {
+    if (!m_web_cancels.empty() && m_dialog.kind == DialogKind::None && !m_wizard && !m_child_locked) {
         const QueueCommand cmd = m_web_cancels.front();
         m_web_cancels.erase(m_web_cancels.begin());
         const auto jobs = m_queue->Jobs();
@@ -324,11 +324,11 @@ void App::CheckResume() {
 
 void App::FollowQueueAsk() {
     if (!m_queue || m_dialog.kind != DialogKind::None || m_wizard) return;
-    if (!m_resume_checked && !TourActive()) {
+    if (!m_resume_checked && !TourActive() && !m_child_locked) {
         CheckResume();
         if (m_dialog.kind != DialogKind::None) return;
     }
-    if (m_mods_after) {
+    if (m_mods_after && !m_child_locked) {
         // the update asked about ended: Cheats and mods of the game, for the new version (19A)
         bool pending = false;
         for (const auto& j : m_queue->Jobs()) {
@@ -355,6 +355,36 @@ void App::FollowQueueAsk() {
     m_dialog.ids = {ask.app};
 }
 
+// The job of a file the library sent.
+InstallJob App::PushedJob(const PushItem& p) {
+    const Config c = m_link.CurrentConfig();
+    InstallJob job;
+    bool found = false;
+    for (const auto& g : m_games) {
+        for (const auto& f : g.files) {
+            if (f.id == p.file_id) {
+                job = JobFor(g, f);
+                found = true;
+            }
+        }
+    }
+    if (!found) {
+        const auto& s = Tr();
+        job.game = p.game;
+        job.label = p.kind == "update" ? VersionText(p.version)
+                  : p.kind == "dlc" ? p.name : std::string(s.base_game);
+        job.color_key = p.game;
+        job.file_id = p.file_id;
+        job.url = c.url + p.url;
+        job.key = c.key;
+        job.format = p.format;
+        job.kind = p.kind == "update" ? CatalogFile::Kind::Update : p.kind == "dlc" ? CatalogFile::Kind::Dlc : CatalogFile::Kind::Game;
+        job.title_id = p.title_id;
+        job.size = p.size;
+    }
+    return job;
+}
+
 void App::FollowPush() {
     // a game the library asked to remove: answered once it is gone, also when the network is away
     FollowPushRemoving();
@@ -368,55 +398,35 @@ void App::FollowPush() {
     for (auto& item : m_push->Take()) {
         // a game to remove (2bA) is asked about on its own, after what is sent to install
         if (item.Remove()) m_remove_asks.push_back(std::move(item));
+        else if (item.asked && m_child.on && m_child.ask) m_child_approved.push_back(std::move(item)); // accepted in the library
         else if (item.action != "install") m_study_asks.push_back(std::move(item)); // 01/12
         else m_pushed.push_back(std::move(item));
     }
+    TakeApproved(); // what the child asked for and a grown-up accepted
     if (m_dialog.kind != DialogKind::None || m_wizard || TourActive()) {
         return; // the wizard asks about sharing itself; what the web sent waits for it to end
     }
+    // the parental controls: what is asked here waits until it is unlocked (the inventory goes on)
+    const bool child = m_child_locked;
     // once, the first time a library is linked: share what is installed? (2A)
-    if (m_prefs.share_installed < 0) {
+    if (m_prefs.share_installed < 0 && !child) {
         OpenDialog(DialogKind::Share);
         return;
     }
-    if (m_pushed.empty() && FollowStudyAsks()) return; // check all, repair, prepare (01/12)
+    if (!child && m_pushed.empty() && FollowStudyAsks()) return; // check all, repair, prepare (01/12)
     // what the web sent: asked about, never installed without A (1A)
-    if (!m_pushed.empty()) {
+    if (!m_pushed.empty() && !child) {
         OpenDialog(DialogKind::Push);
         for (const auto& p : m_pushed) {
             m_dialog.push.push_back(p.id);
             if (m_dialog.from.empty()) m_dialog.from = p.from;
-            InstallJob job;
-            bool found = false;
-            for (const auto& g : m_games) {
-                for (const auto& f : g.files) {
-                    if (f.id == p.file_id) {
-                        job = JobFor(g, f);
-                        found = true;
-                    }
-                }
-            }
-            if (!found) {
-                const auto& s = Tr();
-                job.game = p.game;
-                job.label = p.kind == "update" ? VersionText(p.version)
-                          : p.kind == "dlc" ? p.name : std::string(s.base_game);
-                job.color_key = p.game;
-                job.file_id = p.file_id;
-                job.url = c.url + p.url;
-                job.key = c.key;
-                job.format = p.format;
-                job.kind = p.kind == "update" ? CatalogFile::Kind::Update : p.kind == "dlc" ? CatalogFile::Kind::Dlc : CatalogFile::Kind::Game;
-                job.title_id = p.title_id;
-                job.size = p.size;
-            }
-            m_dialog.jobs.push_back(std::move(job));
+            m_dialog.jobs.push_back(PushedJob(p));
         }
         m_pushed.clear();
         return;
     }
     // a game the library asks to remove (2bA): one by one, after the queue, always asked first
-    FollowRemoveAsks();
+    if (!child) FollowRemoveAsks();
     if (m_dialog.kind != DialogKind::None) return;
     // the inventory, when the user said yes: at the start and after every install or removal; what
     // is installed, the console and the play time, read on the thread of Push

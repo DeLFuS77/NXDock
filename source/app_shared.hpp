@@ -9,6 +9,7 @@
 
 namespace nxdock {
 bool IsImageName(const std::string& name); // .jpg, .jpeg, .png (more_image.cpp)
+void LockIcon(NVGcontext* vg, float cx, float cy, float s, NVGcolor c, float open); // a padlock (app_child.cpp)
 }
 #include "ascii.hpp"
 
@@ -138,6 +139,7 @@ inline bool AskText(const char* guide, const std::string& initial, bool secret, 
         swkbdConfigSetInitialText(&kbd, initial.c_str());
     }
     char text[256] = {};
+    g_keyboard_shown = true;
     const Result rc = swkbdShow(&kbd, text, sizeof(text));
     swkbdClose(&kbd);
     if (R_FAILED(rc) || !text[0]) {
@@ -155,6 +157,7 @@ enum SettingRow {
     kRowSaveCopy, kRowSaveAuto, // a group of their own (S1 A of 14/11)
     kRowFinish, kRowBattery, kRowNotifyDone,
     kRowLanguage, kRowTheme, kRowStyle, kRowSounds, kRowAnim, kRowFocusView, kRowTouchRumble,
+    kRowChild, kRowChildPin, kRowChildAsk, kRowChildGames, kRowChildHbl, kRowChildLock, // the parental controls (app_child.cpp)
     kRowWizard, kRowReport, kRowCrash, kRowNtp, kRowHekate, // crash reports, the time, hekate (10A, 12A of 01/12)
     kRowLicense, // Help › Code and license: who makes NXDock, its license, the code (TRADEMARKS.md)
     kRowCredits, // Help › Credits: who makes it and who tests it, as in NXPress

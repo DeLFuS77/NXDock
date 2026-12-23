@@ -85,6 +85,8 @@ Sphaira are great choices, and they work side by side with NXDock.
   the game card or an installed game, and check the SD card for fakes and errors.
 - **Cheats and mods:** the cheats your library has for the version on the console, and `.zip` mod packages, each
   with a switch.
+- **Parental controls:** behind a PIN, only the games to play and, if you want, the ones of the library to ask for; you
+  accept them from the library app. It is a brake for children in NXDock, apart from the parental controls of the console.
 - **Compress games (experimental):** see [Compress games](https://github.com/DeLFuS77/NXDock/wiki/Compress-games).
 
 ![Made for touch too: everything works with the buttons and with the touch screen](docs/touch.gif)

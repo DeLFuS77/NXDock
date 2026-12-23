@@ -150,6 +150,9 @@ target_link_libraries(yati PUBLIC ${zstd_lib} ${mbedcrypto_lib})
 add_executable(nxdock
     source/main.cpp
     source/app.cpp
+    source/app_child.cpp
+    source/child.cpp
+    source/hbl_ini.cpp
     source/app_detail.cpp
     source/app_dialog.cpp
     source/app_dialog_text.cpp

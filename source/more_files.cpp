@@ -36,6 +36,7 @@ bool AskName(const char* guide, const std::string& initial, std::string& out) {
     swkbdConfigSetStringLenMax(&kbd, 255);
     swkbdConfigSetInitialText(&kbd, initial.c_str());
     char text[512] = {};
+    g_keyboard_shown = true;
     const Result rc = swkbdShow(&kbd, text, sizeof(text));
     swkbdClose(&kbd);
     if (R_FAILED(rc) || !text[0]) return false;

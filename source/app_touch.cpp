@@ -23,6 +23,10 @@ void App::ReadTouch(u64& down) {
         if (state.count == 0) m_wake_touch = false;
         return;
     }
+    if (ChildScreen()) {
+        ChildTouch(state.count, state.touches[0].x, state.touches[0].y, down);
+        return;
+    }
     if (state.count > 0) {
         const float x = state.touches[0].x, y = state.touches[0].y;
         if (!m_touching) {
@@ -313,6 +317,12 @@ bool App::Tap(float x, float y, u64& down) {
             case HitKind::Remember: down |= HidNpadButton_Y; break;
             case HitKind::WakeButton: down |= HidNpadButton_Y; break;
             case HitKind::WakeRetry: down |= HidNpadButton_X; break;
+            // only in the parental controls, which has its own touch (ChildTouch)
+            case HitKind::ChildTab:
+            case HitKind::ChildGame:
+            case HitKind::ChildLock:
+            case HitKind::ChildKey:
+            case HitKind::ChildNothing: break;
             case HitKind::Install:
                 // the button acts at once, as a button of a question does
                 m_detail_focus = it->index;

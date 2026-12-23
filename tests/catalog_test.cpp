@@ -92,6 +92,11 @@ int main() {
     Expect(pushed.size() == 1 && pushed[0].action == "install" && !pushed[0].Remove(), "push: an install when no action is said");
     Expect(!ParsePush("nope", pushed) && !ParsePush(R"({"items":1})", pushed), "push: not an answer");
 
+    // asked for from the parental controls and accepted in the library
+    Expect(ParsePush(R"({"items":[{"id":"a1","fileId":"f1","url":"/install/f/f1/Game.nsp","kind":"game","asked":true},
+        {"id":"a2","fileId":"f2","url":"/install/f/f2/Game.nsp","kind":"game"}]})", pushed) &&
+               pushed.size() == 2 && pushed[0].asked && !pushed[1].asked, "push: one that was asked for is marked");
+
     // a game the library asks to remove (2bA): its application, never without an id or a title
     Expect(ParsePush(R"({"items":[
         {"id":"r1","action":"remove","titleId":"0100000000010000","game":"Game One","from":"ana"},

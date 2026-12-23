@@ -18,9 +18,11 @@
 #include "updater.hpp"
 #include "versions_list.hpp"
 #include "forwarder.hpp"
+#include "child.hpp"
 #include "config.hpp"
 #include "covers.hpp"
 #include "gfx.hpp"
+#include "hbl_ini.hpp"
 #include "history.hpp"
 #include "install_queue.hpp"
 #include "link.hpp"
@@ -52,6 +54,9 @@
 #include <optional>
 
 namespace nxdock {
+
+// The console's keyboard was shown: its end is not a way back from the HOME menu (parental controls).
+inline bool g_keyboard_shown = false;
 
 // The colour of a cover without a picture and its initial (app.cpp).
 unsigned PlaceholderColor(const std::string& key);
@@ -94,12 +99,78 @@ private:
                          OpenBubble, QuickRow, QuickBack, StyleCard,
                          FilesMenuRow, FilesMenuBack, FilesView, FilesAfter, ConsoleMissing, MtpUnit, VaultKind, VaultMenuRow, VaultMark, VaultCopyMark,
                          ActRow, ActBack, ActMore, DialogTick, ConsoleButton, ConsoleOrphans, ConsoleHidden, DialogTickExtra, RemoveStop, TicketRow,
-                         NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote, WakeButton, WakeRetry, SettingsGroup };
+                         NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote, WakeButton, WakeRetry, SettingsGroup,
+                         ChildTab, ChildGame, ChildLock, ChildKey, ChildNothing };
     struct Hit {
         ui::HitRect rect;
         HitKind kind;
         int index;
     };
+
+    // The parental controls (app_child.cpp): locked, only its screen is drawn and reached, by the buttons
+    // (Update) and by a finger (ReadTouch); the questions that come meanwhile wait.
+    enum class ChildPad { None, Unlock, New, Again };
+    struct ChildGame {
+        unsigned long long app;
+        std::string name;
+        long long idle;
+    };
+    struct ChildAnswer {
+        unsigned long long app = 0;
+        long status = 0;
+        std::string body;
+    };
+    bool ChildScreen() const { return m_child_locked || m_child_pick || m_child_pad != ChildPad::None; }
+    void LoadChild();
+    bool SaveChild();
+    void LockChild();
+    void UnlockChild();
+    void FollowChild();
+    void BuildChildLists();
+    int ChildCount() const;
+    float ChildMaxScroll() const;
+    void ChildTab(bool ask);
+    void FollowChildAsks();
+    void AskLibrary(unsigned long long app, const std::string& name);
+    void ChildActivate(int index);
+    void OpenChildPad(ChildPad pad);
+    void PressChildKey(int key);
+    void CheckChildPin();
+    void UpdateChild(u64 down, u64 held);
+    void ChildTouch(int count, float x, float y, u64& down);
+    void DrawChildBar(NVGcontext* vg);
+    void DrawChildGrid(NVGcontext* vg);
+    void DrawChild(NVGcontext* vg);
+    void DrawChildPad(NVGcontext* vg);
+    std::string ChildGamesText() const;
+    void ReadHbl();
+    void WriteHbl(bool opens);
+    void ActivateChildSetting(int row);
+    void CloseChildPick();
+    bool AllChildMarked() const;
+    void TakeApproved();
+    InstallJob PushedJob(const PushItem& p);
+    ChildPrefs m_child;
+    AlbumHbl m_hbl;
+    bool m_child_locked = false, m_child_relock = false, m_child_ask_tab = false;
+    bool m_child_pick = false, m_child_pick_all = false; // the games they can see, chosen in Settings
+    ChildPad m_child_pad = ChildPad::None;
+    std::string m_child_pin, m_child_first; // the digits written, and the new PIN written the first time
+    bool m_child_turn_on = false, m_child_diff = false;
+    int m_child_key = 4, m_child_focus = 0;
+    double m_child_focus_at = -100, m_child_pad_at = -100, m_child_dot_at = -100, m_child_shake_at = -200, m_child_ok_at = -1, m_child_check_at = -1, m_child_wait_until = -100;
+    double m_child_at = -100, m_child_tab_at = -100, m_child_hold_at = -1, m_child_list_at = -100, m_child_step_at = 0, m_child_read_at = -100;
+    bool m_child_hold_touch = false, m_child_drag = false, m_child_scanned = false, m_child_ask_old = false;
+    float m_child_scroll = 0, m_child_target = 0, m_child_fling = 0, m_child_drag_from = 0;
+    std::vector<ChildGame> m_child_games;
+    std::vector<int> m_child_wishes; // places in m_games
+    std::pair<unsigned, unsigned> m_child_wish_for{~0u, ~0u};
+    std::set<unsigned long long> m_child_marks;
+    std::map<unsigned long long, AskState> m_child_asks;
+    std::future<ChildAnswer> m_child_ask_job;
+    std::string m_child_ask_name;
+    std::vector<PushItem> m_child_approved;
+    double m_applet_back_at = -100; // the console's keyboard closed: not the HOME menu
 
     // The first-run wizard (wizard.cpp) and the walk through the tabs after it.
     enum class WizKind { Choice, Toggle, Action, Button, Summary };
@@ -1128,7 +1199,7 @@ private:
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete, CopiesDelete, ModOver, ModOffBoth,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
                             Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove, CompressExperimental,
-                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair };
+                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair, HideHbl };
     struct Dialog {
         DialogKind kind = DialogKind::None;
         int focus = 0;                  // 0: Cancel (or Close), 1: the action
