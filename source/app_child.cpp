@@ -732,7 +732,7 @@ void App::DrawChild(NVGcontext* vg) {
         ui::Spinner(vg, kWidth / 2, 340, 20, t.work, m_time);
     } else if (ChildCount() == 0) {
         ui::EmptyState(vg, t, kWidth / 2, 300, m_child_ask_tab ? tt.ch_none_ask : tt.ch_none_play,
-                       m_child_ask_tab ? tt.ch_none_ask_hint : tt.ch_none_play_hint, m_child_at);
+                       m_child_ask_tab ? tt.ch_none_ask_hint : m_child.chosen && !m_child_pick ? tt.ch_none_play_hint : "", m_child_at);
     } else {
         DrawChildGrid(vg);
         hints.push_back({ui::glyph::A, m_child_pick ? tt.ch_mark : m_child_ask_tab ? tt.ch_ask : tt.ch_play, HidNpadButton_A});
