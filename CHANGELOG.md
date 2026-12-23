@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.9
 
 ### New
 
-- Parental controls (Settings › Parental controls): behind a PIN, NXDock shows only the games to play and, if you want, the ones of the library to ask for; with a newer SLMW, a game asked for shows a notice in SLMW, and the ones you accept install by themselves
+- Parental controls (Settings › Parental controls): behind a PIN, NXDock shows only the games to play and, if you want, the ones of the library to ask for; with SLMW 2.0.58, a game asked for shows a notice in SLMW, and the ones you accept install by themselves
 - The Album can open the photos instead of the homebrew menu, which then opens only by holding its button; it can be undone in the same place
 
 ### Improvements
@@ -16,7 +16,7 @@
 
 ### Fixes
 
-- The setup wizard no longer cuts two of its switches, nor its note about installing without the library, in the longer languages
+- The setup wizard no longer cuts two of its switches, nor its note about installing without the library, in languages with longer words
 - The name and the address of the library are read whole in Settings
 - Pairing and Shops no longer say the same thing twice, and in More the chosen tile keeps clear of the title of its group
 
