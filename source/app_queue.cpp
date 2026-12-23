@@ -821,6 +821,7 @@ void App::UpdateQueue(u64 down, u64 held) {
     if (Repeat(down, held, HidNpadButton_AnyDown) && m_queue_focus < count - 1) m_queue_focus++;
     m_queue_focus = std::clamp(m_queue_focus, 0, std::max(0, count - 1));
     if (count == 0) {
+        if (down & HidNpadButton_A) m_tab = Tab::Library; // Go to the Library
         return;
     }
     const InstallJob& j = rows[m_queue_focus];
@@ -858,8 +859,17 @@ void App::DrawQueue(NVGcontext* vg) {
     const auto& rows = QueueRows();
     if (rows.empty()) {
         m_queue_slide.clear();
-        ui::EmptyState(vg, t, kWidth / 2, 300, s.queue_empty, s.queue_empty_hint, m_tab_at);
-        ui::HintBar(vg, t, nullptr, {{ui::glyph::B, s.back, HidNpadButton_B}}, m_hint_rects);
+        ui::EmptyState(vg, t, kWidth / 2, 270, s.queue_empty, s.queue_empty_hint, m_tab_at);
+        // the way to fill it: A, or a tap
+        const char* go = TrT().go_library;
+        const float bw = ui::TextWidth(vg, 18, go) + 64, bh = 52, bx = (kWidth - bw) / 2, by = 436;
+        nvgGlobalAlpha(vg, ui::Appear(m_tab_at + 0.25, 0.3f));
+        ui::Focus(vg, t, bx, by, bw, bh, bh / 2, m_time);
+        ui::FillRound(vg, bx, by, bw, bh, bh / 2, t.work);
+        ui::Text(vg, kWidth / 2, by + bh / 2, 18, t.on_work, go, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        nvgGlobalAlpha(vg, 1.f);
+        AddHit(bx, by, bw, bh, HitKind::Tab, int(Tab::Library), bh / 2);
+        ui::HintBar(vg, t, nullptr, {{ui::glyph::A, go, HidNpadButton_A}, {ui::glyph::B, s.back, HidNpadButton_B}}, m_hint_rects);
         return;
     }
     m_queue_focus = std::clamp(m_queue_focus, 0, int(rows.size()) - 1);

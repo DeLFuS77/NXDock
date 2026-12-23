@@ -579,6 +579,8 @@ void App::Update(u64 down, u64 held) {
             if (Repeat(down, held, dn) && m_setting < kSettingRows - 1) m_setting++;
             if (down & HidNpadButton_A) ActivateSetting(m_setting);
             if (down & HidNpadButton_X) ActivateSetting(kRowSpeed);
+            if (down & HidNpadButton_ZL) StepSettingGroup(-1);
+            if (down & HidNpadButton_ZR) StepSettingGroup(1);
             break;
         default:
             break;

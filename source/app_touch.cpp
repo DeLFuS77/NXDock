@@ -297,6 +297,7 @@ bool App::Tap(float x, float y, u64& down) {
                     m_setting = it->index;
                 }
                 break;
+            case HitKind::SettingsGroup: JumpSettingGroup(it->index); break;
             case HitKind::StyleCard:
                 // a card of a style is chosen at once, its wave from the finger
                 m_setting = kRowStyle;

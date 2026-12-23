@@ -225,14 +225,15 @@ void App::DrawShops(NVGcontext* vg) {
     ui::Focus(vg, t, 48, top + m_glide_list.Step(m_shop_focus * pitch) - scroll, kWidth - 96, 56, ui::kRowR, m_time);
     nvgRestore(vg);
     ui::ScrollThumb(vg, t, kWidth - 36, top, visible * pitch - 8, scroll, visible * pitch, rows * pitch, "shops");
-    if (m_shops.empty()) ui::EmptyState(vg, t, kWidth / 2, 380, m.sh_empty, m.sh_none, m_tab_at);
+    if (m_shops.empty()) ui::EmptyState(vg, t, kWidth / 2, 380, m.sh_empty, nullptr, m_tab_at);
     std::vector<ui::Hint> hints;
     if (m_shop_focus < int(m_shops.size())) {
         hints.push_back({ui::glyph::A, m.open, HidNpadButton_A});
+        hints.push_back({ui::glyph::X, m.sh_add, HidNpadButton_X});
     } else {
+        // on the row that adds one, A and X do the same: said once
         hints.push_back({ui::glyph::A, m.sh_add, HidNpadButton_A});
     }
-    hints.push_back({ui::glyph::X, m.sh_add, HidNpadButton_X});
     // editing and taking off are in the menu of + (1A, 14/11)
     if (m_shop_focus < int(m_shops.size())) hints.push_back({ui::glyph::Plus, TrT().fm_actions, HidNpadButton_Plus});
     hints.push_back({ui::glyph::B, s.back, HidNpadButton_B});

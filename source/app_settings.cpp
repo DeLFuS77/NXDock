@@ -19,6 +19,87 @@ constexpr const char* kCodeUrl = "https://github.com/DeLFuS77/NXDock";
 
 constexpr int kGroups = int(std::size(kGroupStarts));
 
+// The group a row is in.
+int GroupOf(int row) {
+    int group = 0;
+    while (group + 1 < kGroups && kGroupStarts[group + 1] <= row) group++;
+    return group;
+}
+
+// The picture of a group on the rail, 22 px, in one or two strokes: books, a tray with an arrow, a
+// floppy, a bell, a half circle, a question, the dock, a house and a pencil.
+void GroupIcon(NVGcontext* vg, int group, float cx, float cy, NVGcolor c) {
+    nvgStrokeColor(vg, c);
+    nvgFillColor(vg, c);
+    nvgStrokeWidth(vg, 2.2f);
+    nvgLineCap(vg, NVG_ROUND);
+    nvgLineJoin(vg, NVG_ROUND);
+    nvgBeginPath(vg);
+    const auto line = [&](float x1, float y1, float x2, float y2) {
+        nvgMoveTo(vg, cx + x1, cy + y1);
+        nvgLineTo(vg, cx + x2, cy + y2);
+    };
+    switch (group) {
+        case 0: // the library
+            line(-9, -9, -9, 9);
+            line(-3, -9, -3, 9);
+            line(3, -8, 9, 9);
+            break;
+        case 1: // where to install
+            line(0, -10, 0, 3);
+            line(-5, -2, 0, 3);
+            line(5, -2, 0, 3);
+            line(-9, 9, 9, 9);
+            break;
+        case 2: // the saves
+            nvgRoundedRect(vg, cx - 9, cy - 9, 18, 18, 3);
+            line(-4, -9, -4, -3);
+            line(-4, -3, 4, -3);
+            line(4, -3, 4, -9);
+            line(-4, 4, 4, 4);
+            break;
+        case 3: // the notices
+            nvgMoveTo(vg, cx - 8, cy + 5);
+            nvgBezierTo(vg, cx - 5, cy + 1, cx - 7, cy - 9, cx, cy - 9);
+            nvgBezierTo(vg, cx + 7, cy - 9, cx + 5, cy + 1, cx + 8, cy + 5);
+            nvgClosePath(vg);
+            line(-2, 9.5f, 2, 9.5f);
+            break;
+        case 4: // the look
+            nvgCircle(vg, cx, cy, 9);
+            nvgStroke(vg);
+            nvgBeginPath(vg);
+            nvgArc(vg, cx, cy, 9, NVG_PI * 0.5f, NVG_PI * 1.5f, NVG_CW);
+            nvgFill(vg);
+            return;
+        case 5: // the help
+            ui::Text(vg, cx, cy + 1, 24, c, "?", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            return;
+        case 6: // NXDock
+            nvgRoundedRect(vg, cx - 10, cy - 1, 20, 10, 3);
+            nvgRoundedRect(vg, cx - 4.5f, cy - 10, 9, 9, 2);
+            break;
+        case 7: // the HOME menu
+            nvgMoveTo(vg, cx - 10, cy - 1);
+            nvgLineTo(vg, cx, cy - 10);
+            nvgLineTo(vg, cx + 10, cy - 1);
+            nvgMoveTo(vg, cx - 7, cy - 3);
+            nvgLineTo(vg, cx - 7, cy + 9);
+            nvgLineTo(vg, cx + 7, cy + 9);
+            nvgLineTo(vg, cx + 7, cy - 3);
+            break;
+        default: // written by hand
+            nvgMoveTo(vg, cx - 9, cy + 9);
+            nvgLineTo(vg, cx - 7, cy + 3);
+            nvgLineTo(vg, cx + 5, cy - 9);
+            nvgLineTo(vg, cx + 9, cy - 5);
+            nvgLineTo(vg, cx - 3, cy + 7);
+            nvgClosePath(vg);
+            break;
+    }
+    nvgStroke(vg);
+}
+
 // What a row of Settings does, for the panel on the right while it is in focus (S2 A of 14/11);
 // nullptr for the rows of the network, which keep the speed test there, and for Style, its cards.
 const char* SettingHelp(int row) {
@@ -170,6 +251,18 @@ void App::DrawWifiCard(NVGcontext* vg) {
     if (weak) {
         TextBox(vg, x + 18, ry + 2, w - 36, 14, t.warn, m.wf_weak);
     }
+}
+
+void App::JumpSettingGroup(int group) {
+    m_setting = kGroupStarts[std::clamp(group, 0, kGroups - 1)];
+    m_settings_jump = true;
+}
+
+void App::StepSettingGroup(int by) {
+    const int group = GroupOf(m_setting);
+    // ZL inside a group goes to its start first
+    if (by < 0 && m_setting != kGroupStarts[group]) JumpSettingGroup(group);
+    else JumpSettingGroup(group + by);
 }
 
 void App::ActivateSetting(int row) {
@@ -432,7 +525,7 @@ void App::DrawSettings(NVGcontext* vg) {
     std::string library = s.not_linked;
     if (linked) {
         const std::string host = current.url.substr(current.url.find("://") == std::string::npos ? 0 : current.url.find("://") + 3);
-        library = Clip((current.name.empty() ? link.app_name : current.name) + " · " + host, 36);
+        library = (current.name.empty() ? link.app_name : current.name) + " · " + host;
     }
     const std::string address = !m_manual_url.empty() ? Clip(m_manual_url, 32) : s.not_set;
     const char* picks[] = {s.wiz_pick_missing, s.wiz_pick_base, s.wiz_pick_base_update};
@@ -444,8 +537,9 @@ void App::DrawSettings(NVGcontext* vg) {
                                                    : std::string(LanguageName(m_ui.language));
     const int theme = m_ui.theme_auto ? 2 : t.dark ? 1 : 0;
     const char* themes[] = {s.light, s.dark, s.wiz_theme_auto};
-    struct Row { const char* label; std::string value; bool accent; };
-    const auto yes = [&](bool on) { return std::string(on ? s.yes_word : s.no_word); };
+    // a row of yes and no shows a switch, as the wizard does; its word stays for the panel of help
+    struct Row { const char* label; std::string value; bool accent; bool toggle = false; };
+    const auto yes = [&](const char* label, bool on) { return Row{label, on ? s.yes_word : s.no_word, on, true}; };
     // how often the saves are copied by themselves (9A)
     char save_auto[64];
     if (m_ui.save_auto_days > 0) std::snprintf(save_auto, sizeof(save_auto), TrT().sv_auto_fmt, m_ui.save_auto_days);
@@ -462,28 +556,28 @@ void App::DrawSettings(NVGcontext* vg) {
     const Row rows[kSettingRows] = {
         {s.library, library, linked},
         {s.forget, "", false},
-        {s.share_row, yes(m_prefs.share_installed == 1), m_prefs.share_installed == 1},
-        {m.st_updates, yes(m_ui.check_updates), m_ui.check_updates},
-        {TrT().ms_row, yes(m_ui.versions_list), m_ui.versions_list},
+        yes(s.share_row, m_prefs.share_installed == 1),
+        yes(m.st_updates, m_ui.check_updates),
+        yes(TrT().ms_row, m_ui.versions_list),
         {s.speed_test, running ? s.cancel : s.start, linked},
         {m.st_dest, m_ui.dest == 2 ? s.wiz_ask_each : s.sd_card, true},
         {m.st_pick, picks[std::clamp(m_ui.pick, 0, 2)], true},
         {m.st_screen, screens[m_ui.screen_off_auto ? 2 : m_ui.saver ? 1 : 0], m_ui.saver || m_ui.screen_off_auto},
-        {m.sg_row, yes(m_ui.sigpatch_notice), m_ui.sigpatch_notice},
+        yes(m.sg_row, m_ui.sigpatch_notice),
         {m.md_row, m_prefs.modified == 0 ? m.md_refuse : m_prefs.modified == 2 ? m.md_allow : m.md_warn, m_prefs.modified == 1},
         {TrT().hb_set_row, m_hosts_blocked ? TrT().hb_set_on : TrT().hb_set_off, m_hosts_blocked},
-        {m.sc_row, yes(m_ui.save_copy), m_ui.save_copy},
+        yes(m.sc_row, m_ui.save_copy),
         {TrT().sv_auto_row, save_auto, m_ui.save_auto_days > 0},
-        {m.st_finish, yes(m_ui.finish_effect), m_ui.finish_effect},
+        yes(m.st_finish, m_ui.finish_effect),
         {m.st_battery, battery, m_ui.battery_notice},
-        {m.qw_notify_row, yes(m_ui.notify_done), m_ui.notify_done},
+        yes(m.qw_notify_row, m_ui.notify_done),
         {s.wiz_language, language, true},
         {s.theme, themes[theme], true},
         {m.style_row, StyleName(m_ui.style), true},
-        {s.sounds_row, yes(m_ui.sounds), m_ui.sounds},
+        yes(s.sounds_row, m_ui.sounds),
         {m.anim_row, m_ui.anim == 2 ? m.anim_none : m_ui.anim == 1 ? m.anim_soft : m.anim_full, m_ui.anim != 2},
         {m.st_focus_row, m_ui.focus_view == 1 ? m.st_focus_panel : m.st_focus_band, true},
-        {m.st_touch_rumble, yes(m_ui.touch_rumble), m_ui.touch_rumble},
+        yes(m.st_touch_rumble, m_ui.touch_rumble),
         {s.wiz_row, s.wiz_repeat, true},
         {m.rp_row, "", false},
         {TrT().cr_row, CrashCountText(), m_crash_count > 0},
@@ -492,7 +586,7 @@ void App::DrawSettings(NVGcontext* vg) {
         {TrT().lic_row, "", false},
         {TrT().cd_row, "", false},
         {TrT().up_row, self_update, self_newer},
-        {TrT().up_notice_row, yes(m_ui.self_update_notice), m_ui.self_update_notice},
+        yes(TrT().up_notice_row, m_ui.self_update_notice),
         {TrT().up_back_row, m_update_has_old ? TrT().up_back_kept : TrT().up_back_none, false},
         {m.hm_row, m_home.running_from ? m.hm_in_use : m_home.installed ? m.hm_on : s.no_word, m_home.installed},
         {m.hm_remove_row, "", false},
@@ -500,7 +594,7 @@ void App::DrawSettings(NVGcontext* vg) {
         {s.manual_key, linked ? s.key_saved : s.not_set, linked},
     };
     const char* groups[kGroups] = {m.st_g_library, m.st_g_install, TrT().st_g_saves, m.st_g_notices, m.st_g_look, m.st_g_help, TrT().st_g_nxdock, m.st_g_home, m.st_g_manual};
-    const float x = 48, w = 540, h = 56, gap = 8, head = 34;
+    const float x = 104, w = 484, h = 56, gap = 8, head = 34;
     // Code and license is taller: under its name, who makes NXDock and its license
     const auto height = [&](int row) { return row == kRowLicense || row == kRowCredits ? 80.f : h; };
     // where each row goes: a title before the first of each group
@@ -520,10 +614,26 @@ void App::DrawSettings(NVGcontext* vg) {
     if (focus_top - target < 0) target = focus_top;
     const float focus_h = height(m_setting);
     if (top_of[m_setting] + focus_h + 12 - target > view_bottom - view_top) target = top_of[m_setting] + focus_h + 12 - (view_bottom - view_top);
+    if (m_settings_jump) target = focus_top; // a group chosen on the rail: its title on top
+    m_settings_jump = false;
     if (m_setting == kSettingRows - 1) target = std::max(target, list_h - (view_bottom - view_top));
     m_settings_scroll = std::clamp(target, 0.f, std::max(0.f, list_h - (view_bottom - view_top)));
+    // the groups on a rail at the left: a tap, or ZL and ZR; the light slides to the one shown
+    const float rail_x = 44, rail_h = 46, rail_step = 58, rail_y = view_top + 16;
+    const int group_now = GroupOf(m_setting);
+    ui::FillRound(vg, rail_x, rail_y + m_glide_set_group.Step(group_now * rail_step), rail_h, rail_h, 13, t.work);
+    for (int g = 0; g < kGroups; g++) {
+        const float gy = rail_y + g * rail_step;
+        if (g != group_now) {
+            NVGcolor back = t.panel2;
+            back.a *= 0.7f;
+            ui::FillRound(vg, rail_x, gy, rail_h, rail_h, 13, back);
+        }
+        GroupIcon(vg, g, rail_x + rail_h / 2, gy + rail_h / 2, g == group_now ? t.on_work : t.muted);
+        AddHit(rail_x - 6, gy - 6, rail_h + 12, rail_step, HitKind::SettingsGroup, g, 13);
+    }
     nvgSave(vg);
-    nvgScissor(vg, 0, view_top - 8, 600, view_bottom - view_top + 8);
+    nvgScissor(vg, x - 12, view_top - 8, 600 - x + 12, view_bottom - view_top + 8);
     // the rows glide to where they go, and the focus glides from row to row
     const float shown = m_glide_set_scroll.Step(m_settings_scroll);
     const float y0 = view_top + 8 - shown;
@@ -550,15 +660,19 @@ void App::DrawSettings(NVGcontext* vg) {
         }
         const char* value = rows[i].value.c_str();
         float vsize = 16;
-        float vw = std::min(260.f, ui::TextWidth(vg, 16, value));
-        if (i == kRowSelfUpdate && unofficial) {
-            // the version of an unofficial build is said whole: the room its name leaves, and a
-            // little smaller when even that is short
+        float vw = ui::TextWidth(vg, 16, value);
+        bool runs = false;
+        if (vw > 260) {
+            // a long value (the name and the address of the library, the version of an unofficial
+            // build) is said whole: in the room its name leaves, a little smaller when even that is
+            // short, and running from its start when it is longer still
             const float room = std::max(260.f, w - 44 - ui::TextWidth(vg, 18, rows[i].label) - 24);
-            const float full = ui::TextWidth(vg, 16, value);
-            if (full > room) vsize = std::max(13.f, 16 * room / full);
-            vw = std::min(room, ui::TextWidth(vg, vsize, value));
+            if (vw > room) vsize = std::max(13.f, 16 * room / vw);
+            vw = ui::TextWidth(vg, vsize, value);
+            runs = vw > room + 0.5f;
+            vw = std::min(room, vw);
         }
+        if (rows[i].toggle) vw = 52;
         nvgSave(vg);
         nvgIntersectScissor(vg, x + 16, y, w - 32 - vw - 14, rh);
         if (i == kRowReport) {
@@ -594,14 +708,25 @@ void App::DrawSettings(NVGcontext* vg) {
             person("D", "DeLFuS77", TrT().cd_author, true);
             person("G", "gosseux", TrT().cd_tester, false);
         } else {
-            ui::Text(vg, x + 22, y + rh / 2, 18, i == kRowForget ? t.warn : t.text, rows[i].label);
+            // a name longer than the room its value leaves gets a little smaller, never cut
+            const float room = w - 22 - 22 - vw - 16;
+            const float lw = ui::TextWidth(vg, 18, rows[i].label);
+            ui::Text(vg, x + 22, y + rh / 2, lw > room ? std::max(13.f, 18 * room / lw) : 18.f, i == kRowForget ? t.warn : t.text, rows[i].label);
         }
         nvgRestore(vg);
         if (i == kRowReport && m_lib_report_running) ui::Spinner(vg, x + w - 34, y + rh / 2, 9, t.work, m_time);
         nvgSave(vg);
         nvgIntersectScissor(vg, x + w - 22 - vw, y, vw, rh);
         const NVGcolor tone = i == kRowSelfUpdate && unofficial ? t.warn : rows[i].accent ? t.work : t.muted;
-        ui::Text(vg, x + w - 22, y + rh / 2, vsize, tone, value, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        if (rows[i].toggle) {
+            char key[16];
+            std::snprintf(key, sizeof(key), "set%d", i);
+            draw::Toggle(vg, t, x + w - 22 - 52, y + rh / 2, rows[i].accent, key);
+        } else if (runs) {
+            ui::Marquee(vg, x + w - 22 - vw, y + rh / 2, vw, vsize, tone, value, m_time);
+        } else {
+            ui::Text(vg, x + w - 22, y + rh / 2, vsize, tone, value, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        }
         nvgRestore(vg);
         nvgGlobalAlpha(vg, 1.f);
     }
@@ -677,19 +802,22 @@ void App::DrawSettings(NVGcontext* vg) {
     else if (m_setting == kRowSelfBack) act = TrT().up_back_go;
     else if (m_setting == kRowHomeRemove) act = m.hm_remove_go;
     else if (m_setting == kRowReport) act = m.rp_send;
+    static const std::string group_glyphs = std::string(ui::glyph::ZL) + " " + ui::glyph::ZR;
     if (m_setting == kRowStyle) {
-        ui::HintBar(vg, t, nullptr, {{ui::glyph::DPad, act, HidNpadButton_AnyRight}, {ui::glyph::B, s.back, HidNpadButton_B}}, m_hint_rects);
+        ui::HintBar(vg, t, nullptr, {{ui::glyph::DPad, act, HidNpadButton_AnyRight}, {group_glyphs.c_str(), TrT().set_section, HidNpadButton_ZR},
+                                      {ui::glyph::B, s.back, HidNpadButton_B}}, m_hint_rects);
         return;
     }
     if (m_setting == kRowLicense || m_setting == kRowCredits) {
         // only read: nothing to change with A
-        ui::HintBar(vg, t, nullptr, {{ui::glyph::X, running ? s.cancel : s.speed_test, HidNpadButton_X}, {ui::glyph::B, s.back, HidNpadButton_B}},
+        ui::HintBar(vg, t, nullptr, {{ui::glyph::X, running ? s.cancel : s.speed_test, HidNpadButton_X}, {group_glyphs.c_str(), TrT().set_section, HidNpadButton_ZR},
+                     {ui::glyph::B, s.back, HidNpadButton_B}},
                     m_hint_rects);
         return;
     }
     ui::HintBar(vg, t, nullptr,
                 {{ui::glyph::A, act, HidNpadButton_A}, {ui::glyph::X, running ? s.cancel : s.speed_test, HidNpadButton_X},
-                 {ui::glyph::B, s.back, HidNpadButton_B}},
+                 {group_glyphs.c_str(), TrT().set_section, HidNpadButton_ZR}, {ui::glyph::B, s.back, HidNpadButton_B}},
                 m_hint_rects);
 }
 
@@ -797,7 +925,8 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
     } else if (v.state == State::Choose && v.found.empty()) {
         TextBox(vg, lx + 26, y + 6, lw - 52, 15, t.warn, s.none_found);
     } else if (v.state == State::Offline) {
-        CompactError(vg, t, lx + 26, y + 6, lw - 52, v.error, t.warn, TrM().pr_todo_search);
+        // it says what to check already; X, to look again, is in the hint bar
+        TextBox(vg, lx + 26, y + 6, lw - 52, 15, t.warn, v.error.c_str());
     }
 
     // Right: the code and what to do with it.
@@ -849,7 +978,6 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
         nvgScissor(vg, tx, qy, tw, qs);
         ui::Text(vg, tx, qy + 18 + h1 + 16, 18, t.text, host.c_str());
         nvgRestore(vg);
-        TextBox(vg, tx, qy + 18 + h1 + 34, tw, 15, t.muted, s.qr_notice);
     } else {
         ui::FillRound(vg, rx + 26, qy, qs, qs, 10, t.panel2);
         ui::StrokeRound(vg, rx + 26.5f, qy + .5f, qs - 1, qs - 1, 10, t.line, 1);
@@ -879,8 +1007,9 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
     } else {
         ui::CheckMark(vg, rx + 41, my + 15, 16, t.on_work, 2.6f);
     }
-    ui::Text(vg, rx + 68, my + 15, 17, t.text, s.remember);
-    ui::Text(vg, rx + rw - 26, my + 16, 22, t.muted, ui::glyph::Y, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+    // its button right after its words
+    const float after = ui::Text(vg, rx + 68, my + 15, 17, t.text, s.remember);
+    ui::Text(vg, after + 12, my + 16, 22, t.muted, ui::glyph::Y);
 
     const bool code_shown = v.state == State::Waiting || v.state == State::Expired || v.state == State::Refused;
     ui::HintBar(vg, t, nullptr,
@@ -942,6 +1071,7 @@ void App::DrawSpeedPanel(NVGcontext* vg, float x, float y, float w, float h) {
     const Theme& t = m_theme;
     const auto& s = Tr();
     const SpeedTest::View v = m_speed.Snapshot();
+    const bool running = m_speed.Running();
     Panel(vg, t, x, y, w, h, 16);
     const float px = x + 24, pw = w - 48;
     ui::Text(vg, px, y + 34, 21, t.text, s.speed_test);
@@ -950,47 +1080,87 @@ void App::DrawSpeedPanel(NVGcontext* vg, float x, float y, float w, float h) {
     const bool applet = net::IsAppletMode();
     TextBox(vg, px, y + 58, pw, 14, applet ? t.warn : t.muted, applet ? s.applet_warning : s.app_mode);
 
-    // One line per measure: label, bar and value. Bars share a scale so they compare at a glance.
-    double top = std::max({v.net[0], v.net[1], v.net[2], v.sd, 20.0});
-    if (v.live > top) top = v.live;
+    // The gauge: what is measured now, or the best of the network once done. Its scale is a round
+    // number above what was measured, so it does not change at every reading.
     const int best = (v.net[0] >= v.net[1] && v.net[0] >= v.net[2]) ? 0 : (v.net[1] >= v.net[2] ? 1 : 2);
-    struct Line { const char* label; double value; SpeedTest::Stage stage; NVGcolor color; };
-    const Line lines[] = {
-        {s.conn1, v.net[0], SpeedTest::Stage::Net1, t.work},
-        {s.conn2, v.net[1], SpeedTest::Stage::Net2, t.work},
-        {s.conn4, v.net[2], SpeedTest::Stage::Net4, t.work},
-        {s.sd_write, v.sd, SpeedTest::Stage::Sd, t.orange},
-    };
-    float ly = y + 128;
+    const bool sd_now = v.stage == SpeedTest::Stage::Sd;
+    const double value = running ? v.live : v.net[best];
+    // (of the network, or of the SD card while it is measured)
+    const double most = sd_now ? std::max(v.sd, v.live) : std::max({v.net[0], v.net[1], v.net[2], value});
+    double scale = 25;
+    while (scale < most) scale *= 2;
+    const NVGcolor ink = running && sd_now ? t.orange : t.work;
+    const float cx = x + w / 2, cy = y + 264, r = 132;
+    nvgLineCap(vg, NVG_ROUND);
+    nvgStrokeWidth(vg, 20);
+    nvgBeginPath(vg);
+    nvgArc(vg, cx, cy, r, NVG_PI, NVG_PI * 2, NVG_CW);
+    nvgStrokeColor(vg, t.panel2);
+    nvgStroke(vg);
+    const float fill = std::clamp(m_glide_speed.Step(float(value / scale) * 1000) / 1000, 0.f, 1.f);
+    if (fill > 0.004f) {
+        nvgBeginPath(vg);
+        nvgArc(vg, cx, cy, r, NVG_PI, NVG_PI * (1 + fill), NVG_CW);
+        nvgStrokeColor(vg, ink);
+        nvgStroke(vg);
+    }
+    nvgLineCap(vg, NVG_BUTT);
+    char text[96];
+    std::snprintf(text, sizeof(text), "%.0f", scale);
+    ui::Text(vg, cx - r, cy + 26, 13, t.muted, "0", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    ui::Text(vg, cx + r, cy + 26, 13, t.muted, text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    if (value > 0) std::snprintf(text, sizeof(text), value < 10 ? "%.1f" : "%.0f", value);
+    else std::snprintf(text, sizeof(text), "%s", "–");
+    ui::Title(vg, cx, cy - 38, 52, value > 0 ? t.text : t.muted, text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    ui::Text(vg, cx, cy - 2, 16, t.muted, "MB/s", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+
+    // under it, what is being measured; once done, what is best and what sets the limit
+    const char* names[] = {s.conn1, s.conn2, s.conn4, s.sd_write};
+    const double values[] = {v.net[0], v.net[1], v.net[2], v.sd};
+    const SpeedTest::Stage stages[] = {SpeedTest::Stage::Net1, SpeedTest::Stage::Net2, SpeedTest::Stage::Net4, SpeedTest::Stage::Sd};
+    int now = -1;
     for (int i = 0; i < 4; i++) {
-        const auto& l = lines[i];
-        const bool now = v.stage == l.stage;
-        const double value = now ? v.live : l.value;
-        ui::Text(vg, px, ly, 16, now ? t.text : t.muted, l.label);
-        char text[48];
-        if (value > 0) {
-            std::snprintf(text, sizeof(text), "%.1f MB/s", value);
-        } else {
-            std::snprintf(text, sizeof(text), "%s", now ? "…" : s.waiting_test);
+        if (running && v.stage == stages[i]) now = i;
+    }
+    const auto centred = [&](float ty, float size, NVGcolor c, const char* str) {
+        // a longer language gets it a little smaller, never cut
+        const float tw = ui::TextWidth(vg, size, str);
+        ui::Text(vg, cx, ty, tw > pw ? size * pw / tw : size, c, str, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    };
+    if (now >= 0) {
+        centred(cy + 58, 20, t.text, names[now]);
+    } else if (v.stage == SpeedTest::Stage::Done && v.net[best] > 0) {
+        std::snprintf(text, sizeof(text), TrT().sp_best_fmt, names[best]);
+        centred(cy + 58, 20, t.text, text);
+        if (v.sd > 0) {
+            char limit[200];
+            if (v.sd < v.net[best]) std::snprintf(limit, sizeof(limit), TrT().sp_limit_sd_fmt, v.sd);
+            else std::snprintf(limit, sizeof(limit), "%s", TrT().sp_limit_net);
+            centred(cy + 86, 15, t.muted, limit);
         }
-        const float vw = ui::Text(vg, px + pw, ly, 16, value > 0 ? t.text : t.muted, text, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-        (void)vw;
-        if (i < 3 && v.stage == SpeedTest::Stage::Done && i == best && l.value > 0) {
-            // dark ink on the light green of the dark theme, white on the deep green of the light one
-            const float bw = ui::TextWidth(vg, 13, s.best) + 14;
-            const float tx = px + ui::TextWidth(vg, 16, l.label) + 10;
-            ui::FillRound(vg, tx, ly - 11, bw, 22, 6, t.ok);
-            ui::Text(vg, tx + bw / 2, ly, 13, t.dark ? t.bg : nvgRGB(255, 255, 255), s.best, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        }
-        ui::Progress(vg, t, px, ly + 18, pw, 8, float(value / top), l.color, m_time, now);
-        ly += 66;
+    } else {
+        centred(cy + 58, 17, t.muted, s.waiting_test);
+    }
+
+    // the four measures side by side
+    const float gap = 10, bw = (pw - 3 * gap) / 4, bh = 66, my = cy + 112;
+    for (int i = 0; i < 4; i++) {
+        const float bx = px + i * (bw + gap);
+        const bool top = v.stage == SpeedTest::Stage::Done && i == best && values[i] > 0;
+        ui::FillRound(vg, bx, my, bw, bh, 12, t.panel2);
+        if (i == now || top) ui::StrokeRound(vg, bx + 1, my + 1, bw - 2, bh - 2, 12, i == 3 ? t.orange : t.work, 2);
+        const float lw = ui::TextWidth(vg, 13, names[i]);
+        ui::Text(vg, bx + bw / 2, my + 20, lw > bw - 12 ? 13 * (bw - 12) / lw : 13.f, t.muted, names[i], NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        if (values[i] > 0) std::snprintf(text, sizeof(text), "%.1f", values[i]);
+        else std::snprintf(text, sizeof(text), "%s", i == now ? "…" : "–");
+        ui::Text(vg, bx + bw / 2, my + 45, 19, values[i] > 0 ? t.text : t.muted, text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
     }
 
     // Progress of the stage running, or the error, or what the test does.
     const float by = y + h - 70;
     if (v.stage == SpeedTest::Stage::Failed) {
         CompactError(vg, t, px, by - 8, pw, v.error, t.err, TrM().sp_todo);
-    } else if (m_speed.Running()) {
+    } else if (running) {
         ui::Progress(vg, t, px, by + 8, pw, 6, v.progress, t.muted, m_time, true);
     } else {
         TextBox(vg, px, by, pw, 14, t.muted, s.test_note);

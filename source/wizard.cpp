@@ -9,7 +9,7 @@
 //  3. where to install (the internal memory always asks, every time) and what a page ticks;
 //  4. notices: the end of the queue, sounds, little battery, updates at start;
 //  5. saver mode, and the speed test if wanted;
-//  6. done, and a walk of ten seconds through Library, Queue and Installed.
+//  6. done: what was chosen, each line back to its step, and a walk of ten seconds through Library, Queue and Installed.
 #include "app.hpp"
 #include "brand.hpp"
 #include "draw.hpp"
@@ -173,6 +173,7 @@ const int kBatteryLevels[] = {10, 15, 20, 30};
 
 void App::OpenWizard() {
     m_wizard = true;
+    m_wiz_fixing = false;
     m_wiz_step = 0;
     m_wiz_group = 0;
     m_wiz_item = 0;
@@ -266,6 +267,28 @@ std::vector<App::WizGroup> App::WizardGroups() {
             groups.push_back({"", {toggle(TrM().wiz_screen_off, m_ui.screen_off_auto)}, 1});
             groups.push_back({"", {{s.wiz_speed_row, m_speed.Running() ? s.cancel : s.start, false, WizKind::Action}}, 1});
             break;
+        case 5: {
+            // what was chosen, a line for each step
+            const More& m = TrM();
+            const Config c = m_link.CurrentConfig();
+            const char* theme = m_ui.theme_auto ? s.wiz_theme_auto : m_theme.dark ? s.dark : s.light;
+            const std::string language = LanguageName(m_ui.language < 0 ? ConsoleLanguage() : m_ui.language);
+            const std::string library = !c.Linked() ? s.not_linked : c.name.empty() ? m_link.Snapshot().app_name : c.name;
+            char battery[64];
+            std::snprintf(battery, sizeof(battery), m.st_battery_fmt, m_ui.battery_level);
+            std::string notices;
+            const auto add = [&](const std::string& text) { notices += (notices.empty() ? "" : " · ") + text; };
+            if (m_ui.sounds) add(s.sounds_row);
+            if (m_ui.battery_notice) add(std::string(m.st_battery) + " " + battery);
+            if (notices.empty()) notices = s.no_word;
+            const char* screens[] = {m.st_scr_normal, m.st_scr_dim, m.st_scr_off};
+            groups.push_back({"", {{std::string(s.wiz_language) + " · " + s.theme, language + " · " + theme, true, WizKind::Summary},
+                                   {s.library, library, c.Linked(), WizKind::Summary},
+                                   {m.st_dest, m_ui.dest == 2 ? s.wiz_ask_each : s.sd_card, true, WizKind::Summary},
+                                   {m.st_g_notices, notices, true, WizKind::Summary},
+                                   {m.st_screen, screens[m_ui.screen_off_auto ? 2 : m_ui.saver ? 1 : 0], true, WizKind::Summary}}, 1});
+            break;
+        }
         default: break;
     }
     // Back (or Skip on the first step) and Next (or Start on the last one), at the bottom
@@ -281,6 +304,12 @@ void App::WizardGo(int step) {
     const auto groups = WizardGroups();
     m_wiz_group = groups.size() > 1 ? 0 : int(groups.size()) - 1;
     m_wiz_item = groups.size() > 1 ? 0 : 1;
+    if (m_wiz_step == kSteps - 1) {
+        // on Start: the summary is there to be read, its lines a press up
+        m_wiz_fixing = false;
+        m_wiz_group = int(groups.size()) - 1;
+        m_wiz_item = 1;
+    }
 }
 
 void App::ActivateWizard(int group, int item) {
@@ -296,7 +325,7 @@ void App::ActivateWizard(int group, int item) {
         } else if (m_wiz_step == kSteps - 1) {
             CloseWizard(true);
         } else {
-            WizardGo(m_wiz_step + 1);
+            WizardGo(m_wiz_fixing ? kSteps - 1 : m_wiz_step + 1);
         }
         return;
     }
@@ -359,6 +388,11 @@ void App::ActivateWizard(int group, int item) {
                     m_speed.Start(c.url, c.key);
                 }
             }
+            break;
+        case 5:
+            // back to the step of the line, and from it here again
+            WizardGo(item);
+            m_wiz_fixing = true;
             break;
         default: break;
     }
@@ -468,14 +502,17 @@ void App::DrawWizard(NVGcontext* vg) {
         music_button(kWidth - 48 - music_width(), 30);
         {
             // without the library app: what to do instead
-            const float nx = 440, nw = kWidth - 48 - music_width() - 24 - nx, ny = 22;
+            const float nx = 440, nw = kWidth - 48 - music_width() - 24 - nx;
             if (nw > 200) {
+                // as high as its lines, centred between the top and the panels
+                const float th = draw::BoxHeight(vg, nw - 28, 13, TrM().wiz_no_app), nh = std::clamp(th + 18, 50.f, 82.f);
+                const float ny = 51 - nh / 2;
                 NVGcolor edge = t.work;
                 edge.a = 0.55f;
-                ui::StrokeRound(vg, nx, ny, nw, 50, 10, edge, 1.2f);
+                ui::StrokeRound(vg, nx, ny, nw, nh, 10, edge, 1.2f);
                 nvgSave(vg);
-                nvgScissor(vg, nx + 8, ny + 4, nw - 16, 42);
-                draw::Box(vg, nx + 14, ny + 7, nw - 28, 13, t.muted, TrM().wiz_no_app);
+                nvgScissor(vg, nx + 8, ny + 4, nw - 16, nh - 8);
+                draw::Box(vg, nx + 14, ny + (nh - th) / 2, nw - 28, 13, t.muted, TrM().wiz_no_app);
                 nvgRestore(vg);
             }
         }
@@ -574,7 +611,7 @@ void App::DrawWizard(NVGcontext* vg) {
                 y += draw::Box(vg, kBodyX, y, kBodyW, 15, t.muted, g.title.c_str()) + 10;
             }
         }
-        const bool toggles = !g.items.empty() && (g.items[0].kind == WizKind::Toggle || g.items[0].kind == WizKind::Action);
+        const bool toggles = !g.items.empty() && (g.items[0].kind == WizKind::Toggle || g.items[0].kind == WizKind::Action || g.items[0].kind == WizKind::Summary);
         const float ih = toggles ? kToggleH : kTileH;
         const float iw = g.small ? 96 : (kBodyW - (g.cols - 1) * kTileGap) / g.cols;
         for (int ii = 0; ii < int(g.items.size()); ii++) {
@@ -583,7 +620,14 @@ void App::DrawWizard(NVGcontext* vg) {
             const float iy = y + (ii / g.cols) * (ih + (toggles ? 8 : kTileGap));
             const bool focus = gi == m_wiz_group && ii == m_wiz_item;
             const bool dim = it.kind == WizKind::Action && !m_link.CurrentConfig().Linked();
-            nvgGlobalAlpha(vg, in * (dim ? 0.45f : 1.f));
+            // the lines of the summary come in one after another, then their tick
+            const double line_at = m_wiz_step_at + 0.15 + 0.12 * ii;
+            const float line_in = it.kind == WizKind::Summary ? ui::EaseOut(ui::Appear(line_at, 0.35f)) : 1.f;
+            if (it.kind == WizKind::Summary) {
+                nvgSave(vg);
+                nvgTranslate(vg, 0, 14 * (1 - line_in));
+            }
+            nvgGlobalAlpha(vg, in * line_in * (dim ? 0.45f : 1.f));
             NVGcolor fill = t.panel2;
             if (it.kind == WizKind::Choice && it.on) fill = nvgLerpRGBA(t.panel2, t.work, 0.18f);
             ui::FillRound(vg, x, iy, iw, ih, 12, fill);
@@ -591,8 +635,23 @@ void App::DrawWizard(NVGcontext* vg) {
             if (focus) ui::Focus(vg, t, x, iy, iw, ih, 12, m_time);
             AddHit(x, iy, iw, ih, HitKind::WizItem, gi * 100 + ii);
             nvgSave(vg);
-            nvgIntersectScissor(vg, x, iy, iw - (toggles ? 90 : 8), ih);
-            if (it.kind == WizKind::Choice) {
+            nvgIntersectScissor(vg, x, iy, iw - (toggles && it.kind != WizKind::Summary ? 90 : 8), ih);
+            if (it.kind == WizKind::Summary) {
+                // what it is, muted on the left; what was chosen next to its tick, never cut
+                const float lw = ui::TextWidth(vg, 15, it.label.c_str()), lroom = iw * 0.42f;
+                const float ls = lw > lroom ? std::max(11.f, 15 * lroom / lw) : 15.f;
+                ui::Text(vg, x + 18, iy + ih / 2, ls, t.muted, it.label.c_str());
+                const float room = iw - 18 - std::min(lw, lroom) - 20 - 54;
+                const float vw = ui::TextWidth(vg, 17, it.sub.c_str());
+                if (vw * 13 / 17 <= room) {
+                    ui::Text(vg, x + iw - 54, iy + ih / 2, std::min(17.f, 17 * room / vw), t.text, it.sub.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+                } else {
+                    ui::Marquee(vg, x + iw - 54 - room, iy + ih / 2, room, 13, t.text, it.sub.c_str(), m_time);
+                }
+                const float k = ui::EaseOutBack(ui::Appear(line_at + 0.2, 0.35f));
+                if (it.on) ui::CheckMark(vg, x + iw - 28, iy + ih / 2, 15 * std::max(0.f, k), t.ok, 2.8f);
+                else ui::FillRound(vg, x + iw - 34, iy + ih / 2 - 1.5f, 12, 3, 1.5f, t.muted);
+            } else if (it.kind == WizKind::Choice) {
                 // a label longer than its tile gets a little smaller, never cut
                 const float room = iw - 18 - 10;
                 const float lw = ui::TextWidth(vg, 17, it.label.c_str());
@@ -604,7 +663,16 @@ void App::DrawWizard(NVGcontext* vg) {
                     ui::Text(vg, x + 18, iy + 40, 13, t.muted, it.sub.c_str());
                 }
             } else {
-                ui::Text(vg, x + 18, iy + ih / 2, 17, t.text, it.label.c_str());
+                // two switches in a row leave little room: smaller, then on two lines, never cut
+                const float room = iw - 18 - 90 - 6;
+                const float lw = ui::TextWidth(vg, 17, it.label.c_str());
+                if (lw * 14 / 17 <= room) {
+                    ui::Text(vg, x + 18, iy + ih / 2, std::min(17.f, 17 * room / lw), t.text, it.label.c_str());
+                } else {
+                    float fs = 14;
+                    while (fs > 11 && draw::BoxHeight(vg, room, fs, it.label.c_str()) > ih - 8) fs -= 1;
+                    draw::Box(vg, x + 18, iy + (ih - draw::BoxHeight(vg, room, fs, it.label.c_str())) / 2, room, fs, t.text, it.label.c_str());
+                }
             }
             nvgRestore(vg);
             if (it.kind == WizKind::Toggle) {
@@ -615,6 +683,7 @@ void App::DrawWizard(NVGcontext* vg) {
             } else if (it.kind == WizKind::Action) {
                 ui::Text(vg, x + iw - 18, iy + ih / 2, 15, t.work, it.sub.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
             }
+            if (it.kind == WizKind::Summary) nvgRestore(vg);
             nvgGlobalAlpha(vg, 1.f);
         }
         const int lines = (int(g.items.size()) + g.cols - 1) / g.cols;
