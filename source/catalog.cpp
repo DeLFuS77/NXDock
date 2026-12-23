@@ -236,6 +236,7 @@ bool ParsePush(const std::string& json, std::vector<PushItem>& out) {
         p.title_id = ParseTitleId(yyjson_get_str(yyjson_obj_get(v, "titleId")));
         p.version = u32(yyjson_get_uint(yyjson_obj_get(v, "version")));
         p.size = yyjson_get_uint(yyjson_obj_get(v, "size"));
+        p.asked = yyjson_get_bool(yyjson_obj_get(v, "asked"));
         const std::string action = Str(v, "action");
         if (!action.empty()) p.action = action;
         if (p.id.empty()) continue;

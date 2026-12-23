@@ -6,3 +6,4 @@
 #include "tools_updates.inc"
 #include "tools_usb3_settings.inc"
 #include "tools_study.inc"
+#include "tools_child.inc"

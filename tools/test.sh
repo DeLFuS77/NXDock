@@ -51,6 +51,10 @@ MSYS_NO_PATHCONV=1 docker run --rm $opts -e SAN="$san" -v "$src:/src" -w /src de
   # USB 3.0 in system_settings.ini: added, replaced, uncommented, a section made, CRLF kept
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/usb30_test tests/usb30_test.cpp source/usb30_ini.cpp
   /tmp/usb30_test
+  # the parental controls: its file and its PIN, what the library answers, the Album without homebrew
+  gcc -O1 $SAN -c -Ibuild/_deps/yyjson-src/src -o /tmp/yyjson_child.o build/_deps/yyjson-src/src/yyjson.c
+  g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -Ibuild/_deps/yyjson-src/src -o /tmp/child_test tests/child_test.cpp source/child.cpp source/hbl_ini.cpp /tmp/yyjson_child.o /usr/lib/x86_64-linux-gnu/libcrypto.so.3
+  /tmp/child_test
   # what titledb knows of updates and DLC, for the games not in the library
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/versions_test tests/versions_test.cpp source/versions_list.cpp -lpthread
   /tmp/versions_test

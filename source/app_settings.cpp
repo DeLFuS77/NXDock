@@ -12,7 +12,7 @@ using namespace appui;
 namespace {
 
 // the first row of each group
-constexpr int kGroupStarts[] = {kRowLibrary, kRowDest, kRowSaveCopy, kRowFinish, kRowLanguage, kRowWizard, kRowSelfUpdate, kRowHome, kRowAddress};
+constexpr int kGroupStarts[] = {kRowLibrary, kRowDest, kRowSaveCopy, kRowFinish, kRowLanguage, kRowChild, kRowWizard, kRowSelfUpdate, kRowHome, kRowAddress};
 
 // where the code and the license of NXDock are, for the QR of Code and license
 constexpr const char* kCodeUrl = "https://github.com/DeLFuS77/NXDock";
@@ -72,14 +72,17 @@ void GroupIcon(NVGcontext* vg, int group, float cx, float cy, NVGcolor c) {
             nvgArc(vg, cx, cy, 9, NVG_PI * 0.5f, NVG_PI * 1.5f, NVG_CW);
             nvgFill(vg);
             return;
-        case 5: // the help
+        case 5: // the parental controls
+            LockIcon(vg, cx, cy, 22, c, 0);
+            return;
+        case 6: // the help
             ui::Text(vg, cx, cy + 1, 24, c, "?", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             return;
-        case 6: // NXDock
+        case 7: // NXDock
             nvgRoundedRect(vg, cx - 10, cy - 1, 20, 10, 3);
             nvgRoundedRect(vg, cx - 4.5f, cy - 10, 9, 9, 2);
             break;
-        case 7: // the HOME menu
+        case 8: // the HOME menu
             nvgMoveTo(vg, cx - 10, cy - 1);
             nvgLineTo(vg, cx, cy - 10);
             nvgLineTo(vg, cx + 10, cy - 1);
@@ -123,6 +126,12 @@ const char* SettingHelp(int row) {
         case kRowAnim: return tt.h_anim;
         case kRowFocusView: return tt.h_focus_view;
         case kRowTouchRumble: return tt.h_touch_rumble;
+        case kRowChild: return tt.ch_help;
+        case kRowChildPin: return tt.ch_pin_help;
+        case kRowChildAsk: return tt.ch_ask_help;
+        case kRowChildGames: return tt.ch_games_help;
+        case kRowChildHbl: return tt.ch_hbl_help;
+        case kRowChildLock: return tt.ch_lock_help;
         case kRowWizard: return tt.h_wizard;
         case kRowReport: return TrM().rp_help;
         case kRowSelfUpdate: return tt.h_self_update;
@@ -286,6 +295,14 @@ void App::ActivateSetting(int row) {
         case kRowSounds:
             m_ui.sounds = !m_ui.sounds;
             m_ui.Save();
+            break;
+        case kRowChild:
+        case kRowChildPin:
+        case kRowChildAsk:
+        case kRowChildGames:
+        case kRowChildHbl:
+        case kRowChildLock:
+            ActivateChildSetting(row);
             break;
         case kRowWizard:
             OpenWizard();
@@ -578,6 +595,12 @@ void App::DrawSettings(NVGcontext* vg) {
         {m.anim_row, m_ui.anim == 2 ? m.anim_none : m_ui.anim == 1 ? m.anim_soft : m.anim_full, m_ui.anim != 2},
         {m.st_focus_row, m_ui.focus_view == 1 ? m.st_focus_panel : m.st_focus_band, true},
         yes(m.st_touch_rumble, m_ui.touch_rumble),
+        yes(TrT().ch_row, m_child.on),
+        {TrT().ch_pin_row, "", false},
+        yes(TrT().ch_ask_row, m_child.ask),
+        {TrT().ch_games_row, ChildGamesText(), true},
+        yes(TrT().ch_hbl_row, !m_hbl.opens),
+        {TrT().ch_lock_row, "", false},
         {s.wiz_row, s.wiz_repeat, true},
         {m.rp_row, "", false},
         {TrT().cr_row, CrashCountText(), m_crash_count > 0},
@@ -593,7 +616,7 @@ void App::DrawSettings(NVGcontext* vg) {
         {s.manual_address, address, !m_manual_url.empty()},
         {s.manual_key, linked ? s.key_saved : s.not_set, linked},
     };
-    const char* groups[kGroups] = {m.st_g_library, m.st_g_install, TrT().st_g_saves, m.st_g_notices, m.st_g_look, m.st_g_help, TrT().st_g_nxdock, m.st_g_home, m.st_g_manual};
+    const char* groups[kGroups] = {m.st_g_library, m.st_g_install, TrT().st_g_saves, m.st_g_notices, m.st_g_look, TrT().ch_group, m.st_g_help, TrT().st_g_nxdock, m.st_g_home, m.st_g_manual};
     const float x = 104, w = 484, h = 56, gap = 8, head = 34;
     // Code and license is taller: under its name, who makes NXDock and its license
     const auto height = [&](int row) { return row == kRowLicense || row == kRowCredits ? 80.f : h; };
@@ -619,7 +642,7 @@ void App::DrawSettings(NVGcontext* vg) {
     if (m_setting == kSettingRows - 1) target = std::max(target, list_h - (view_bottom - view_top));
     m_settings_scroll = std::clamp(target, 0.f, std::max(0.f, list_h - (view_bottom - view_top)));
     // the groups on a rail at the left: a tap, or ZL and ZR; the light slides to the one shown
-    const float rail_x = 44, rail_h = 46, rail_step = 58, rail_y = view_top + 16;
+    const float rail_x = 44, rail_h = 46, rail_step = 54, rail_y = view_top + 16;
     const int group_now = GroupOf(m_setting);
     ui::FillRound(vg, rail_x, rail_y + m_glide_set_group.Step(group_now * rail_step), rail_h, rail_h, 13, t.work);
     for (int g = 0; g < kGroups; g++) {
@@ -650,7 +673,8 @@ void App::DrawSettings(NVGcontext* vg) {
         const bool dim = ((i == kRowForget || i == kRowSpeed || i == kRowShare) && !linked) ||
                          (i == kRowHomeRemove && (!m_home.installed || m_home.running_from)) ||
                          (i == kRowHome && m_home.running_from) || (i == kRowSelfBack && !m_update_has_old) ||
-                         (i == kRowReport && !linked) || (i == kRowHekate && !m_hekate_ok) || (i == kRowCrash && m_crash_count == 0);
+                         (i == kRowReport && !linked) || (i == kRowHekate && !m_hekate_ok) || (i == kRowCrash && m_crash_count == 0) ||
+                         (i > kRowChild && i <= kRowChildLock && i != kRowChildHbl && !m_child.on);
         nvgGlobalAlpha(vg, dim ? 0.45f : 1.f);
         Panel(vg, t, x, y, w, rh, ui::kRowR);
         // only the part in sight can be tapped
@@ -802,6 +826,8 @@ void App::DrawSettings(NVGcontext* vg) {
     else if (m_setting == kRowSelfBack) act = TrT().up_back_go;
     else if (m_setting == kRowHomeRemove) act = m.hm_remove_go;
     else if (m_setting == kRowReport) act = m.rp_send;
+    else if (m_setting == kRowChildGames) act = m.open;
+    else if (m_setting == kRowChildLock) act = TrT().ch_lock_row;
     static const std::string group_glyphs = std::string(ui::glyph::ZL) + " " + ui::glyph::ZR;
     if (m_setting == kRowStyle) {
         ui::HintBar(vg, t, nullptr, {{ui::glyph::DPad, act, HidNpadButton_AnyRight}, {group_glyphs.c_str(), TrT().set_section, HidNpadButton_ZR},

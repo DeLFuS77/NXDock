@@ -213,6 +213,7 @@ bool App::Init() {
     perf::Mark("push, safety, system info");
     m_time = Now();
     m_last_input = m_time;
+    LoadChild();
     m_home = forwarder::Query();
     perf::Mark("HOME shortcut looked at");
     // back in focus (from the HOME menu, the keyboard, sleep): the SD card may have changed meanwhile
@@ -236,7 +237,7 @@ bool App::Init() {
     if (m_ui.wizard_done && !ui::Still()) {
         // the opening (4A): the icon assembles itself, then the covers come in
         m_boot_at = m_time;
-        m_wave_at = m_time + (ui::Lively() ? 1.25 : 0.5);
+        m_child_at = m_wave_at = m_time + (ui::Lively() ? 1.25 : 0.5);
     }
     return true;
 }
@@ -457,6 +458,10 @@ void App::Update(u64 down, u64 held) {
         if (m_time - m_launch_at > 0.8) m_quit = true;
         return;
     }
+    if (ChildScreen()) {
+        UpdateChild(down, held); // the parental controls: nothing below is reached
+        return;
+    }
     if (m_dice_at > 0) return; // the dice roll (21A), a moment
     if (m_dialog.kind != DialogKind::None) {
         UpdateDialog(down, held);
@@ -592,8 +597,10 @@ void App::Update(u64 down, u64 held) {
 
 void App::OnFocus(AppletHookType hook, void* param) {
     // called inside appletMainLoop, on this thread
-    if (hook != AppletHookType_OnFocusState) return;
     App* app = static_cast<App*>(param);
+    if (hook == AppletHookType_OnResume) app->m_child_relock = true; // back from sleep: NXDock locks (parental controls)
+    if (hook != AppletHookType_OnFocusState) return;
+    if (appletGetFocusState() == AppletFocusState_Background) app->m_child_relock = true; // the HOME menu
     if (appletGetFocusState() == AppletFocusState_InFocus) {
         app->m_focus_back = true;
     } else {
@@ -607,9 +614,14 @@ bool App::Frame() {
     if (!appletMainLoop() || m_quit) {
         return false;
     }
+    if (g_keyboard_shown) {
+        g_keyboard_shown = false;
+        m_applet_back_at = Now();
+    }
     if (m_focus_back) {
         // back in focus: sigpatches may have been put on the SD card (or taken) meanwhile (5B)
         m_focus_back = false;
+        if (Now() - m_applet_back_at > 1) m_child_relock = true; // not from the console's keyboard: from HOME
         m_sigcache.Refresh();
     }
     perf::FrameBegin();
@@ -637,6 +649,7 @@ bool App::Frame() {
 #endif
     // the clock of the animations, and the buttons whose symbols pulse
     ui::Tick(m_time);
+    FollowChild();
     ui::NotePress(down);
     if (m_dialog.kind != m_dialog_drawn) {
         m_dialog_drawn = m_dialog.kind;
@@ -837,6 +850,11 @@ u64 App::FocusSignature() const {
     mix(m_wiz_step);
     mix(m_wiz_group);
     mix(m_wiz_item);
+    mix(m_child_focus);
+    mix(m_child_ask_tab);
+    mix(m_child_key);
+    mix(int(m_child_pad));
+    mix(int(m_child_pin.size()));
     return h;
 }
 
@@ -870,6 +888,20 @@ void App::Draw(NVGcontext* vg) {
         Background(vg, m_theme);
         // the slow lights behind, paused while installing on little battery
         if (!low) ui::Aurora(vg, m_theme);
+    }
+    if (m_child_locked || m_child_pick) {
+        // the parental controls, or the games it shows being chosen: only its screen
+        if (!low) ui::Scene(vg, m_theme);
+        DrawChild(vg);
+        DrawChildPad(vg);
+        DrawNotice(vg);
+        DrawFinish(vg);
+        DrawBoot(vg);
+        DrawTouchFeedback(vg);
+        DrawSaver(vg);
+        DrawScreenOff(vg);
+        DrawLaunch(vg);
+        return;
     }
     // the light of the game in focus (1A), behind the library and the page of a game; paused, as
     // the aurora, while installing on little battery
@@ -1008,6 +1040,7 @@ void App::Draw(NVGcontext* vg) {
         DrawDialog(vg);
     }
     DrawDice(vg); // a game at random (21A): the question waits for the dice
+    DrawChildPad(vg); // a new PIN, from Settings
     DrawNotice(vg);
     DrawFinish(vg);
     DrawTour(vg);

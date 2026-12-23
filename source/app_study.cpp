@@ -273,6 +273,13 @@ App::Fill App::DialogStudyText(DialogContent& dc) {
             dc.danger = true;
             return Fill::Draw;
         }
+        case DialogKind::HideHbl:
+            // without its shortcut on the HOME menu NXDock itself is reached only by holding the button
+            dc.title = tt.ch_hbl_row;
+            dc.body = tt.ch_hbl_body;
+            dc.note = m_home.installed ? std::string() : std::string(tt.ch_hbl_home);
+            dc.primary = tt.ch_hbl_go;
+            return Fill::Draw;
         case DialogKind::CrashReports: {
             dc.title = tt.cr_row;
             dc.body = tt.cr_body;
@@ -386,6 +393,9 @@ bool App::ConfirmStudyDialog() {
             NoticeOk(text);
             return true;
         }
+        case DialogKind::HideHbl:
+            WriteHbl(false);
+            return true;
         case DialogKind::HostsUnblock:
             UnblockNintendo();
             return true;
@@ -423,6 +433,7 @@ void App::ReadStudyFacts() {
     if (m_time - m_study_read_at < 3) return;
     m_study_read_at = m_time;
     m_hosts_blocked = HostsBlocked();
+    ReadHbl();
     m_hekate_ok = sdfile::Exists("sdmc:/bootloader/update.bin");
     m_crash = ReadCrashReports();
     m_crash_count = int(m_crash.size());

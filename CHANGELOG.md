@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### New
+
+- Parental controls (Settings › Parental controls): behind a PIN, NXDock shows only the games to play and, if you want, the ones of the library to ask for; with a newer SLMW, a game asked for shows a notice in SLMW, and the ones you accept install by themselves
+- The Album can open the photos instead of the homebrew menu, which then opens only by holding its button; it can be undone in the same place
+
 ### Improvements
 
 - Settings: an icon for each section on the left, to tap or to go through with ZL and ZR, and switches instead of Yes and No

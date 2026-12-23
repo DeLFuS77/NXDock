@@ -127,6 +127,7 @@ struct PushItem {
     u64 title_id = 0;
     u32 version = 0;
     u64 size = 0;
+    bool asked = false; // a game the child asked for, accepted in the library (parental controls)
     bool Remove() const { return action == "remove"; }
 };
 // Reads the answer of /install/push/wait; false when it is not one. An install needs a path of
