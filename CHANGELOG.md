@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- The setup wizard no longer cuts two of its switches, nor its note about installing without the library, in the longer languages
+- The name and the address of the library are read whole in Settings
+- Pairing and Shops no longer say the same thing twice, and in More the chosen tile keeps clear of the title of its group
+
 ## 1.0.8
 
 ### Improvements

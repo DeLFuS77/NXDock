@@ -263,7 +263,7 @@ void App::DrawTiles(NVGcontext* vg) {
         const TileFit& fit = m_tile_fit[size_t(i)];
         // the title of each group over its first row; the third row follows the second
         const float y0 = row == 0 ? 100 : 100 + (kTileH + 42) + float(row - 1) * (kTileH + kRowGap);
-        if (col == 0 && row < 2) draw::Section(vg, t, 50, y0, row == 0 ? m.sect_noserver : m.sect_console);
+        if (col == 0 && row < 2) draw::Section(vg, t, 50, y0 - 4, row == 0 ? m.sect_noserver : m.sect_console);
         const float tile_w = kTileW;
         const float x = 48 + col * (tile_w + kTileGap), y = y0 + 20;
         AddHit(x, y, tile_w, kTileH, HitKind::MoreTile, i);
@@ -276,7 +276,7 @@ void App::DrawTiles(NVGcontext* vg) {
         lift = ui::Still() ? want : lift + (want - lift) * 0.25f;
         const float cx = x + tile_w / 2, cy = y + kTileH / 2;
         nvgSave(vg);
-        nvgTranslate(vg, cx, cy + (1 - in) * 18 - lift * 6);
+        nvgTranslate(vg, cx, cy + (1 - in) * 18 - lift * 4); // clear of the title of its group
         if (ui::Lively()) nvgRotate(vg, -0.012f * lift);
         const float sc = (0.94f + 0.06f * in) * (1 + 0.03f * lift);
         nvgScale(vg, sc, sc);
@@ -349,7 +349,7 @@ void App::DrawTiles(NVGcontext* vg) {
         nvgRestore(vg);
     }
     // X opens MTP from any tile (#19)
-    std::vector<ui::Hint> hints = {{ui::glyph::X, "MTP", HidNpadButton_X}, {ui::glyph::A, m.open, HidNpadButton_A}};
+    std::vector<ui::Hint> hints = {{ui::glyph::A, m.open, HidNpadButton_A}, {ui::glyph::X, "MTP", HidNpadButton_X}};
     ui::HintBar(vg, t, nullptr, hints, m_hint_rects);
 }
 

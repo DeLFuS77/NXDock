@@ -432,7 +432,7 @@ void App::DrawSettings(NVGcontext* vg) {
     std::string library = s.not_linked;
     if (linked) {
         const std::string host = current.url.substr(current.url.find("://") == std::string::npos ? 0 : current.url.find("://") + 3);
-        library = Clip((current.name.empty() ? link.app_name : current.name) + " · " + host, 36);
+        library = (current.name.empty() ? link.app_name : current.name) + " · " + host;
     }
     const std::string address = !m_manual_url.empty() ? Clip(m_manual_url, 32) : s.not_set;
     const char* picks[] = {s.wiz_pick_missing, s.wiz_pick_base, s.wiz_pick_base_update};
@@ -550,14 +550,17 @@ void App::DrawSettings(NVGcontext* vg) {
         }
         const char* value = rows[i].value.c_str();
         float vsize = 16;
-        float vw = std::min(260.f, ui::TextWidth(vg, 16, value));
-        if (i == kRowSelfUpdate && unofficial) {
-            // the version of an unofficial build is said whole: the room its name leaves, and a
-            // little smaller when even that is short
+        float vw = ui::TextWidth(vg, 16, value);
+        bool runs = false;
+        if (vw > 260) {
+            // a long value (the name and the address of the library, the version of an unofficial
+            // build) is said whole: in the room its name leaves, a little smaller when even that is
+            // short, and running from its start when it is longer still
             const float room = std::max(260.f, w - 44 - ui::TextWidth(vg, 18, rows[i].label) - 24);
-            const float full = ui::TextWidth(vg, 16, value);
-            if (full > room) vsize = std::max(13.f, 16 * room / full);
-            vw = std::min(room, ui::TextWidth(vg, vsize, value));
+            if (vw > room) vsize = std::max(13.f, 16 * room / vw);
+            vw = ui::TextWidth(vg, vsize, value);
+            runs = vw > room + 0.5f;
+            vw = std::min(room, vw);
         }
         nvgSave(vg);
         nvgIntersectScissor(vg, x + 16, y, w - 32 - vw - 14, rh);
@@ -601,7 +604,11 @@ void App::DrawSettings(NVGcontext* vg) {
         nvgSave(vg);
         nvgIntersectScissor(vg, x + w - 22 - vw, y, vw, rh);
         const NVGcolor tone = i == kRowSelfUpdate && unofficial ? t.warn : rows[i].accent ? t.work : t.muted;
-        ui::Text(vg, x + w - 22, y + rh / 2, vsize, tone, value, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        if (runs) {
+            ui::Marquee(vg, x + w - 22 - vw, y + rh / 2, vw, vsize, tone, value, m_time);
+        } else {
+            ui::Text(vg, x + w - 22, y + rh / 2, vsize, tone, value, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        }
         nvgRestore(vg);
         nvgGlobalAlpha(vg, 1.f);
     }
@@ -797,7 +804,8 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
     } else if (v.state == State::Choose && v.found.empty()) {
         TextBox(vg, lx + 26, y + 6, lw - 52, 15, t.warn, s.none_found);
     } else if (v.state == State::Offline) {
-        CompactError(vg, t, lx + 26, y + 6, lw - 52, v.error, t.warn, TrM().pr_todo_search);
+        // it says what to check already; X, to look again, is in the hint bar
+        TextBox(vg, lx + 26, y + 6, lw - 52, 15, t.warn, v.error.c_str());
     }
 
     // Right: the code and what to do with it.
@@ -849,7 +857,6 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
         nvgScissor(vg, tx, qy, tw, qs);
         ui::Text(vg, tx, qy + 18 + h1 + 16, 18, t.text, host.c_str());
         nvgRestore(vg);
-        TextBox(vg, tx, qy + 18 + h1 + 34, tw, 15, t.muted, s.qr_notice);
     } else {
         ui::FillRound(vg, rx + 26, qy, qs, qs, 10, t.panel2);
         ui::StrokeRound(vg, rx + 26.5f, qy + .5f, qs - 1, qs - 1, 10, t.line, 1);
@@ -879,8 +886,9 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
     } else {
         ui::CheckMark(vg, rx + 41, my + 15, 16, t.on_work, 2.6f);
     }
-    ui::Text(vg, rx + 68, my + 15, 17, t.text, s.remember);
-    ui::Text(vg, rx + rw - 26, my + 16, 22, t.muted, ui::glyph::Y, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+    // its button right after its words
+    const float after = ui::Text(vg, rx + 68, my + 15, 17, t.text, s.remember);
+    ui::Text(vg, after + 12, my + 16, 22, t.muted, ui::glyph::Y);
 
     const bool code_shown = v.state == State::Waiting || v.state == State::Expired || v.state == State::Refused;
     ui::HintBar(vg, t, nullptr,

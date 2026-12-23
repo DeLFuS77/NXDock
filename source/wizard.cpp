@@ -468,14 +468,17 @@ void App::DrawWizard(NVGcontext* vg) {
         music_button(kWidth - 48 - music_width(), 30);
         {
             // without the library app: what to do instead
-            const float nx = 440, nw = kWidth - 48 - music_width() - 24 - nx, ny = 22;
+            const float nx = 440, nw = kWidth - 48 - music_width() - 24 - nx;
             if (nw > 200) {
+                // as high as its lines, centred between the top and the panels
+                const float th = draw::BoxHeight(vg, nw - 28, 13, TrM().wiz_no_app), nh = std::clamp(th + 18, 50.f, 82.f);
+                const float ny = 51 - nh / 2;
                 NVGcolor edge = t.work;
                 edge.a = 0.55f;
-                ui::StrokeRound(vg, nx, ny, nw, 50, 10, edge, 1.2f);
+                ui::StrokeRound(vg, nx, ny, nw, nh, 10, edge, 1.2f);
                 nvgSave(vg);
-                nvgScissor(vg, nx + 8, ny + 4, nw - 16, 42);
-                draw::Box(vg, nx + 14, ny + 7, nw - 28, 13, t.muted, TrM().wiz_no_app);
+                nvgScissor(vg, nx + 8, ny + 4, nw - 16, nh - 8);
+                draw::Box(vg, nx + 14, ny + (nh - th) / 2, nw - 28, 13, t.muted, TrM().wiz_no_app);
                 nvgRestore(vg);
             }
         }
@@ -604,7 +607,16 @@ void App::DrawWizard(NVGcontext* vg) {
                     ui::Text(vg, x + 18, iy + 40, 13, t.muted, it.sub.c_str());
                 }
             } else {
-                ui::Text(vg, x + 18, iy + ih / 2, 17, t.text, it.label.c_str());
+                // two switches in a row leave little room: smaller, then on two lines, never cut
+                const float room = iw - 18 - 90 - 6;
+                const float lw = ui::TextWidth(vg, 17, it.label.c_str());
+                if (lw * 14 / 17 <= room) {
+                    ui::Text(vg, x + 18, iy + ih / 2, std::min(17.f, 17 * room / lw), t.text, it.label.c_str());
+                } else {
+                    float fs = 14;
+                    while (fs > 11 && draw::BoxHeight(vg, room, fs, it.label.c_str()) > ih - 8) fs -= 1;
+                    draw::Box(vg, x + 18, iy + (ih - draw::BoxHeight(vg, room, fs, it.label.c_str())) / 2, room, fs, t.text, it.label.c_str());
+                }
             }
             nvgRestore(vg);
             if (it.kind == WizKind::Toggle) {
