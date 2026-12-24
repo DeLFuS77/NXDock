@@ -49,6 +49,14 @@ string(REPLACE "DynamicCmdSize = 0x20000;" "DynamicCmdSize = 0x80000;" _dk_patch
 if(NOT _dk_patched STREQUAL _dk_text)
     file(WRITE "${_dk_header}" "${_dk_patched}")
 endif()
+# Its memory pools keep the free pieces in a tree, and taking out a piece with one child dropped that
+# child: the memory was lost until NXDock was closed, 1 MB for every cover drawn (tests/mem_pool_test.cpp).
+set(_dk_tree "${nanovg_SOURCE_DIR}/source/framework/CIntrusiveTree.cpp")
+file(READ "${_dk_tree}" _dk_text)
+string(REPLACE "node->left() ? node->right() : node->left();" "node->left() ? node->left() : node->right();" _dk_patched "${_dk_text}")
+if(NOT _dk_patched STREQUAL _dk_text)
+    file(WRITE "${_dk_tree}" "${_dk_patched}")
+endif()
 
 # yyjson (MIT licence), the JSON reader, the same version Sphaira uses.
 set(YYJSON_INSTALL OFF)

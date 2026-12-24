@@ -97,6 +97,10 @@ MSYS_NO_PATHCONV=1 docker run --rm $opts -e SAN="$san" -v "$src:/src" -w /src de
   /tmp/resume_test /tmp
   # the rings of buffers of an install and the end of a short NCZ stream (#4)
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Iinclude -o /tmp/install_buffers_test tests/install_buffers_test.cpp && /tmp/install_buffers_test
+  # the memory pool of nanovg-deko3d as the build leaves it: what is freed is used again
+  N=build/_deps/nanovg-src
+  g++ -std=c++20 -O1 $SAN -Itests/shim_dk -I$N/include -I$N/include/nanovg/framework -o /tmp/mem_pool_test tests/mem_pool_test.cpp $N/source/framework/CMemPool.cpp $N/source/framework/CIntrusiveTree.cpp
+  /tmp/mem_pool_test
   # what a work leaves free on a storage: 2 % of its size, between 64 MB and 1 GB
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/space_margin_test tests/space_margin_test.cpp && /tmp/space_margin_test
   # clear errors and the check before installing, in every language
