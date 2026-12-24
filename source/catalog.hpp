@@ -65,13 +65,12 @@ public:
     void Load(const std::string& url, const std::string& key);
     State GetState() const { return m_state.load(); }
     std::string Error();
-    // A copy of the games, refreshed when the load ends. Cheap to call: a version number
-    // says when to take a new copy.
+    // Says when a load brought a new list.
     unsigned Version() const { return m_version.load(); }
-    std::vector<Game> Games();
-    // The same, without copying on the caller's thread: the copy of the newest load, made on the
-    // load's thread, handed over once; later calls copy as Games().
-    std::vector<Game> TakeGames();
+    // The games of the newest load, handed over once: false, and `out` left alone, when they were
+    // taken already. No copy is kept here: a library of 15 000 games takes some 20 MB, and opened
+    // from the Album NXDock has 226 MB for everything.
+    bool TakeGames(std::vector<Game>& out);
     // Stops a load that waits on the library; what was shown stays.
     void Cancel() { m_cancel = true; }
     // The language changed (#16): the catalog is asked again in the new one, the games on screen
@@ -104,9 +103,8 @@ private:
     std::atomic<State> m_state{State::Empty};
     std::atomic<unsigned> m_version{0};
     std::mutex m_mutex;
-    std::vector<Game> m_games;
-    std::vector<Game> m_games_out; // a copy of m_games for TakeGames
-    bool m_out_ready = false;
+    std::vector<Game> m_games; // until TakeGames
+    bool m_games_new = false;
     std::string m_error;
     bool m_relanguage = false; // the load being started is Relanguage's
     std::string m_wake;         // the MAC address of the newest catalog, until TakeWake

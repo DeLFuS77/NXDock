@@ -139,6 +139,7 @@ void App::FollowShop() {
     if (m_shop_opening < 0 || m_shop_opening >= int(m_shops.size())) return;
     // the shop as the library: its games, with what the console has of them
     const auto& shop = m_shops[size_t(m_shop_opening)];
+    if (!m_shop_active) m_library_games = std::move(m_games); // put back by LeaveShop
     m_shop_active = true;
     m_shop_name = shop.name;
     m_shop_key = ShopKey(shop);
@@ -167,9 +168,10 @@ void App::LeaveShop() {
     if (!m_shop_active) return;
     m_shop_active = false;
     m_shop_key.clear();
-    m_games = m_catalog.Games();
+    // a newer list of the library, come meanwhile, is taken in the next frame
+    m_games = std::move(m_library_games);
+    m_library_games = {};
     m_games_epoch++;
-    m_games_version = m_catalog.Version();
     if (m_queue) {
         const auto installed = m_queue->Installed();
         for (auto& g : m_games) {
@@ -252,7 +254,9 @@ void App::EnterShopsTab() {
         m_shop_name = shop.name;
         m_shop_key = ShopKey(shop);
         m_shop_url = m_shop_loaded_url.empty() ? shop.url : m_shop_loaded_url;
-        m_games = m_shop_cache;
+        m_library_games = std::move(m_games);
+        m_games = std::move(m_shop_cache);
+        m_shop_cache = {};
         m_games_epoch++;
         if (m_queue) {
             const auto installed = m_queue->Installed();
@@ -271,7 +275,7 @@ void App::EnterShopsTab() {
 void App::LeaveShopsTab() {
     // the Library and the other tabs see the library app again; the shop is kept to come back to
     if (!m_shop_active) return;
-    m_shop_cache = m_games;
+    m_shop_cache = std::move(m_games);
     m_shop_cached = m_shop_opening;
     LeaveShop();
 }

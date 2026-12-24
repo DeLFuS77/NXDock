@@ -560,6 +560,7 @@ private:
     bool GridTab() const { return m_tab == Tab::Library || m_tab == Tab::Shops; }
     std::vector<Game> m_shop_cache; // the games of the shop open, kept while another tab is shown
     int m_shop_cached = -1;
+    std::vector<Game> m_library_games; // the games of the library, while m_games holds a shop
     void DrawShops(NVGcontext* vg);
     void UpdateShops(u64 down, u64 held);
     std::vector<ShopConfig> m_shops;

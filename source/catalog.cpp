@@ -557,7 +557,8 @@ bool ReadCatalogCache(const std::string& url, std::string& body) {
     std::fclose(f);
     const size_t nl = all.find('\n');
     if (!ok || nl == std::string::npos || all.compare(0, nl, url) != 0) return false;
-    body = all.substr(nl + 1);
+    all.erase(0, nl + 1); // in place: a copy would take as much again
+    body = std::move(all);
     return true;
 }
 
@@ -637,16 +638,13 @@ std::string Catalog::Error() {
     return m_error;
 }
 
-std::vector<Game> Catalog::Games() {
+bool Catalog::TakeGames(std::vector<Game>& out) {
     std::lock_guard lock(m_mutex);
-    return m_games;
-}
-
-std::vector<Game> Catalog::TakeGames() {
-    std::lock_guard lock(m_mutex);
-    if (!m_out_ready) return m_games;
-    m_out_ready = false;
-    return std::move(m_games_out);
+    if (!m_games_new) return false;
+    m_games_new = false;
+    out = std::move(m_games);
+    m_games = {};
+    return true;
 }
 
 void Catalog::Publish(std::vector<Game> games) {
@@ -657,13 +655,10 @@ void Catalog::Publish(std::vector<Game> games) {
             game.installed = it->second;
         }
     }
-    // copied here, on the load's thread: the drawing thread only takes it (TakeGames)
-    std::vector<Game> out = games;
     {
         std::lock_guard lock(m_mutex);
         m_games = std::move(games);
-        m_games_out = std::move(out);
-        m_out_ready = true;
+        m_games_new = true;
     }
     m_version++;
 }
@@ -672,15 +667,22 @@ void Catalog::Run(std::string url, std::string key, std::string lang, bool again
     // 1. the list kept on the SD card, at once; not when the games are on screen already (asked
     // again in another language), it would only be read and shown again
     bool shown = again;
+    // the list of the SD card, to know when the library answers the very same: its size, 0 for none
+    size_t kept_size = 0, kept_hash = 0;
+    bool kept_later = false;
+    std::string kept_mac;
     if (!again) {
         std::string cached;
         std::vector<Game> games;
         bool ok;
         {
             perf::Timer timer("catalog: read+parse the SD copy");
-            ok = ReadCatalogCache(url, cached) && ParseCatalog(cached, games) && !games.empty();
+            ok = ReadCatalogCache(url, cached) && ParseCatalog(cached, games, &kept_later, &kept_mac) && !games.empty();
         }
         if (ok) {
+            kept_size = cached.size();
+            kept_hash = std::hash<std::string>{}(cached);
+            std::string().swap(cached);
             perf::Timer timer("catalog: publish (with installed)");
             Publish(std::move(games));
             shown = true;
@@ -722,6 +724,20 @@ void Catalog::Run(std::string url, std::string key, std::string lang, bool again
             continue;
         }
         m_preparing = false;
+        if (r.status == 200 && kept_size && r.body.size() == kept_size && std::hash<std::string>{}(r.body) == kept_hash) {
+            // nothing changed since the last time: the list on screen is this one, and reading it
+            // again would take its memory twice for nothing
+            m_names_later = kept_later;
+            {
+                std::lock_guard lock(m_mutex);
+                m_wake = kept_mac;
+                m_wake_new = true;
+                m_error.clear();
+            }
+            m_stale = false;
+            m_state = State::Ready;
+            return;
+        }
         std::vector<Game> games;
         bool parsed;
         {

@@ -1359,7 +1359,7 @@ void App::FollowLink() {
         }
         {
             perf::Timer timer("app: take the catalog");
-            m_games = m_catalog.TakeGames();
+            m_catalog.TakeGames(m_games);
             m_games_epoch++;
         }
         const auto find = [this](const std::string& key) {
