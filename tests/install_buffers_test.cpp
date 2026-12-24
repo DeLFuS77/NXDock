@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdint>
+#include <new>
+#include <thread>
 #include <vector>
 
 using namespace nxdock;
@@ -115,6 +117,18 @@ int main() {
             }
         }
         CHECK(wrong == 0);
+    }
+    {
+        // a helper thread left with no memory for its block: said to the install, and the thread
+        // goes on with the next one (uncaught, it ended the whole program)
+        bool first = true, second = false;
+        std::size_t made = 0;
+        std::thread helper([&] {
+            first = WithinMemory([] { throw std::bad_alloc(); });
+            second = WithinMemory([&] { made = std::vector<std::uint8_t>(1024).size(); });
+        });
+        helper.join();
+        CHECK(!first && second && made == 1024);
     }
     std::printf(failures ? "%d failed\n" : "install_buffers: all passed\n", failures);
     return failures ? 1 : 0;

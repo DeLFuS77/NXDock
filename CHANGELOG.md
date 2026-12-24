@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Improvements
+
+- The list of a large library takes half the memory, and is not read again when nothing in it changed
+
+### Fixes
+
+- Every cover shown kept about 1 MB until NXDock was closed: opened from the Album with a large library, installs ended in «Not enough memory» or NXDock closed
+- Running out of memory while unpacking a compressed game stops that install with its error, instead of closing NXDock and the HOME menu (2144-0001)
+
 ## 1.0.9
 
 ### New

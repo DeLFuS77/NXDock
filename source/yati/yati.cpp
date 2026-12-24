@@ -770,10 +770,18 @@ private:
             }
             auto& job = (*m_jobs)[m_next++];
             mutexUnlock(&m_mutex);
-            if (job.lz4 || job.pass) {
-                job.rc = RebuildJob(job, m_lz4_work[index].data());
-            } else {
-                Decompress(m_dctx[index], job);
+            // NXDock: these threads too take memory for what they give; with none left the install
+            // stops with its error instead of ending NXDock (the three threads before did already)
+            if (!nxdock::WithinMemory([&] {
+                    if (job.lz4 || job.pass) {
+                        job.rc = RebuildJob(job, m_lz4_work[index].data());
+                    } else {
+                        Decompress(m_dctx[index], job);
+                    }
+                })) {
+                log_write("[NXDock] a helper thread ran out of memory, for a block of %zu\n", size_t(job.out_size));
+                nxdock_log_memory("when it ran out");
+                job.rc = Result_OutOfMemory;
             }
             mutexLock(&m_mutex);
             if (++m_finished == m_jobs->size()) {
@@ -1337,13 +1345,11 @@ Result Yati::writeFuncInternal(ThreadData* t) {
 // end of NXDock. Opened from the Album, NXDock ending also closes the HOME menu (2144-0001, #4).
 template <typename F>
 Result OutOfMemoryIsAnError(const char* thread, F&& run) {
-    try {
-        return run();
-    } catch (const std::bad_alloc&) {
-        log_write("[NXDock] the %s thread ran out of memory\n", thread);
-        nxdock_log_memory("when it ran out");
-        return Result_OutOfMemory;
-    }
+    Result rc = 0;
+    if (nxdock::WithinMemory([&] { rc = run(); })) return rc;
+    log_write("[NXDock] the %s thread ran out of memory\n", thread);
+    nxdock_log_memory("when it ran out");
+    return Result_OutOfMemory;
 }
 
 void readFunc(void* d) {

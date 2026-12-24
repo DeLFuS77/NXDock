@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <new>
 #include <utility>
 #include <vector>
 
@@ -82,6 +83,18 @@ private:
 inline void KeepLookedAhead(std::vector<std::uint8_t>& carry, const void* data, std::size_t read) {
     carry.resize(read);
     if (read) std::memcpy(carry.data(), data, read);
+}
+
+// Runs a piece of an install on whatever thread it is on: false when the memory ran out, which is
+// an error of that install. Not caught, it would end NXDock, and from the Album the HOME menu too.
+template <typename F>
+bool WithinMemory(F&& run) {
+    try {
+        run();
+        return true;
+    } catch (const std::bad_alloc&) {
+        return false;
+    }
 }
 
 } // namespace nxdock
