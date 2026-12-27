@@ -6,7 +6,7 @@
 // of the console; and the page of a game with what it has (the game, its update, each DLC, told
 // apart), where what goes is marked and taken off after a question. The saves are never touched.
 #include "shortcut_filter.hpp"
-#include "app.hpp"
+#include "app_shared.hpp"
 
 #include "console_order.hpp"
 #include "draw.hpp"
@@ -28,6 +28,7 @@
 #include <sys/stat.h>
 
 namespace nxdock {
+using appui::GameVersion;
 
 std::string Initial(const std::string& name);
 unsigned PlaceholderColor(const std::string& key);
@@ -58,15 +59,6 @@ std::vector<InstalledApp::Content> Items(const InstalledApp& a) {
     return items;
 }
 
-// The version of the game the console runs: the newest of the game and its updates.
-unsigned GameVersion(const InstalledApp& a) {
-    unsigned v = 0;
-    for (const auto& c : a.contents) {
-        if (c.type == NcmContentMetaType_Application || c.type == NcmContentMetaType_Patch) v = std::max(v, c.version);
-    }
-    return v;
-}
-
 bool NeedsNewer(const InstalledApp& a, const InstalledApp::Content& c) {
     return c.type == NcmContentMetaType_AddOnContent && c.required > GameVersion(a);
 }
@@ -90,9 +82,9 @@ float Tag(NVGcontext* vg, float x, float cy, const char* text, NVGcolor color) {
 
 const char* WhereOf(const InstalledApp& a, const Strings& s) {
     static std::string both;
-    both = std::string("SD + ") + s.internal_short;
+    both = std::string("microSD + ") + s.internal_short;
     if (a.nand_bytes && a.sd_bytes) return both.c_str();
-    return a.nand_bytes ? s.internal_short : "SD";
+    return a.nand_bytes ? s.internal_short : "microSD";
 }
 
 // A small clock, before the play time (3A).
@@ -760,7 +752,7 @@ void App::DrawConsolePage(NVGcontext* vg, const Space::View& v) {
                 rx = sx - 14;
             }
         }
-        std::snprintf(text, sizeof(text), "%s · %s", c.nand ? s.internal_short : "SD", draw::Size(c.bytes).c_str());
+        std::snprintf(text, sizeof(text), "%s · %s", c.nand ? s.internal_short : "microSD", draw::Size(c.bytes).c_str());
         ui::Text(vg, rx, cy, 15, t.muted, text, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         nvgRestore(vg);
     }

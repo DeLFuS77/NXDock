@@ -30,6 +30,7 @@
 #include <cstdio>
 
 namespace nxdock {
+using appui::GameVersion;
 namespace {
 
 std::string Hex(unsigned long long id) {
@@ -71,6 +72,37 @@ void Cloud(NVGcontext* vg, float cx, float cy, NVGcolor c) {
     nvgRoundedRect(vg, cx - 16, cy + 1, 33, 9, 4.5f);
     nvgFillColor(vg, c);
     nvgFill(vg);
+}
+
+// What the list says of the cheats of a game, up to `right`: how many there are for the version
+// installed, with a tick when it has some on the card already, or for which other version there
+// are. Returns the width drawn.
+float CheatsTag(NVGcontext* vg, const Theme& t, float right, float cy, const CheatsOfGames& known, unsigned long long app, bool on_card) {
+    const More& m = TrM();
+    const auto it = known.find(app);
+    if (it == known.end()) {
+        // nothing in the library for it, or not known: only what is on the card
+        if (!on_card) return 0;
+        ui::Text(vg, right, cy, 14, t.work, m.t_mods, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        return ui::TextWidth(vg, 14, m.t_mods);
+    }
+    const bool has = it->second.Has();
+    char text[160];
+    if (!has && it->second.other == 0) std::snprintf(text, sizeof(text), "%s", m.cm_other_base);
+    else if (!has) std::snprintf(text, sizeof(text), m.cm_other_fmt, VersionText(it->second.other).c_str());
+    else if (it->second.count == 1) std::snprintf(text, sizeof(text), "%s", m.cm_count_one);
+    else std::snprintf(text, sizeof(text), m.cm_count_fmt, it->second.count);
+    const float tick = on_card ? 20 : 0, w = ui::TextWidth(vg, 14, text) + 24 + tick, x = right - w;
+    if (has) {
+        NVGcolor fill = t.work;
+        fill.a = 0.18f;
+        ui::FillRound(vg, x, cy - 13, w, 26, 13, fill);
+    } else {
+        ui::StrokeRound(vg, x + .5f, cy - 12.5f, w - 1, 25, 12.5f, t.line, 1.2f);
+    }
+    if (on_card) ui::CheckMark(vg, x + 19, cy, 10, has ? t.work : t.muted, 2.f);
+    ui::Text(vg, x + 12 + tick, cy, 14, has ? t.work : t.muted, text, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    return w;
 }
 
 } // namespace
@@ -174,9 +206,79 @@ App::Cheats::~Cheats() {
     if (thread.joinable()) thread.join();
 }
 
+App::CheatsList::~CheatsList() {
+    cancel = true;
+    if (thread.joinable()) thread.join();
+}
+
+std::vector<int> App::ModsRows(const Space::View& v) const {
+    std::vector<int> rows;
+    std::vector<unsigned long long> ids;
+    for (int i = 0; i < int(v.apps.size()); i++) {
+        if (v.apps[size_t(i)].archived) continue;
+        rows.push_back(i);
+        ids.push_back(v.apps[size_t(i)].app_id);
+    }
+    if (m_cheats_of.empty()) return rows;
+    std::vector<int> out;
+    out.reserve(rows.size());
+    for (const int at : CheatsFirst(ids, m_cheats_of)) out.push_back(rows[size_t(at)]);
+    return out;
+}
+
+// Asks the library how many cheats each game has, once what is installed was read. A library from
+// before it answers with an error: the list stays as it was, without the numbers.
+void App::AskCheatsList(const Space::View& v) {
+    if (m_cheats_asked || !v.scanned || v.task == Space::Task::Scan) return;
+    m_cheats_asked = true;
+    m_cheats_list.cancel = true;
+    if (m_cheats_list.thread.joinable()) m_cheats_list.thread.join();
+    m_cheats_list.cancel = false;
+    m_cheats_list.fresh = false; // no thread now
+    const Config c = m_link.CurrentConfig();
+    std::vector<std::pair<unsigned long long, unsigned>> games;
+    for (const auto& a : v.apps) {
+        if (!a.archived) games.push_back({a.app_id, GameVersion(a)});
+    }
+    if (!c.Linked() || games.empty()) {
+        m_cheats_of.clear();
+        return;
+    }
+    m_cheats_list.thread = std::thread([this, url = c.url + "/install/cheats", key = c.key, body = CheatsAsk(games)] {
+        const auto r = http::PostJsonLarge(url, body, key, 10000, 1024 * 1024, &m_cheats_list.cancel);
+        CheatsOfGames found;
+        if (r.status == 200) ReadCheatsOfGames(r.body, found);
+        std::lock_guard lock(m_cheats_list.mutex);
+        m_cheats_list.offline = r.status == 0;
+        m_cheats_list.games = std::move(found);
+        m_cheats_list.fresh = true;
+    });
+}
+
+// Takes the answer: the games with cheats go first, and the one chosen stays chosen.
+void App::FollowCheatsList(const Space::View& v) {
+    CheatsOfGames found;
+    {
+        std::lock_guard lock(m_cheats_list.mutex);
+        if (!m_cheats_list.fresh) return;
+        m_cheats_list.fresh = false;
+        m_cheats_offline = m_cheats_list.offline;
+        found = std::move(m_cheats_list.games);
+        m_cheats_list.games.clear();
+    }
+    const auto before = ModsRows(v);
+    const int chosen = m_mods_pick > 0 && m_mods_pick < int(before.size()) ? before[size_t(m_mods_pick)] : -1;
+    m_cheats_of = std::move(found);
+    if (chosen < 0) return;
+    const auto rows = ModsRows(v);
+    m_mods_pick = int(std::find(rows.begin(), rows.end(), chosen) - rows.begin());
+}
+
 void App::OpenMods() {
     if (!m_space) m_space = std::make_unique<Space>();
     m_space->StartScan();
+    m_cheats_asked = false;
+    m_cheats_offline = false;
     m_mods_game = -1;
     m_mods_pick = 0;
     m_mods_from_detail = false;
@@ -184,7 +286,7 @@ void App::OpenMods() {
     m_more = MoreScreen::Mods;
 }
 
-void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
+void App::OpenModsGame(unsigned long long app_id, const std::string& name, unsigned version) {
     m_mods_app = app_id;
     m_mods_name = name;
     m_mods_game = 1;
@@ -195,13 +297,10 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
     // the mods kept in the library: only their list, each is downloaded when chosen (#17); one
     // that failed meanwhile keeps its red card, A tries it again
     ListLibraryMods(app_id);
-    // the version installed: its update, or the game
-    m_mods_version = 0;
-    if (m_queue) {
-        const auto installed = m_queue->Installed();
-        const auto it = installed.find(app_id);
-        if (it != installed.end()) m_mods_version = it->second.patch;
-    }
+    // the version installed, its update or the game, told by the list it was chosen in: what the
+    // queue knows is read on a thread, and asking before it ended took every game for version 0,
+    // so none with an update had cheats
+    m_mods_version = version;
     // the cheats of the library, on a thread; the request of the game before stops at once (the
     // screen waited for it, up to 10 seconds with a slow library)
     m_cheats.cancel = true;
@@ -211,6 +310,7 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
         std::lock_guard lock(m_cheats.mutex);
         m_cheats.done = false;
         m_cheats.found = false;
+        m_cheats.offline = false;
         m_cheats.names.clear();
         m_cheats.build.clear();
         m_cheats.text.clear();
@@ -227,6 +327,7 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
         const auto r = http::GetLarge(url, key, 10000, 4 * 1024 * 1024, &m_cheats.cancel);
         std::lock_guard lock(m_cheats.mutex);
         m_cheats.done = true;
+        m_cheats.offline = r.status != 200 && r.status != 404; // 404: no cheats for this version
         if (r.status != 200) return;
         yyjson_doc* doc = yyjson_read(r.body.data(), r.body.size(), 0);
         if (!doc) return;
@@ -258,10 +359,9 @@ void App::DrawMods(NVGcontext* vg) {
         // the games installed
         const auto v = m_space ? m_space->Snapshot() : Space::View{};
         ui::Text(vg, 48, 104, 22, t.text, m.cm_pick);
-        std::vector<int> rows;
-        for (int i = 0; i < int(v.apps.size()); i++) {
-            if (!v.apps[size_t(i)].archived) rows.push_back(i);
-        }
+        // without its answer the list has no numbers: it says why
+        if (m_cheats_offline) ui::Text(vg, kWidth - 48, 104, 14, t.muted, TrT().ch_off_title, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        const std::vector<int> rows = ModsRows(v);
         if (!v.scanned) ui::Text(vg, 48, 140, 15, t.muted, m.scanning);
         else if (rows.empty()) ui::Text(vg, 48, 140, 15, t.muted, m.no_installed);
         m_mods_pick = std::clamp(m_mods_pick, 0, std::max(0, int(rows.size()) - 1));
@@ -279,8 +379,8 @@ void App::DrawMods(NVGcontext* vg) {
             AddHit(40, y, kWidth - 80, 52, HitKind::PickRow, first + r); // the whole row: 48 px or more for a finger
             auto known = m_mods_has_cheats.find(a.app_id);
             if (known == m_mods_has_cheats.end()) known = m_mods_has_cheats.emplace(a.app_id, Exists(ContentsDir(a.app_id) + "/cheats")).first;
-            const bool cheats = known->second;
-            ui::Text(vg, 60, y + 23, 16, t.text, a.name.c_str());
+            const bool on_card = known->second;
+            float right = kWidth - 60; // where the name ends
             // the game whose mods come down shows how far, and the ones after it that they wait (#13)
             const bool going = a.app_id == m_mods_fetch_app && ModsDownloading();
             if (going) {
@@ -289,14 +389,17 @@ void App::DrawMods(NVGcontext* vg) {
                 std::snprintf(pct, sizeof(pct), "%d %%", all ? int(std::min<unsigned long long>(100, done * 100 / all)) : 0);
                 const float tx = kWidth - 60;
                 ui::Text(vg, tx, y + 23, 14, t.work, pct, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-                DownArrow(vg, tx - ui::TextWidth(vg, 14, pct) - 12, y + 23, 5, t.work, 1.8f);
+                right = tx - ui::TextWidth(vg, 14, pct) - 12;
+                DownArrow(vg, right, y + 23, 5, t.work, 1.8f);
             } else if (std::any_of(m_mods_waiting.begin(), m_mods_waiting.end(), [&a](const LibraryMod& w) { return w.app == a.app_id; })) {
                 ui::Text(vg, kWidth - 60, y + 23, 14, t.muted, TrT().ml_waiting, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-            } else if (cheats) {
-                ui::Text(vg, kWidth - 60, y + 23, 14, t.work, m.t_mods, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+                right -= ui::TextWidth(vg, 14, TrT().ml_waiting);
+            } else {
+                right -= CheatsTag(vg, t, kWidth - 60, y + 23, m_cheats_of, a.app_id, on_card);
             }
+            ui::Marquee(vg, 60, y + 23, right - 60 - 24, 16, t.text, a.name.c_str(), m_time);
         }
-        std::vector<ui::Hint> hints = {{ui::glyph::A, s.select, HidNpadButton_A}, {ui::glyph::B, s.back, HidNpadButton_B}};
+        std::vector<ui::Hint> hints = {{ui::glyph::A, m.open, HidNpadButton_A}, {ui::glyph::B, s.back, HidNpadButton_B}};
         ui::HintBar(vg, t, nullptr, hints, m_hint_rects);
         return;
     }
@@ -308,11 +411,12 @@ void App::DrawMods(NVGcontext* vg) {
     char head[96];
     std::snprintf(head, sizeof(head), m.cm_cheats_head_fmt, VersionText(m_mods_version).c_str());
     draw::Section(vg, t, lx, 138, head);
-    bool found, done;
+    bool found, done, offline;
     std::string build;
     int count;
     {
         std::lock_guard lock(m_cheats.mutex);
+        offline = m_cheats.offline;
         found = m_cheats.found;
         done = m_cheats.done;
         build = m_cheats.build;
@@ -327,7 +431,7 @@ void App::DrawMods(NVGcontext* vg) {
         if (m_mods_side == 0) ui::Focus(vg, t, lx, y, cw, 64, 12, m_time);
         AddHit(lx, y, cw, 64, HitKind::ModRow, 0);
         ui::Text(vg, lx + 18, y + 22, 17, t.text, m.cm_cheats_lib);
-        const char* sub = !linked ? m.need_link : !done ? m.cm_loading : m.cm_no_cheats;
+        const char* sub = !linked ? m.need_link : !done ? m.cm_loading : offline ? tt.ch_off_title : m.cm_no_cheats;
         ui::Text(vg, lx + 18, y + 44, 13, t.muted, sub);
     } else {
         // each cheat with its switch (4A of 01/12); the file goes in with the first one turned on
@@ -463,16 +567,15 @@ void App::UpdateMods(u64 down, u64 held) {
     const More& m = TrM();
     if (m_mods_game < 0) {
         const auto v = m_space ? m_space->Snapshot() : Space::View{};
-        std::vector<int> rows;
-        for (int i = 0; i < int(v.apps.size()); i++) {
-            if (!v.apps[size_t(i)].archived) rows.push_back(i);
-        }
+        AskCheatsList(v);
+        FollowCheatsList(v);
+        const std::vector<int> rows = ModsRows(v);
         if (Repeat(down, held, HidNpadButton_AnyUp) && m_mods_pick > 0) m_mods_pick--;
         if (Repeat(down, held, HidNpadButton_AnyDown) && m_mods_pick < int(rows.size()) - 1) m_mods_pick++;
         if (down & HidNpadButton_B) m_more = MoreScreen::Tiles;
         if ((down & HidNpadButton_A) && m_mods_pick < int(rows.size())) {
             const auto& a = v.apps[size_t(rows[size_t(m_mods_pick)])];
-            OpenModsGame(a.app_id, a.name);
+            OpenModsGame(a.app_id, a.name, GameVersion(a));
         }
         return;
     }
@@ -615,6 +718,7 @@ void App::StartModWork(const ModPackage& p, bool install, bool over, std::vector
     m_mod_work.running = true;
     NoticeBusy(p.title);
     m_mod_work.thread = std::thread([this, p, install, over, first = std::move(first), app = m_mods_app] {
+        net::Awake awake; // a large mod takes minutes to write
         if (install) {
             std::string conflict;
             m_mod_work.ok = InstallMod(p, app, ContentsDir(app), ModsStateDir(), conflict, over, &m_mod_work.found);

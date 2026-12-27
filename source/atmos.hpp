@@ -40,7 +40,8 @@ bool IniEmpty(const std::string& text);
 
 // ---- the cheats that start on (4A) ----
 
-// The names of the cheats of a file of cheats (each [name]; the {master} code is not one).
+// The names of the cheats of a file of cheats (each [name]; neither the {master} code nor the line
+// that names the game is one).
 std::vector<std::string> CheatNames(const std::string& text);
 // toggles.txt: each cheat with true or false, in the order given.
 std::string TogglesText(const std::vector<std::pair<std::string, bool>>& cheats);

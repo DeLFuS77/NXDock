@@ -13,6 +13,7 @@
 
 #include <yyjson.h>
 #include <algorithm>
+#include <utility>
 #include <cstring>
 #include <sys/stat.h>
 #include <chrono>
@@ -647,8 +648,13 @@ bool Catalog::TakeGames(std::vector<Game>& out) {
     return true;
 }
 
+std::map<u64, InstalledState> Catalog::TakeInstalled() {
+    std::lock_guard lock(m_mutex);
+    return std::exchange(m_installed, {});
+}
+
 void Catalog::Publish(std::vector<Game> games) {
-    const auto installed = ReadInstalled();
+    auto installed = ReadInstalled();
     for (auto& game : games) {
         const auto it = installed.find(game.title_id);
         if (it != installed.end()) {
@@ -659,6 +665,7 @@ void Catalog::Publish(std::vector<Game> games) {
         std::lock_guard lock(m_mutex);
         m_games = std::move(games);
         m_games_new = true;
+        m_installed = std::move(installed);
     }
     m_version++;
 }

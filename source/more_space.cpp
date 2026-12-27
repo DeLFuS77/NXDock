@@ -479,16 +479,16 @@ void App::DrawPicker(NVGcontext* vg, const Space::View& v) {
             name += c.type == NcmContentMetaType_Patch          ? std::string(" · ") + VersionText(c.version)
                     : c.type == NcmContentMetaType_AddOnContent ? std::string(" · ") + s.dlc_prefix + std::to_string(c.id & 0xFFF)
                                                                 : std::string(" · ") + m.game_word;
-            where = c.nand ? s.internal_short : "SD";
+            where = c.nand ? s.internal_short : "microSD";
             size = draw::Size(c.bytes);
         } else {
-            where = a.nand_bytes && a.sd_bytes ? std::string("SD + ") + s.internal_short : a.nand_bytes ? s.internal_short : "SD";
+            where = a.nand_bytes && a.sd_bytes ? std::string("microSD + ") + s.internal_short : a.nand_bytes ? s.internal_short : "microSD";
             size = draw::Size(a.Bytes());
         }
         // a personal ticket (C of 13/12): a tag in orange right after the name, it is not an error
         const bool personal = m_pick_kind == 2 && m_personal_titles.count(a.contents[size_t(m_pick_rows[size_t(i)].second)].id);
         const float tag_w = personal ? ui::TextWidth(vg, 13, m.dm_personal_tag) + 16 : 0;
-        const float name_room = kWidth - x - 480 - (personal ? tag_w + 12 : 0);
+        const float name_room = kWidth - x - (m_pick_kind == 0 ? 500 : 480) - (personal ? tag_w + 12 : 0);
         nvgSave(vg);
         nvgScissor(vg, x, y, name_room, 46);
         const float name_w = ui::Text(vg, x, cy, 16, t.text, name.c_str());
@@ -504,7 +504,7 @@ void App::DrawPicker(NVGcontext* vg, const Space::View& v) {
             if (a.idle_minutes < 0) std::snprintf(idle, sizeof(idle), "%s", m.idle_never);
             else if (a.idle_minutes < 60 * 24) std::snprintf(idle, sizeof(idle), "%s", m.idle_today);
             else std::snprintf(idle, sizeof(idle), m.idle_days_fmt, int(a.idle_minutes / (60 * 24)));
-            ui::Text(vg, kWidth - 330, cy, 14, t.muted, idle, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            ui::Text(vg, kWidth - 350, cy, 14, t.muted, idle, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         }
         if (m_pick_kind == 2) {
             const auto& c = a.contents[size_t(m_pick_rows[size_t(i)].second)];

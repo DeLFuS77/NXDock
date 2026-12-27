@@ -332,7 +332,7 @@ void App::DrawHistory(NVGcontext* vg) {
             ui::Text(vg, c_name, cy + 12, 13, t.muted, (e.label + " · " + AsciiUpper(e.format)).c_str());
         }
         nvgRestore(vg);
-        ui::Text(vg, c_where, cy, 15, t.muted, e.nand ? s.internal_short : "SD");
+        ui::Text(vg, c_where, cy, 15, t.muted, e.nand ? s.internal_short : "microSD");
         ui::Text(vg, c_size, cy, 15, t.muted, SizeText(e.size).c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         const bool done = e.result == HistoryEntry::Result::Installed;
         ui::Text(vg, c_time, cy, 15, t.muted, e.seconds > 0 && e.result != HistoryEntry::Result::Removed ? ShortDuration(e.seconds).c_str() : "—",

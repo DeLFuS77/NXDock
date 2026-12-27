@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- The bar on top always shows the free space of the internal memory and of the microSD, each with its name
+- The list of Cheats and mods says how many cheats each game has for the version installed, with those games first, or for which other version there are (with SLMW 2.0.63 or later)
+
+### Improvements
+
+- The memory card is called microSD in all of NXDock
+- The console also stays awake while NXDock updates itself, downloads mods from the library or turns them on and off
+- Cheats and mods tells when the library does not answer, instead of saying that it has no cheats
+
+### Fixes
+
+- Cheats and mods found no cheats for games with an update until the Library tab was opened a second time
+- Until then, the shops did not mark what is installed either, and updating a game did not warn about its cheats and mods
+- Titles in capitals left the accented letters in lower case
+- The line that names the game in some files of cheats was listed as one more cheat
+
 ## 1.0.10
 
 ### Improvements
