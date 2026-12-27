@@ -59,6 +59,9 @@ int main() {
                                "04000000 1 2\r\n[60 FPS]\n";
     const auto names = CheatNames(cheats);
     Check(names.size() == 3 && names[0] == "Infinite money" && names[1] == "Infinite lives" && names[2] == "60 FPS", "names, not the master");
+    Check(CheatNames("[Game 1.0.2 TID: 0100000000010000 BID: 22222222]\n[game bid: 22]\n[One]\n04 1 2\n[Two] BID: x\n") ==
+              std::vector<std::string>({"One", "Two"}),
+          "the line that names the game is not a cheat");
     Check(TogglesText({{"A", true}, {"B c", false}}) == "[A]\ntrue\n[B c]\nfalse\n", "toggles.txt as Atmosphère saves it");
     Check(MergeToggles("[Mine]\nfalse\r\n[A]\ntrue\n", {{"A", false}, {"New", true}}) == "[Mine]\nfalse\n[A]\nfalse\n[New]\ntrue\n",
           "toggles.txt merged: the user's own entries stay, ours set or added");

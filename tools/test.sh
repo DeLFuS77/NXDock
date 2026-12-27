@@ -56,6 +56,9 @@ MSYS_NO_PATHCONV=1 docker run --rm $opts -e SAN="$san" -v "$src:/src" -w /src de
   gcc -O1 $SAN -c -Ibuild/_deps/yyjson-src/src -o /tmp/yyjson_child.o build/_deps/yyjson-src/src/yyjson.c
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -Ibuild/_deps/yyjson-src/src -o /tmp/child_test tests/child_test.cpp source/child.cpp source/hbl_ini.cpp /tmp/yyjson_child.o /usr/lib/x86_64-linux-gnu/libcrypto.so.3
   /tmp/child_test
+  # how many cheats each game has, and the order of the list with it
+  g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -Ibuild/_deps/yyjson-src/src -o /tmp/cheats_list_test tests/cheats_list_test.cpp source/cheats_list.cpp /tmp/yyjson_child.o
+  /tmp/cheats_list_test
   # what titledb knows of updates and DLC, for the games not in the library
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/versions_test tests/versions_test.cpp source/versions_list.cpp -lpthread
   /tmp/versions_test

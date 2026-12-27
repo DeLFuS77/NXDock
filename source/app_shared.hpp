@@ -322,7 +322,7 @@ inline unsigned GameVersion(const InstalledApp& a) {
 }
 
 inline const char* WhereText(bool nand) {
-    return nand ? Tr().internal : "SD";
+    return nand ? Tr().internal : "microSD";
 }
 
 inline std::string SpeedText(double mbs) {

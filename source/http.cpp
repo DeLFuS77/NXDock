@@ -311,6 +311,11 @@ Response PostJson(const std::string& url, const std::string& json, const std::st
     return Request(url, &json, key, timeout_ms);
 }
 
+Response PostJsonLarge(const std::string& url, const std::string& json, const std::string& key, long timeout_ms, size_t max_bytes,
+                       const std::atomic<bool>* cancel) {
+    return Request(url, &json, key, timeout_ms, max_bytes, cancel);
+}
+
 Response Delete(const std::string& url, const std::string& key, long timeout_ms) {
     return Request(url, nullptr, key, timeout_ms, kMaxBody, nullptr, "DELETE");
 }

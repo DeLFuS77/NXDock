@@ -479,10 +479,10 @@ void App::DrawPicker(NVGcontext* vg, const Space::View& v) {
             name += c.type == NcmContentMetaType_Patch          ? std::string(" · ") + VersionText(c.version)
                     : c.type == NcmContentMetaType_AddOnContent ? std::string(" · ") + s.dlc_prefix + std::to_string(c.id & 0xFFF)
                                                                 : std::string(" · ") + m.game_word;
-            where = c.nand ? s.internal_short : "SD";
+            where = c.nand ? s.internal_short : "microSD";
             size = draw::Size(c.bytes);
         } else {
-            where = a.nand_bytes && a.sd_bytes ? std::string("SD + ") + s.internal_short : a.nand_bytes ? s.internal_short : "SD";
+            where = a.nand_bytes && a.sd_bytes ? std::string("microSD + ") + s.internal_short : a.nand_bytes ? s.internal_short : "microSD";
             size = draw::Size(a.Bytes());
         }
         // a personal ticket (C of 13/12): a tag in orange right after the name, it is not an error

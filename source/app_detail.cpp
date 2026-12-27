@@ -44,11 +44,11 @@ void App::DestCards(NVGcontext* vg, float x, float y, float w, float h, bool nan
         if (on) ui::FillRound(vg, cx, y, cw, h, 14, bg);
         ui::StrokeRound(vg, cx + 1, y + 1, cw - 2, h - 2, 13, on ? t.work : t.line, on ? 2.5f : 1.f);
         AddHit(cx, y - 4, cw, h + 8, kind, d);
-        // the sign: SD, or the chip of the internal memory
+        // the sign: the card, or the chip of the internal memory
         const float ix = cx + 14, iy = y + (h - 40) / 2;
         ui::FillRound(vg, ix, iy, 40, 40, 9, on ? t.work : t.panel2);
         if (d == 0) {
-            ui::Text(vg, ix + 20, iy + 21, 15, on ? t.on_work : t.muted, "SD", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            ui::CardSign(vg, ix + 20, iy + 20, 16, 20, on ? t.on_work : t.muted, 2.f);
         } else {
             ui::StrokeRound(vg, ix + 11, iy + 11, 18, 18, 3, on ? t.on_work : t.muted, 2.f);
             ui::FillRound(vg, ix + 16, iy + 16, 8, 8, 1, on ? t.on_work : t.muted);

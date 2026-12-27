@@ -39,6 +39,9 @@ Response Get(const std::string& url, const std::string& key = "", long timeout_m
 Response GetLarge(const std::string& url, const std::string& key, long timeout_ms, size_t max_bytes,
                   const std::atomic<bool>* cancel = nullptr);
 Response PostJson(const std::string& url, const std::string& json, const std::string& key = "", long timeout_ms = 4000);
+// The same for a longer answer, up to max_bytes; `cancel` stops it at once.
+Response PostJsonLarge(const std::string& url, const std::string& json, const std::string& key, long timeout_ms, size_t max_bytes,
+                       const std::atomic<bool>* cancel = nullptr);
 // A DELETE to the library app (a copy of a save); the answer is a small JSON body.
 Response Delete(const std::string& url, const std::string& key = "", long timeout_ms = 8000);
 

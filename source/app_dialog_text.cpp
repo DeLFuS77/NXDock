@@ -494,7 +494,7 @@ App::Fill App::DialogConsoleText(DialogContent& dc) {
             for (const auto& c : m_console_remove) {
                 if (!m_dialog.ids.empty()) break;
                 dc.size += c.bytes;
-                dc.lines.push_back({ContentLabel(c, m_console_app), c.nand ? s.internal_short : "SD", SizeText(c.bytes), t.text});
+                dc.lines.push_back({ContentLabel(c, m_console_app), c.nand ? s.internal_short : "microSD", SizeText(c.bytes), t.text});
             }
             std::snprintf(text, sizeof(text), m.ic_rm_body_fmt, SizeText(dc.size).c_str());
             dc.body = text;

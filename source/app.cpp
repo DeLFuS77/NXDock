@@ -323,7 +323,10 @@ void App::Exit() {
     m_vault.reset();
     m_space.reset();
     m_versions.reset();
+    m_cheats.cancel = true;
+    m_cheats_list.cancel = true;
     if (m_cheats.thread.joinable()) m_cheats.thread.join();
+    if (m_cheats_list.thread.joinable()) m_cheats_list.thread.join();
     // what arrives from the computer stops first, so a job reading it ends
     MtpStop();
     UsbLink().Cancel();

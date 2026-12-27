@@ -185,6 +185,14 @@ bool IniEmpty(const std::string& text) {
     return true;
 }
 
+// "[Game 1.0.2 TID: 0100… BID: 1234…]"
+static bool HeaderOfCheats(const std::string& line) {
+    std::string up = line;
+    for (char& c : up) c = c >= 'a' && c <= 'z' ? char(c - 32) : c;
+    const size_t close = up.find(']');
+    return std::min(up.find("BID:"), up.find("TID:")) < close;
+}
+
 std::vector<std::string> CheatNames(const std::string& text) {
     std::vector<std::string> out;
     for (const auto& l : Lines(text)) {
@@ -195,6 +203,8 @@ std::vector<std::string> CheatNames(const std::string& text) {
         std::string name = t.substr(1, close - 1);
         // Atmosphère keeps 63 bytes of a name
         if (name.size() > 63) name.resize(63);
+        // nor is the line that names the game, its version and its build, first in many files
+        if (HeaderOfCheats(t)) continue;
         if (!name.empty()) out.push_back(name);
     }
     return out;

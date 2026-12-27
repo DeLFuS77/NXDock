@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 #include "catalog.hpp"
+#include "cheats_list.hpp"
 #include "file_source.hpp"
 #include "fileops.hpp"
 #include "updater.hpp"
@@ -591,6 +592,23 @@ private:
         std::string build, text;
     };
     Cheats m_cheats;
+    // how many cheats each game installed has, asked for all at once when the list opens (3A of 27/12)
+    struct CheatsList {
+        ~CheatsList();
+        std::thread thread;
+        std::mutex mutex;
+        std::atomic<bool> cancel{false};
+        bool fresh = false;   // answered, not yet taken by the screen
+        bool offline = false; // the library did not answer
+        CheatsOfGames games;
+    };
+    CheatsList m_cheats_list;
+    CheatsOfGames m_cheats_of; // what the list shows
+    bool m_cheats_asked = false, m_cheats_offline = false;
+    void AskCheatsList(const Space::View& v);
+    void FollowCheatsList(const Space::View& v);
+    // the games of the list, those with cheats first: places in v.apps
+    std::vector<int> ModsRows(const Space::View& v) const;
     std::vector<ModPackage> m_mods;
     // each cheat with its switch (4A of 01/12)
     void FollowCheats();

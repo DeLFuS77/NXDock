@@ -108,14 +108,17 @@ void CheckMark(NVGcontext* vg, float cx, float cy, float s, NVGcolor c, float wi
 // better). Encoded once and kept while the text stays the same.
 void Qr(NVGcontext* vg, float x, float y, float s, const std::string& text);
 
+// The outline of a memory card with its corner cut, centred at (cx, cy).
+void CardSign(NVGcontext* vg, float cx, float cy, float w, float h, NVGcolor c, float stroke);
+
 // battery: the charge in %, -1 when unknown (then nothing is drawn).
 // wifi: the coverage 0..3, -1 without network, -2 not known yet (nothing drawn); its area goes
 // to `wifi_hit` (taller than drawn: easy to tap).
 // Each tab has its icon and its name, the one shown with a blue line under it (8A); on the right a
-// capsule holds the SD card (a little bar of the part in use), the WiFi, the battery and the
-// clock. `sd_used` is the part of the card in use (0..1), -1 when not known; `nand_free` and
-// `nand_used` the same for the internal memory, before the card (#20). Returns where the capsule
-// starts.
+// capsule holds the internal memory and, under it, the card (#20), with their names and a
+// little bar of the part in use, the WiFi, the battery and the clock. `sd_used` is the part of the
+// card in use (0..1), -1 when not known; `nand_free` and `nand_used` the same for the internal
+// memory. Returns where the capsule starts.
 // Every tab shows its icon and its name (2A); the light of the tab shown slides from `from_tab`
 // as `slide` goes from 0 to 1.
 float TopBar(NVGcontext* vg, const Theme& t, int tab, int queue_count, HitRect tabs[6], const char* sd_free,
