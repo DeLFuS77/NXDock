@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Improvements
+
+- The console also stays awake while NXDock updates itself, downloads mods from the library or turns them on and off
+- Cheats and mods tells when the library does not answer, instead of saying that it has no cheats
+
+### Fixes
+
+- Cheats and mods found no cheats for games with an update until the Library tab was opened a second time
+- Until then, the shops did not mark what is installed either, and updating a game did not warn about its cheats and mods
+- Titles in capitals left the accented letters in lower case
+
 ## 1.0.10
 
 ### Improvements

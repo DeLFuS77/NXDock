@@ -576,7 +576,7 @@ private:
     bool m_shop_away_tried = false;
     // cheats and mods (10A, more_mods.cpp)
     void OpenMods();
-    void OpenModsGame(unsigned long long app_id, const std::string& name);
+    void OpenModsGame(unsigned long long app_id, const std::string& name, unsigned version); // version: the one installed
     void DrawMods(NVGcontext* vg);
     void UpdateMods(u64 down, u64 held);
     struct Cheats {
@@ -585,6 +585,7 @@ private:
         std::mutex mutex;
         bool done = false, found = false;
         bool fresh = false; // arrived, not yet read by the screen
+        bool offline = false; // the library did not answer, or not to this: not the same as no cheats
         std::atomic<bool> cancel{false}; // another game opened: the request of this one stops
         std::vector<std::string> names;
         std::string build, text;
@@ -806,6 +807,7 @@ private:
     // free space; `kind` is the touch that chooses one (Dest for a game, FilesDest for the files).
     void DestCards(NVGcontext* vg, float x, float y, float w, float h, bool nand, unsigned long long need, HitKind kind);
     double m_installed_read_at = -100;
+    double m_started_at = 0; // when NXDock opened
     // the files of the SD card or a USB disk, read before they are queued (PreflightFiles)
     std::future<std::vector<InstallJob>> m_preflight;
     bool m_preflight_dropped = false;

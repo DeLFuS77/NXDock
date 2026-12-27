@@ -4,6 +4,7 @@
 
 #include "http.hpp"
 #include "minisig.hpp"
+#include "net.hpp"
 #include "version_order.hpp"
 
 #include <curl/curl.h>
@@ -273,6 +274,7 @@ void Updater::Install(const std::string& target) {
     Join();
     m_done = 0;
     m_thread = std::thread([this, version, nro_url, sums_url, sig_url, target] {
+        net::Awake awake; // no sleep between the download and the swap of the file
         const auto keys = minisig::ParseKeys(NXDOCK_RELEASE_KEYS);
         if (keys.empty()) return Set(Stage::Failed, Error::NoKeys);
         std::string sums, sig, nro;

@@ -175,6 +175,10 @@ public:
     // thread of its own: with many games it takes a while, and the screen goes on meanwhile.
     void ReadInstalledAgain();
     bool ReadingInstalled() const { return m_reading.load(); }
+    // What the library read as it loaded, at the start, so it is not read twice: taken only while
+    // nothing is known here. False when it was not needed.
+    bool KnowInstalled(std::map<u64, InstalledState> installed);
+    bool KnowsInstalled() const { return m_installed_known.load(); }
 
     // What was installed in this session, the latest first.
     std::vector<SessionItem> Session();
@@ -242,6 +246,7 @@ private:
     std::atomic<bool> m_reading{false};
     std::thread m_read_thread;
     std::map<u64, InstalledState> m_installed;
+    std::atomic<bool> m_installed_known{false}; // read at least once
     std::vector<SessionItem> m_session;
     std::vector<int> m_undo_jobs;
     bool m_undo = false, m_undoing = false;

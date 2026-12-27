@@ -33,6 +33,7 @@ MSYS_NO_PATHCONV=1 docker run --rm $opts -e SAN="$san" -v "$src:/src" -w /src de
   /tmp/minisig_test
   # the order of versions and betas, for updating itself
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/version_test tests/version_test.cpp && /tmp/version_test
+  g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/ascii_test tests/ascii_test.cpp && /tmp/ascii_test
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/stream_head_test tests/stream_head_test.cpp && /tmp/stream_head_test
   # the name and the icon of an unofficial build and of an official one, as the NACP has them
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/brand_test tests/brand_test.cpp && /tmp/brand_test CMakeLists.txt

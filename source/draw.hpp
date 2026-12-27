@@ -3,6 +3,7 @@
 #pragma once
 
 // Small drawing helpers shared by the screens of the More tab (more.cpp, vault.cpp, space.cpp…).
+#include "ascii.hpp"
 #include "gfx.hpp"
 #include "theme.hpp"
 #include "motion.hpp"
@@ -63,10 +64,7 @@ inline std::string Size(unsigned long long bytes) {
 
 // A section title, small and in capitals (as the visual tests show them).
 inline void Section(NVGcontext* vg, const Theme& t, float x, float y, const char* text) {
-    std::string up = text;
-    for (auto& c : up) {
-        if (c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
-    }
+    const std::string up = HeadingUpper(text);
     if (t.style == kStyleHuntress) {
         nvgTextLetterSpacing(vg, 1.5f);
         ui::Text(vg, x, y, 13, t.ornament, up.c_str());

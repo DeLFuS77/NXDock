@@ -341,7 +341,9 @@ void App::FollowQueueAsk() {
             const unsigned long long app = m_mods_after;
             m_mods_after = 0;
             OpenMods();
-            OpenModsGame(app, m_mods_after_name);
+            const auto installed = m_queue->Installed(); // read again as the update ended
+            const auto it = installed.find(app);
+            OpenModsGame(app, m_mods_after_name, it != installed.end() ? it->second.patch : 0);
             m_tab = Tab::More;
         }
     }

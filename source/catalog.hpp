@@ -71,6 +71,8 @@ public:
     // taken already. No copy is kept here: a library of 15 000 games takes some 20 MB, and opened
     // from the Album NXDock has 226 MB for everything.
     bool TakeGames(std::vector<Game>& out);
+    // What the console had installed when those games were read, handed over once.
+    std::map<u64, InstalledState> TakeInstalled();
     // Stops a load that waits on the library; what was shown stays.
     void Cancel() { m_cancel = true; }
     // The language changed (#16): the catalog is asked again in the new one, the games on screen
@@ -105,6 +107,7 @@ private:
     std::mutex m_mutex;
     std::vector<Game> m_games; // until TakeGames
     bool m_games_new = false;
+    std::map<u64, InstalledState> m_installed; // until TakeInstalled
     std::string m_error;
     bool m_relanguage = false; // the load being started is Relanguage's
     std::string m_wake;         // the MAC address of the newest catalog, until TakeWake

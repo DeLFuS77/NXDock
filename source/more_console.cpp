@@ -6,7 +6,7 @@
 // of the console; and the page of a game with what it has (the game, its update, each DLC, told
 // apart), where what goes is marked and taken off after a question. The saves are never touched.
 #include "shortcut_filter.hpp"
-#include "app.hpp"
+#include "app_shared.hpp"
 
 #include "console_order.hpp"
 #include "draw.hpp"
@@ -28,6 +28,7 @@
 #include <sys/stat.h>
 
 namespace nxdock {
+using appui::GameVersion;
 
 std::string Initial(const std::string& name);
 unsigned PlaceholderColor(const std::string& key);
@@ -56,15 +57,6 @@ std::vector<InstalledApp::Content> Items(const InstalledApp& a) {
         return x.id < y.id;
     });
     return items;
-}
-
-// The version of the game the console runs: the newest of the game and its updates.
-unsigned GameVersion(const InstalledApp& a) {
-    unsigned v = 0;
-    for (const auto& c : a.contents) {
-        if (c.type == NcmContentMetaType_Application || c.type == NcmContentMetaType_Patch) v = std::max(v, c.version);
-    }
-    return v;
 }
 
 bool NeedsNewer(const InstalledApp& a, const InstalledApp::Content& c) {

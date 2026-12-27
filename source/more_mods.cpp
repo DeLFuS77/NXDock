@@ -30,6 +30,7 @@
 #include <cstdio>
 
 namespace nxdock {
+using appui::GameVersion;
 namespace {
 
 std::string Hex(unsigned long long id) {
@@ -184,7 +185,7 @@ void App::OpenMods() {
     m_more = MoreScreen::Mods;
 }
 
-void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
+void App::OpenModsGame(unsigned long long app_id, const std::string& name, unsigned version) {
     m_mods_app = app_id;
     m_mods_name = name;
     m_mods_game = 1;
@@ -195,13 +196,10 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
     // the mods kept in the library: only their list, each is downloaded when chosen (#17); one
     // that failed meanwhile keeps its red card, A tries it again
     ListLibraryMods(app_id);
-    // the version installed: its update, or the game
-    m_mods_version = 0;
-    if (m_queue) {
-        const auto installed = m_queue->Installed();
-        const auto it = installed.find(app_id);
-        if (it != installed.end()) m_mods_version = it->second.patch;
-    }
+    // the version installed, its update or the game, told by the list it was chosen in: what the
+    // queue knows is read on a thread, and asking before it ended took every game for version 0,
+    // so none with an update had cheats
+    m_mods_version = version;
     // the cheats of the library, on a thread; the request of the game before stops at once (the
     // screen waited for it, up to 10 seconds with a slow library)
     m_cheats.cancel = true;
@@ -211,6 +209,7 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
         std::lock_guard lock(m_cheats.mutex);
         m_cheats.done = false;
         m_cheats.found = false;
+        m_cheats.offline = false;
         m_cheats.names.clear();
         m_cheats.build.clear();
         m_cheats.text.clear();
@@ -227,6 +226,7 @@ void App::OpenModsGame(unsigned long long app_id, const std::string& name) {
         const auto r = http::GetLarge(url, key, 10000, 4 * 1024 * 1024, &m_cheats.cancel);
         std::lock_guard lock(m_cheats.mutex);
         m_cheats.done = true;
+        m_cheats.offline = r.status != 200 && r.status != 404; // 404: no cheats for this version
         if (r.status != 200) return;
         yyjson_doc* doc = yyjson_read(r.body.data(), r.body.size(), 0);
         if (!doc) return;
@@ -296,7 +296,7 @@ void App::DrawMods(NVGcontext* vg) {
                 ui::Text(vg, kWidth - 60, y + 23, 14, t.work, m.t_mods, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
             }
         }
-        std::vector<ui::Hint> hints = {{ui::glyph::A, s.select, HidNpadButton_A}, {ui::glyph::B, s.back, HidNpadButton_B}};
+        std::vector<ui::Hint> hints = {{ui::glyph::A, m.open, HidNpadButton_A}, {ui::glyph::B, s.back, HidNpadButton_B}};
         ui::HintBar(vg, t, nullptr, hints, m_hint_rects);
         return;
     }
@@ -308,11 +308,12 @@ void App::DrawMods(NVGcontext* vg) {
     char head[96];
     std::snprintf(head, sizeof(head), m.cm_cheats_head_fmt, VersionText(m_mods_version).c_str());
     draw::Section(vg, t, lx, 138, head);
-    bool found, done;
+    bool found, done, offline;
     std::string build;
     int count;
     {
         std::lock_guard lock(m_cheats.mutex);
+        offline = m_cheats.offline;
         found = m_cheats.found;
         done = m_cheats.done;
         build = m_cheats.build;
@@ -327,7 +328,7 @@ void App::DrawMods(NVGcontext* vg) {
         if (m_mods_side == 0) ui::Focus(vg, t, lx, y, cw, 64, 12, m_time);
         AddHit(lx, y, cw, 64, HitKind::ModRow, 0);
         ui::Text(vg, lx + 18, y + 22, 17, t.text, m.cm_cheats_lib);
-        const char* sub = !linked ? m.need_link : !done ? m.cm_loading : m.cm_no_cheats;
+        const char* sub = !linked ? m.need_link : !done ? m.cm_loading : offline ? tt.ch_off_title : m.cm_no_cheats;
         ui::Text(vg, lx + 18, y + 44, 13, t.muted, sub);
     } else {
         // each cheat with its switch (4A of 01/12); the file goes in with the first one turned on
@@ -472,7 +473,7 @@ void App::UpdateMods(u64 down, u64 held) {
         if (down & HidNpadButton_B) m_more = MoreScreen::Tiles;
         if ((down & HidNpadButton_A) && m_mods_pick < int(rows.size())) {
             const auto& a = v.apps[size_t(rows[size_t(m_mods_pick)])];
-            OpenModsGame(a.app_id, a.name);
+            OpenModsGame(a.app_id, a.name, GameVersion(a));
         }
         return;
     }
@@ -615,6 +616,7 @@ void App::StartModWork(const ModPackage& p, bool install, bool over, std::vector
     m_mod_work.running = true;
     NoticeBusy(p.title);
     m_mod_work.thread = std::thread([this, p, install, over, first = std::move(first), app = m_mods_app] {
+        net::Awake awake; // a large mod takes minutes to write
         if (install) {
             std::string conflict;
             m_mod_work.ok = InstallMod(p, app, ContentsDir(app), ModsStateDir(), conflict, over, &m_mod_work.found);

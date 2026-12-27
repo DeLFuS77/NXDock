@@ -680,6 +680,7 @@ void App::StartLibraryMod(const LibraryMod& mod) {
     m_mods_rate = 0;
     m_mods_fetched = false;
     m_mods_fetch = std::thread([this, mod, url = c.url, key = c.key] {
+        net::Awake awake; // a mod can be several GB
         const std::string dest = ModsDir() + "/" + Tid(mod.app) + "/" + mod.file;
         // why the SD card said no, in the log (the report of #15 had nothing): errno and the result
         // of the file system, read right after the call that failed

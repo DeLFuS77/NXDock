@@ -545,10 +545,19 @@ void InstallQueue::ReadInstalledAgain() {
         {
             std::lock_guard lock(m_mutex);
             m_installed = std::move(installed);
+            m_installed_known = true;
         }
         m_version++;
         m_reading = false;
     });
+}
+
+bool InstallQueue::KnowInstalled(std::map<u64, InstalledState> installed) {
+    std::lock_guard lock(m_mutex);
+    if (m_installed_known) return false; // newer: a job ended, or it was read here
+    m_installed = std::move(installed);
+    m_installed_known = true;
+    return true;
 }
 
 std::map<u64, InstalledState> InstallQueue::Installed() {
@@ -1166,6 +1175,7 @@ void InstallQueue::RunJob(InstallJob& job) {
     m_box = nullptr;
     m_running = 0;
     m_installed = std::move(installed);
+    m_installed_known = true;
 }
 
 // An update installed over a game NXDock merged: merged with it now, in the
@@ -1297,6 +1307,7 @@ void InstallQueue::RunUndo() {
     auto installed = ReadInstalled();
     std::lock_guard lock(m_mutex);
     m_installed = std::move(installed);
+    m_installed_known = true;
 }
 
 } // namespace nxdock

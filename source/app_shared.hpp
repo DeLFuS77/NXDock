@@ -312,6 +312,15 @@ inline std::string ShortDuration(double seconds) {
     return text;
 }
 
+// The version of the game the console runs: the newest of the game and its updates.
+inline unsigned GameVersion(const InstalledApp& a) {
+    unsigned v = 0;
+    for (const auto& c : a.contents) {
+        if (c.type == NcmContentMetaType_Application || c.type == NcmContentMetaType_Patch) v = std::max(v, c.version);
+    }
+    return v;
+}
+
 inline const char* WhereText(bool nand) {
     return nand ? Tr().internal : "SD";
 }

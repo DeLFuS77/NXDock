@@ -411,7 +411,7 @@ void App::UpdateDetail(u64 down, u64 held) {
     if ((down & HidNpadButton_X) && g.installed.base && !m_shop_active) {
         // the cheats and mods of this game; B comes back here
         OpenMods();
-        OpenModsGame(g.title_id, g.name);
+        OpenModsGame(g.title_id, g.name, g.installed.patch);
         m_mods_from_detail = true;
         m_tab = Tab::More;
         return;

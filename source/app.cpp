@@ -212,6 +212,7 @@ bool App::Init() {
     }
     perf::Mark("push, safety, system info");
     m_time = Now();
+    m_started_at = m_time;
     m_last_input = m_time;
     LoadChild();
     m_home = forwarder::Query();
@@ -712,6 +713,14 @@ bool App::Frame() {
             m_queue->ReadInstalledAgain();
         }
         m_tab_seen = m_tab;
+    }
+    // what is installed, known from the start: the shops mark it, and an update asks about its mods
+    // and cheats. The library hands over what it read as it loaded; without one, it is read here
+    if (m_queue && !m_queue->KnowsInstalled() && !m_queue->ReadingInstalled() && !m_queue->Busy() &&
+        m_time - m_started_at > 3 && m_catalog.GetState() != Catalog::State::Loading &&
+        (m_shop_active || m_catalog.Version() == m_games_version)) {
+        m_installed_read_at = m_time;
+        m_queue->ReadInstalledAgain();
     }
     { perf::Timer t_("frame: PlaySounds"); PlaySounds(down, focus_before); }
     { perf::Timer t_("frame: FollowTour"); FollowTour(); }
@@ -1361,6 +1370,7 @@ void App::FollowLink() {
             perf::Timer timer("app: take the catalog");
             m_catalog.TakeGames(m_games);
             m_games_epoch++;
+            if (m_queue) m_queue->KnowInstalled(m_catalog.TakeInstalled());
         }
         const auto find = [this](const std::string& key) {
             for (size_t i = 0; i < m_games.size(); i++) {
