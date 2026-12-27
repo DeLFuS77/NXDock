@@ -414,9 +414,12 @@ App::TileFit App::FitTile(NVGcontext* vg, const char* title, const std::string& 
     const float tw = ui::TextWidth(vg, 19, title);
     f.title_size = tw > w ? std::max(15.f, 19 * w / tw) : 19.f;
     if (sub.empty()) return f;
+    // each letter is rounded to whole pixels of the screen, so the same words take a little more or
+    // less at another scale: a line that just fits here could need one more when it is drawn
+    const float safe = w * 0.96f;
     const auto lines = [&](float size) {
-        const float one = draw::BoxHeight(vg, w, size, "Ag");
-        return one > 0 ? int(draw::BoxHeight(vg, w, size, sub.c_str()) / one + 0.5f) : 1;
+        const float one = draw::BoxHeight(vg, safe, size, "Ag");
+        return one > 0 ? int(draw::BoxHeight(vg, safe, size, sub.c_str()) / one + 0.5f) : 1;
     };
     for (const float size : {14.f, 13.f, 12.f}) {
         if (lines(size) <= 2) {
@@ -428,7 +431,7 @@ App::TileFit App::FitTile(NVGcontext* vg, const char* title, const std::string& 
     // picture (its bubble ends at 68)
     const float bottom = f.sub_y + 2 * draw::BoxHeight(vg, w, 14, "Ag");
     for (const float size : {12.f, 11.f}) {
-        const float top = bottom - draw::BoxHeight(vg, w, size, sub.c_str());
+        const float top = bottom - draw::BoxHeight(vg, safe, size, sub.c_str());
         if (top - 16 >= 80) {
             f.sub_size = size;
             f.sub_y = top;
