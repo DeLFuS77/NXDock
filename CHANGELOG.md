@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Over MTP, a computer that remembered the files of an earlier connection could delete, rename or write over a different file or folder
+
 ## 1.0.11
 
 ### New

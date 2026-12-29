@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace nxdock {
@@ -17,6 +18,10 @@ void MtpSetInstalled(std::function<std::vector<InstalledApp>()> installed);
 // installed, 2 the saves, 4 the Album, 8 a USB disk. Read only, but for the folder "Mods & Cheats"
 // of each game (17) and a zip dropped on a game in the saves, which restores it (18).
 void MtpAddMore(std::vector<std::shared_ptr<mtp::Storage>>& storages, int units);
+// What the computer deleted or renamed, in mtp.log, with a limit of lines for each connection; and
+// the end of a connection.
+void MtpNoteChange(const std::string& text);
+void MtpNotesEnd();
 // The Album unmounted and the zips of the saves taken away.
 void MtpMoreStop();
 

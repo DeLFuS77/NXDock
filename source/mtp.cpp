@@ -415,7 +415,8 @@ bool MtpStart(std::function<bool(InstallJob)> enqueue, std::function<bool()> que
         install_nand,
         // a file over 4 GB on a FAT32 card is kept in parts, as the file list copies it (19)
         std::make_shared<mtp::FolderStorage>("sdmc:/", m.mtp_sd_card,
-                                             [](const std::string& path, uint64_t size) { return fileops::OpenOut(path, size, true); }),
+                                             [](const std::string& path, uint64_t size) { return fileops::OpenOut(path, size, true); },
+                                             MtpNoteChange),
     };
     MtpAddMore(storages, units); // the read-only folders of 8A
     g_awake.emplace();
@@ -426,12 +427,15 @@ bool MtpStart(std::function<bool(InstallJob)> enqueue, std::function<bool()> que
         g_view.running = true;
     }
     g_thread = std::thread([storages, install_sd, install_nand] {
+        // one for the whole run of NXDock, also when MTP is stopped and started again
+        static mtp::Handles handles{uint32_t(randomGet64())};
         // a new session each time a computer connects, until stopped
         while (g_running && g_usb->WaitConnected()) {
             install_sd->ClearSession();
             install_nand->ClearSession();
-            mtp::Responder responder(*g_usb, storages, "NXDock");
+            mtp::Responder responder(*g_usb, storages, "NXDock", handles);
             responder.Run();
+            MtpNotesEnd();
             log_write("[MTP] the session with the computer ended\n");
             // the cable went: what was arriving is broken, the install leaves nothing
             std::lock_guard lock(g_mutex);

@@ -394,9 +394,21 @@ size_t ExtensionEnd(const std::string& s, size_t from, size_t end) {
     return best;
 }
 
+// A line of what the computer deleted or renamed over MTP (mtp_storage.cpp): any file of the card,
+// its path to ", to <path>" or to the end of the line.
+bool ChangeLine(const std::string& body) {
+    const std::string start = "[NXDock] MTP: ";
+    const size_t from = At(body, 0, start.c_str()) ? start.size() : 0;
+    for (const char* verb : {"deleted ", "could not delete ", "renamed ", "could not rename "}) {
+        if (At(body, from, verb)) return true;
+    }
+    return false;
+}
+
 // The paths of files on a storage (sdmc:/, ums0:/): each folder that is not NXDock's or the
 // system's becomes <folder>, a file not named by an ID <file> with its extension.
 std::string Paths(const std::string& body) {
+    const bool change = ChangeLine(body);
     const auto mount = [&](size_t i) -> size_t {
         if (i > 0 && (Alnum(body[i - 1]) || body[i - 1] == '<')) return 0;
         if (!Alpha(body[i])) return 0;
@@ -424,11 +436,16 @@ std::string Paths(const std::string& body) {
         const size_t slash = body.rfind('/', limit - 1);
         // its file: to a tab, ", ", ": " or "; ", and to the end of its extension
         size_t end = limit;
-        for (const char* stop : {"\t", ", ", ": ", "; "}) {
-            const size_t p = body.find(stop, slash + 1);
-            if (p != std::string::npos && p < end) end = p;
+        if (change) {
+            if (end >= 5 && At(body, end - 5, ", to ")) end -= 5;
+        } else {
+            for (const char* stop : {"\t", ", ", ": ", "; "}) {
+                const size_t p = body.find(stop, slash + 1);
+                if (p != std::string::npos && p < end) end = p;
+            }
         }
-        const size_t ext_end = ExtensionEnd(body, slash + 1, end);
+        size_t ext_end = ExtensionEnd(body, slash + 1, end);
+        if (change && ext_end != end) ext_end = std::string::npos; // a dot in the middle of the name
         if (ext_end != std::string::npos) end = ext_end;
         out += body.substr(i, root - i);
         bool own = true;
@@ -445,7 +462,7 @@ std::string Paths(const std::string& body) {
         const size_t dot = file.rfind('.');
         const std::string ext = dot == std::string::npos || ext_end == std::string::npos ? "" : file.substr(dot + 1);
         const bool game_file = OneOf(ext, {"nsp", "nsz", "xci", "xcz", "zip", "nro"}) && !SameNoCase(file, "NXDock.nro");
-        if (file.empty() || file[0] == '<' || IdName(file) || OwnFolder(file) || (own && !ext.empty() && !game_file)) {
+        if (file.empty() || file[0] == '<' || IdName(file) || OwnFolder(file) || (own && !change && !ext.empty() && !game_file)) {
             out += file;
         } else {
             out += kFile;

@@ -60,6 +60,22 @@ uint32_t Get32(const uint8_t* p) {
     return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
 }
 
+// The persistent identifier of an object, by which a computer knows it from one connection to the
+// next: made from its storage and its path, so it is the same each time and no other object has it.
+// The storage counts by its name too, as its id is only its place among the folders shown, which
+// are chosen in NXDock. FNV-1a of 128 bits, with the id of the storage in the highest 32.
+void PutPersistentUid(Writer& w, uint32_t storage, const std::string& name, const std::string& path) {
+    unsigned __int128 h = (unsigned __int128)0x6c62272e07bb0142ull << 64 | 0x62b821756295c58dull;
+    constexpr unsigned __int128 prime = (unsigned __int128)1 << 88 | 0x13b;
+    const auto add = [&](const std::string& s) {
+        for (const char c : s) h = (h ^ (unsigned char)c) * prime;
+        h *= prime; // a byte of zero ends each part
+    };
+    add(name);
+    add(path);
+    w.U128(uint64_t(h), (uint64_t(h >> 64) & 0xFFFFFFFF) | uint64_t(storage) << 32);
+}
+
 // a name the storages can take: no separators, no "." or ".."
 bool GoodName(const std::string& n) {
     return !n.empty() && n != "." && n != ".." && n.find('/') == std::string::npos && n.find('\\') == std::string::npos &&
@@ -151,8 +167,8 @@ bool Reader::Str(std::string& out) {
     return true;
 }
 
-Responder::Responder(Transport& usb, std::vector<std::shared_ptr<Storage>> storages, std::string device_name)
-    : m_usb(usb), m_storages(std::move(storages)), m_name(std::move(device_name)) {}
+Responder::Responder(Transport& usb, std::vector<std::shared_ptr<Storage>> storages, std::string device_name, Handles& handles)
+    : m_usb(usb), m_storages(std::move(storages)), m_name(std::move(device_name)), m_handles(handles) {}
 
 void Responder::PutBack(const uint8_t* p, size_t n) {
     if (m_left_pos >= n) {
@@ -316,20 +332,21 @@ uint32_t Responder::HandleOf(uint32_t storage, uint32_t parent, const std::strin
     const std::string key = std::to_string(storage) + ":" + path;
     const auto it = m_by_key.find(key);
     if (it != m_by_key.end()) {
-        m_objects[it->second].dir = dir;
-        return it->second;
+        const uint32_t known = it->second;
+        if (m_objects[known].dir == dir) return known;
+        Forget(known); // a file where a folder was, or the other way round: not what that handle named
     }
-    const uint32_t h = m_next_handle++;
+    const uint32_t h = m_handles.Next();
     m_objects[h] = {storage, parent, path, dir};
     m_by_key[key] = h;
     return h;
 }
 
-bool Responder::Lookup(uint32_t handle, Object& out) {
+Storage* Responder::Lookup(uint32_t handle, Object& out) {
     const auto it = m_objects.find(handle);
-    if (it == m_objects.end()) return false;
+    if (it == m_objects.end()) return nullptr;
     out = it->second;
-    return true;
+    return StorageOf(out.storage);
 }
 
 void Responder::Forget(uint32_t handle) {
@@ -380,7 +397,6 @@ bool Responder::Serve() {
         m_session = true;
         m_objects.clear();
         m_by_key.clear();
-        m_next_handle = 1;
         m_pending = {};
         return Respond(RespOk);
     }
@@ -503,9 +519,9 @@ bool Responder::ObjectHandles(uint32_t storage, uint32_t format, uint32_t parent
 
 bool Responder::ObjectInfo(uint32_t handle) {
     Object o;
-    if (!Lookup(handle, o)) return Respond(RespInvalidObjectHandle);
+    Storage* s = Lookup(handle, o);
     Entry e;
-    if (!StorageOf(o.storage)->Stat(o.path, e)) return Respond(RespInvalidObjectHandle);
+    if (!s || !s->Stat(o.path, e)) return Respond(RespInvalidObjectHandle);
     Writer w;
     w.U32(o.storage);
     w.U16(e.dir ? FormatAssociation : FormatUndefined);
@@ -526,10 +542,9 @@ bool Responder::ObjectInfo(uint32_t handle) {
 
 bool Responder::GetObject(uint32_t handle, uint64_t off, uint64_t max, bool partial, bool /*size64*/) {
     Object o;
-    if (!Lookup(handle, o) || o.dir) return Respond(RespInvalidObjectHandle);
-    Storage* s = StorageOf(o.storage);
+    Storage* s = Lookup(handle, o);
     Entry e;
-    if (!s->Stat(o.path, e)) return Respond(RespInvalidObjectHandle);
+    if (!s || o.dir || !s->Stat(o.path, e)) return Respond(RespInvalidObjectHandle);
     auto src = s->Open(o.path);
     if (!src) return Respond(RespAccessDenied);
     if (off > e.size) off = e.size;
@@ -713,8 +728,8 @@ bool Responder::SendObject() {
 
 bool Responder::DeleteObject(uint32_t handle) {
     Object o;
-    if (!Lookup(handle, o)) return Respond(RespInvalidObjectHandle);
-    Storage* s = StorageOf(o.storage);
+    Storage* s = Lookup(handle, o);
+    if (!s) return Respond(RespInvalidObjectHandle);
     if (s->ReadOnly()) return Respond(RespStoreReadOnly);
     if (!s->Remove(o.path, o.dir)) return Respond(RespAccessDenied);
     Forget(handle);
@@ -746,7 +761,7 @@ bool Responder::PropDesc(uint32_t prop) {
     return SendData(w.Bytes()) && Respond(RespOk);
 }
 
-void Responder::PutProp(Writer& w, uint32_t handle, const Object& o, const Entry& e, uint16_t prop) {
+void Responder::PutProp(Writer& w, const Storage& s, const Object& o, const Entry& e, uint16_t prop) {
     switch (prop) {
         case PropStorageId: w.U32(o.storage); break;
         case PropObjectFormat: w.U16(e.dir ? FormatAssociation : FormatUndefined); break;
@@ -757,19 +772,20 @@ void Responder::PutProp(Writer& w, uint32_t handle, const Object& o, const Entry
         case PropDateCreated:
         case PropDateModified: w.Str(Date(e.mtime)); break;
         case PropParentObject: w.U32(o.parent); break;
-        case PropPersistentUid: w.U128(handle, o.storage); break;
+        case PropPersistentUid: PutPersistentUid(w, o.storage, s.Description(), o.path); break;
         default: break;
     }
 }
 
 bool Responder::PropValue(uint32_t handle, uint32_t prop) {
     Object o;
-    if (!Lookup(handle, o)) return Respond(RespInvalidObjectHandle);
+    Storage* s = Lookup(handle, o);
+    if (!s) return Respond(RespInvalidObjectHandle);
     if (std::find(kProps.begin(), kProps.end(), uint16_t(prop)) == kProps.end()) return Respond(RespInvalidObjectPropCode);
     Entry e;
-    if (!StorageOf(o.storage)->Stat(o.path, e)) return Respond(RespInvalidObjectHandle);
+    if (!s->Stat(o.path, e)) return Respond(RespInvalidObjectHandle);
     Writer w;
-    PutProp(w, handle, o, e, uint16_t(prop));
+    PutProp(w, *s, o, e, uint16_t(prop));
     return SendData(w.Bytes()) && Respond(RespOk);
 }
 
@@ -777,21 +793,25 @@ bool Responder::SetPropValue(uint32_t handle, uint32_t prop) {
     std::vector<uint8_t> data;
     if (!ReadDataPhase(data)) return false;
     Object o;
-    if (!Lookup(handle, o)) return Respond(RespInvalidObjectHandle);
+    Storage* s = Lookup(handle, o);
+    if (!s) return Respond(RespInvalidObjectHandle);
     if (prop != PropObjectFileName && prop != PropName) return Respond(RespAccessDenied);
     Reader r(data.data(), data.size());
     std::string name;
     if (!r.Str(name) || !GoodName(name)) return Respond(RespInvalidParameter);
-    Storage* s = StorageOf(o.storage);
     const auto slash = o.path.find_last_of('/');
     const std::string to = slash == std::string::npos ? name : o.path.substr(0, slash + 1) + name;
     if (s->ReadOnly() || !s->Rename(o.path, to)) return Respond(RespAccessDenied);
     const bool dir = o.dir;
     const uint32_t parent = o.parent, storage = o.storage;
     Forget(handle);
+    // one that had the new name (gone since it was listed) does not come to name this one
+    const std::string key = std::to_string(storage) + ":" + to;
+    const auto had = m_by_key.find(key);
+    if (had != m_by_key.end()) Forget(had->second);
     // the same handle keeps naming it
     m_objects[handle] = {storage, parent, to, dir};
-    m_by_key[std::to_string(storage) + ":" + to] = handle;
+    m_by_key[key] = handle;
     return Respond(RespOk);
 }
 
@@ -828,13 +848,14 @@ bool Responder::PropList(uint32_t handle, uint32_t format, uint32_t prop, uint32
     for (const auto h : handles) {
         Object o;
         Entry e;
-        if (!Lookup(h, o) || !StorageOf(o.storage)->Stat(o.path, e)) continue;
+        Storage* s = Lookup(h, o);
+        if (!s || !s->Stat(o.path, e)) continue;
         for (const auto p : kProps) {
             if (prop != 0xFFFFFFFF && prop != p) continue;
             body.U32(h);
             body.U16(p);
             body.U16(PropType(p));
-            PutProp(body, h, o, e, p);
+            PutProp(body, *s, o, e, p);
             count++;
         }
     }
