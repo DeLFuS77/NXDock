@@ -11,12 +11,14 @@ namespace nxdock::mtp {
 
 // A folder as a storage: the SD card on the console (sdmc:/), a folder on the computer in the
 // tests. Files are written as they come; one that breaks off is removed. `open_out`, when given,
-// opens each new file to be written with its size (the SD card: a big file on FAT32, 19).
+// opens each new file to be written with its size (the SD card: a big file on FAT32, 19). `note`,
+// when given, is told what the computer deleted and renamed, done or not.
 class FolderStorage final : public Storage {
 public:
     using OpenOut = std::function<FILE*(const std::string& path, uint64_t size)>;
-    FolderStorage(std::string root, std::string description, OpenOut open_out = {})
-        : m_root(std::move(root)), m_description(std::move(description)), m_open_out(std::move(open_out)) {}
+    using Note = std::function<void(const std::string& text)>;
+    FolderStorage(std::string root, std::string description, OpenOut open_out = {}, Note note = {})
+        : m_root(std::move(root)), m_description(std::move(description)), m_open_out(std::move(open_out)), m_note(std::move(note)) {}
     std::string Description() const override { return m_description; }
     void Space(uint64_t& total, uint64_t& free) override;
     bool List(const std::string& dir, std::vector<Entry>& out) override;
@@ -31,6 +33,7 @@ private:
     std::string Full(const std::string& path) const;
     std::string m_root, m_description;
     OpenOut m_open_out;
+    Note m_note;
 };
 
 // A name a computer takes for a file or folder: no / \ : * ? " < > | or control characters, no

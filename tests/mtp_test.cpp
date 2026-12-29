@@ -9,6 +9,7 @@
 // the folders written to from the computer: the mods of a game, a save dropped back, a file over
 // 4 GB on the SD card.
 #include "fileops.hpp"
+#include "mtp_notes.hpp"
 #include "mtp_proto.hpp"
 #include "mtp_session_files.hpp"
 #include "mtp_storage.hpp"
@@ -18,6 +19,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <map>
+#include <set>
 #include <string>
 #include <sys/stat.h>
 
@@ -65,6 +68,9 @@ struct FakeCable : Transport {
 };
 
 static uint32_t tid = 1;
+
+// The handles of every responder here, as mtp.cpp has one for all its connections.
+static Handles given(0x9A3C51F0);
 
 static std::vector<uint8_t> Container(uint16_t type, uint16_t code, std::vector<uint32_t> params, const std::vector<uint8_t>& data = {},
                                       uint32_t length = 0) {
@@ -339,6 +345,221 @@ static Writer NameProps(const std::string& name) {
     return props;
 }
 
+// A folder of the computer listed by name, or the other way round: the same files in another order,
+// as a card gives them once files came and went.
+struct Sorted : Storage {
+    std::shared_ptr<FolderStorage> inner;
+    std::string description;
+    bool reverse = false, hidden = false;
+    Sorted(const std::string& root, std::string what) : inner(std::make_shared<FolderStorage>(root, what)), description(std::move(what)) {}
+    std::string Description() const override { return description; }
+    bool Hidden() const override { return hidden; }
+    void Space(uint64_t& t, uint64_t& f) override { inner->Space(t, f); }
+    bool List(const std::string& dir, std::vector<Entry>& out) override {
+        if (!inner->List(dir, out)) return false;
+        std::sort(out.begin(), out.end(), [&](const Entry& a, const Entry& b) { return reverse ? b.name < a.name : a.name < b.name; });
+        return true;
+    }
+    bool Stat(const std::string& path, Entry& out) override { return inner->Stat(path, out); }
+    std::unique_ptr<Source> Open(const std::string& path) override { return inner->Open(path); }
+    std::unique_ptr<Sink> Create(const std::string& path, uint64_t size, bool& busy) override { return inner->Create(path, size, busy); }
+    bool MakeDir(const std::string& path) override { return inner->MakeDir(path); }
+    bool Remove(const std::string& path, bool dir) override { return inner->Remove(path, dir); }
+    bool Rename(const std::string& from, const std::string& to) override { return inner->Rename(from, to); }
+};
+
+// The handles of a folder of the computer's view, by name.
+static std::map<std::string, uint32_t> HandlesOf(Responder& r, FakeCable& c, uint32_t storage, uint32_t parent) {
+    std::map<std::string, uint32_t> out;
+    const auto list = Ask(r, c, OpGetObjectHandles, {storage, 0, parent});
+    Reader rd(list.data.data(), list.data.size());
+    uint32_t n = 0;
+    rd.U32(n);
+    std::vector<uint32_t> handles(n);
+    for (auto& h : handles) rd.U32(h);
+    for (auto h : handles) out[ReadName(Ask(r, c, OpGetObjectInfo, {h}).data)] = h;
+    return out;
+}
+
+static Answer RenameTo(Responder& r, FakeCable& c, uint32_t handle, const std::string& name) {
+    Writer w;
+    w.Str(name);
+    return Ask(r, c, OpSetObjectPropValue, {handle, PropObjectFileName}, {Container(2, OpSetObjectPropValue, {}, w.Bytes())});
+}
+
+// A computer remembers the handles of a connection that ended, and may use them in the next one:
+// they must name nothing there, never another file or folder.
+static void OldHandles(const std::string& root) {
+    const uint32_t id = StorageId(0);
+    const auto fresh = [&] {
+        std::system(("rm -rf " + root + " && mkdir -p '" + root + "/Any folder' " + root + "/Mods " + root + "/Nintendo/Contents").c_str());
+        Write(root + "/1 song.mp3", "song");
+        Write(root + "/Any folder/notes.txt", "any");
+        Write(root + "/Mods/notes.txt", "mods");
+        Write(root + "/Nintendo/Contents/game.nca", "game");
+    };
+    const auto whole = [&] {
+        return ReadFile(root + "/1 song.mp3") == "song" && ReadFile(root + "/Any folder/notes.txt") == "any" &&
+               ReadFile(root + "/Mods/notes.txt") == "mods" && ReadFile(root + "/Nintendo/Contents/game.nca") == "game";
+    };
+    FakeCable c;
+    auto card = std::make_shared<Sorted>(root, "microSD");
+
+    // listed the other way round, the song has the place of Nintendo, and "Any folder" that of Mods.
+    // `again` false: the cable was pulled and plugged again (a new responder, as mtp.cpp makes it);
+    // true: the computer closed its session and opened another one on the same connection
+    for (const bool again : {false, true}) {
+        const auto old_then = [&](const std::function<void(Responder&, const std::map<std::string, uint32_t>&)>& then) {
+            fresh();
+            card->reverse = false;
+            auto r = std::make_unique<Responder>(c, std::vector<std::shared_ptr<Storage>>{card}, "NXDock", given);
+            CHECK(Ask(*r, c, OpOpenSession, {1}).code == RespOk);
+            const auto old = HandlesOf(*r, c, id, 0xFFFFFFFF);
+            CHECK(old.size() == 4);
+            if (again) CHECK(Ask(*r, c, OpCloseSession, {}).code == RespOk);
+            else r = std::make_unique<Responder>(c, std::vector<std::shared_ptr<Storage>>{card}, "NXDock", given);
+            card->reverse = true;
+            CHECK(Ask(*r, c, OpOpenSession, {1}).code == RespOk);
+            const auto now = HandlesOf(*r, c, id, 0xFFFFFFFF);
+            CHECK(now.size() == 4);
+            for (const auto& [name, h] : old) {
+                for (const auto& [other, n] : now) CHECK(h != n);
+            }
+            then(*r, old);
+            CHECK(whole());
+        };
+        // deleting the song does not delete the folder that has its place now
+        old_then([&](Responder& r, const auto& old) {
+            CHECK(Ask(r, c, OpDeleteObject, {old.at("1 song.mp3")}).code == RespInvalidObjectHandle);
+        });
+        // nor is anything renamed, read or looked at with it
+        old_then([&](Responder& r, const auto& old) {
+            CHECK(RenameTo(r, c, old.at("1 song.mp3"), "2 song.mp3").code == RespInvalidObjectHandle);
+        });
+        old_then([&](Responder& r, const auto& old) {
+            for (const auto& [name, h] : old) {
+                CHECK(Ask(r, c, OpGetObjectInfo, {h}).code == RespInvalidObjectHandle);
+                CHECK(Ask(r, c, OpGetObject, {h}).code == RespInvalidObjectHandle);
+                CHECK(Ask(r, c, OpGetPartialObject, {h, 0, 4}).code == RespInvalidObjectHandle);
+                CHECK(Ask(r, c, OpGetObjectPropValue, {h, PropObjectSize}).code == RespInvalidObjectHandle);
+                CHECK(Ask(r, c, OpGetObjectPropList, {h, 0, 0xFFFFFFFF, 0, 0}).code == RespInvalidObjectHandle);
+                CHECK(Ask(r, c, OpGetObjectPropList, {h, 0, 0xFFFFFFFF, 0, 1}).code == RespInvalidObjectHandle);
+                CHECK(Ask(r, c, OpGetObjectHandles, {id, 0, h}).code == RespInvalidParentObject);
+            }
+        });
+        // and a file or a folder copied into "Any folder" does not go to the one that has its place
+        old_then([&](Responder& r, const auto& old) {
+            const uint32_t into = old.at("Any folder");
+            CHECK(Ask(r, c, OpSendObjectInfo, {id, into}, {Container(2, OpSendObjectInfo, {}, InfoOf("notes.txt", FormatUndefined, 3))}).code ==
+                  RespInvalidParentObject);
+            CHECK(Ask(r, c, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(3, 'x'))}).code == RespNoValidObjectInfo);
+            CHECK(Ask(r, c, OpSendObjectPropList, {id, into, FormatUndefined, 0, 3},
+                      {Container(2, OpSendObjectPropList, {}, NameProps("notes.txt").Bytes())}).code == RespInvalidParentObject);
+            CHECK(Ask(r, c, OpSendObject, {}, {Container(2, OpSendObject, {}, std::vector<uint8_t>(3, 'x'))}).code == RespNoValidObjectInfo);
+            CHECK(Ask(r, c, OpSendObjectInfo, {id, into}, {Container(2, OpSendObjectInfo, {}, InfoOf("made", FormatAssociation, 0))}).code ==
+                  RespInvalidParentObject);
+            struct stat st{};
+            CHECK(stat((root + "/Any folder/made").c_str(), &st) != 0 && stat((root + "/Mods/made").c_str(), &st) != 0);
+        });
+    }
+
+    // in one connection too, a handle never comes to name something else
+    fresh();
+    card->reverse = false;
+    Responder r(c, {card}, "NXDock", given);
+    CHECK(Ask(r, c, OpOpenSession, {1}).code == RespOk);
+    auto h = HandlesOf(r, c, id, 0xFFFFFFFF);
+    // a file gone on the console, and a folder made there with its name
+    const uint32_t song = h["1 song.mp3"];
+    std::system(("rm '" + root + "/1 song.mp3' && mkdir '" + root + "/1 song.mp3'").c_str());
+    Write(root + "/1 song.mp3/inside.txt", "inside");
+    h = HandlesOf(r, c, id, 0xFFFFFFFF);
+    CHECK(h["1 song.mp3"] && h["1 song.mp3"] != song);
+    CHECK(Ask(r, c, OpDeleteObject, {song}).code == RespInvalidObjectHandle);
+    CHECK(ReadFile(root + "/1 song.mp3/inside.txt") == "inside");
+    // a file gone on the console, and another one that takes its name from the computer
+    Write(root + "/a.txt", "a");
+    Write(root + "/b.txt", "b");
+    h = HandlesOf(r, c, id, 0xFFFFFFFF);
+    std::remove((root + "/b.txt").c_str());
+    CHECK(RenameTo(r, c, h["a.txt"], "b.txt").code == RespOk);
+    CHECK(Ask(r, c, OpDeleteObject, {h["b.txt"]}).code == RespInvalidObjectHandle);
+    CHECK(ReadFile(root + "/b.txt") == "a");
+    CHECK(Ask(r, c, OpDeleteObject, {h["a.txt"]}).code == RespOk && ReadFile(root + "/b.txt") == "<none>");
+}
+
+// A storage hidden again (the internal memory, no longer allowed): its handles name nothing while it
+// is, and the rest goes on.
+static void HiddenAgain(const std::string& root) {
+    std::system(("rm -rf " + root + " && mkdir -p " + root + "/dir").c_str());
+    Write(root + "/a.txt", "a");
+    FakeCable c;
+    auto card = std::make_shared<Sorted>(root, "microSD"), nand = std::make_shared<Sorted>(root, "Internal memory");
+    Responder r(c, {card, nand}, "NXDock", given);
+    CHECK(Ask(r, c, OpOpenSession, {1}).code == RespOk);
+    const uint32_t id = StorageId(1);
+    auto h = HandlesOf(r, c, id, 0xFFFFFFFF);
+    const uint32_t file = h["a.txt"], dir = h["dir"];
+    CHECK(file && dir);
+    nand->hidden = true;
+    CHECK(Ask(r, c, OpDeleteObject, {file}).code == RespInvalidObjectHandle);
+    CHECK(Ask(r, c, OpGetObjectInfo, {file}).code == RespInvalidObjectHandle);
+    CHECK(Ask(r, c, OpGetObject, {file}).code == RespInvalidObjectHandle);
+    CHECK(Ask(r, c, OpGetObjectPropValue, {file, PropObjectSize}).code == RespInvalidObjectHandle);
+    CHECK(Ask(r, c, OpGetObjectPropList, {file, 0, 0xFFFFFFFF, 0, 0}).code == RespInvalidObjectHandle);
+    CHECK(Ask(r, c, OpGetObjectPropList, {dir, 0, 0xFFFFFFFF, 0, 1}).code == RespInvalidObjectHandle);
+    CHECK(RenameTo(r, c, file, "b.txt").code == RespInvalidObjectHandle);
+    CHECK(Ask(r, c, OpSendObjectInfo, {id, dir}, {Container(2, OpSendObjectInfo, {}, InfoOf("c.txt", FormatUndefined, 1))}).code == RespInvalidStorageId);
+    CHECK(ReadFile(root + "/a.txt") == "a" && HandlesOf(r, c, StorageId(0), 0xFFFFFFFF).size() == 2);
+    // shown again, they are what they were
+    nand->hidden = false;
+    CHECK(ReadName(Ask(r, c, OpGetObjectInfo, {file}).data) == "a.txt");
+}
+
+// The persistent identifier, by which a computer knows an object from one connection to the next.
+static void PersistentIds(const std::string& root) {
+    std::system(("rm -rf " + root + " && mkdir -p " + root + "/one/sub " + root + "/two").c_str());
+    for (const char* f : {"/a.txt", "/b.txt", "/one/a.txt", "/one/sub/a.txt", "/two/a.txt"}) Write(root + f, "x");
+    FakeCable c;
+    const std::vector<uint32_t> roots = {StorageId(0), StorageId(1)};
+    // every object of both storages: its identifier, by "<storage>:<path>"
+    const auto all = [&](bool reverse, const std::string& first, const std::string& second) {
+        auto one = std::make_shared<Sorted>(root, first), two = std::make_shared<Sorted>(root, second);
+        one->reverse = two->reverse = reverse;
+        Responder r(c, {one, two}, "NXDock", given);
+        CHECK(Ask(r, c, OpOpenSession, {1}).code == RespOk);
+        std::map<std::string, std::vector<uint8_t>> ids;
+        const std::function<void(uint32_t, uint32_t, const std::string&)> walk = [&](uint32_t storage, uint32_t parent, const std::string& at) {
+            for (const auto& [name, h] : HandlesOf(r, c, storage, parent)) {
+                const auto value = Ask(r, c, OpGetObjectPropValue, {h, PropPersistentUid});
+                CHECK(value.code == RespOk && value.data.size() == 16);
+                ids[at + name] = value.data;
+                // the list of properties says the same: count, handle, property, type, value
+                const auto list = Ask(r, c, OpGetObjectPropList, {h, 0, PropPersistentUid, 0, 0});
+                CHECK(list.data.size() == 4 + 8 + 16 && std::equal(value.data.begin(), value.data.end(), list.data.begin() + 12));
+                Entry e;
+                if (one->Stat(at.substr(2) + name, e) && e.dir) walk(storage, h, at + name + "/");
+            }
+        };
+        walk(roots[0], 0xFFFFFFFF, "0:");
+        walk(roots[1], 0xFFFFFFFF, "1:");
+        CHECK(ids.size() == 2 * 8);
+        return ids;
+    };
+    const auto ids = all(false, "microSD", "Saves");
+    // the same in another connection, whatever the order they are listed in
+    CHECK(ids == all(true, "microSD", "Saves"));
+    // no two alike, also with the same path in two storages
+    std::set<std::vector<uint8_t>> seen;
+    for (const auto& [path, uid] : ids) seen.insert(uid);
+    CHECK(seen.size() == ids.size());
+    // and none alike when another folder has the place of one (which are shown is chosen in NXDock)
+    for (const auto& [path, uid] : all(false, "microSD", "Album")) {
+        if (path[0] == '1') CHECK(!seen.count(uid));
+        else CHECK(ids.at(path) == uid);
+    }
+}
+
 int main(int argc, char** argv) {
     const std::string root = std::string(argc > 1 ? argv[1] : "/tmp") + "/mtp_test";
     std::system(("rm -rf " + root + " && mkdir -p " + root + "/games").c_str());
@@ -350,7 +571,7 @@ int main(int argc, char** argv) {
     FakeCable cable;
     auto sd = std::make_shared<FolderStorage>(root, "SD card");
     auto install = std::make_shared<Refusing>();
-    Responder r(cable, {sd, install}, "NXDock");
+    Responder r(cable, {sd, install}, "NXDock", given);
 
     // before a session: device info answers, the rest does not
     auto a = Ask(r, cable, OpGetDeviceInfo, {});
@@ -381,16 +602,9 @@ int main(int argc, char** argv) {
     // the root of the SD card: a folder and a file
     a = Ask(r, cable, OpGetObjectHandles, {sd_id, 0, 0xFFFFFFFF});
     CHECK(a.code == RespOk);
-    uint32_t n = a.data.size() >= 4 ? uint32_t(a.data[0]) : 0;
-    CHECK(n == 2);
-    uint32_t hello = 0, games = 0;
-    for (uint32_t i = 0; i < n; i++) {
-        const uint32_t h = uint32_t(a.data[4 + 4 * i]);
-        const auto info = Ask(r, cable, OpGetObjectInfo, {h});
-        const std::string name = ReadName(info.data);
-        if (name == "hello.txt") hello = h;
-        if (name == "games") games = h;
-    }
+    auto top = HandlesOf(r, cable, sd_id, 0xFFFFFFFF);
+    CHECK(top.size() == 2);
+    const uint32_t hello = top["hello.txt"], games = top["games"];
     CHECK(hello && games);
     CHECK(Ask(r, cable, OpGetNumObjects, {sd_id, 0, 0xFFFFFFFF}).params.size() == 1);
 
@@ -399,8 +613,7 @@ int main(int argc, char** argv) {
     CHECK(a.code == RespOk && std::string(a.data.begin(), a.data.end()) == "hello console");
     a = Ask(r, cable, OpGetPartialObject, {hello, 6, 4});
     CHECK(a.code == RespOk && std::string(a.data.begin(), a.data.end()) == "cons" && a.params.size() == 1 && a.params[0] == 4);
-    a = Ask(r, cable, OpGetObjectHandles, {sd_id, 0, games});
-    const uint32_t bigh = a.data.size() >= 8 ? uint32_t(a.data[4]) : 0;
+    const uint32_t bigh = HandlesOf(r, cable, sd_id, games)["big.bin"];
     CHECK(bigh != 0);
     Write(root + "/games/big.bin", big.substr(0, 1024 - 12)); // header + data = 1024: two whole packets
     const int ends = cable.ends;
@@ -704,7 +917,7 @@ int main(int argc, char** argv) {
         FakeCable c2;
         c2.packet = 1024;
         auto behind = std::make_shared<Behind>();
-        Responder r2(c2, {behind}, "NXDock");
+        Responder r2(c2, {behind}, "NXDock", given);
         CHECK(Ask(r2, c2, OpOpenSession, {1}).code == RespOk);
         const uint32_t id = StorageId(0);
         CHECK(Ask(r2, c2, OpSendObjectPropList, {id, 0xFFFFFFFF, 0x3000, 0, 20000},
@@ -723,7 +936,7 @@ int main(int argc, char** argv) {
     {
         FakeCable c3;
         auto into = std::make_shared<Behind>();
-        Responder r3(c3, {into}, "NXDock");
+        Responder r3(c3, {into}, "NXDock", given);
         CHECK(Ask(r3, c3, OpOpenSession, {1}).code == RespOk);
         const uint32_t id = StorageId(0);
         struct Case {
@@ -758,7 +971,7 @@ int main(int argc, char** argv) {
         FakeCable c4;
         auto shown = std::make_shared<Refusing>();
         auto nand = std::make_shared<Hideable>();
-        Responder r4(c4, {shown, nand}, "NXDock");
+        Responder r4(c4, {shown, nand}, "NXDock", given);
         CHECK(Ask(r4, c4, OpOpenSession, {1}).code == RespOk);
         auto ids = Ask(r4, c4, OpGetStorageIDs, {});
         CHECK(ids.code == RespOk && ids.data.size() == 4 + 4);
@@ -793,7 +1006,7 @@ int main(int argc, char** argv) {
     {
         FakeCable c4;
         auto kept = std::make_shared<Kept>();
-        Responder r4(c4, {kept}, "NXDock");
+        Responder r4(c4, {kept}, "NXDock", given);
         CHECK(Ask(r4, c4, OpOpenSession, {1}).code == RespOk);
         const uint32_t id = StorageId(0);
         for (int round = 0; round < 2; round++) {
@@ -839,7 +1052,7 @@ int main(int argc, char** argv) {
     {
         FakeCable c5;
         auto folders = std::make_shared<Folders>();
-        Responder r5(c5, {folders}, "NXDock");
+        Responder r5(c5, {folders}, "NXDock", given);
         CHECK(Ask(r5, c5, OpOpenSession, {1}).code == RespOk);
         const uint32_t id = StorageId(0);
         // the folder, with SendObjectInfo
@@ -881,6 +1094,56 @@ int main(int argc, char** argv) {
         // the folder deleted, with all in it
         CHECK(Ask(r5, c5, OpDeleteObject, {games}).code == RespOk);
         CHECK(Names(r5, c5, id, 0xFFFFFFFF).empty());
+    }
+
+    OldHandles(root + "_old");
+    PersistentIds(root + "_ids");
+    HiddenAgain(root + "_hidden");
+    // what the computer deletes and renames on the card is written down, done or not
+    {
+        const std::string dir = root + "_notes";
+        std::system(("rm -rf " + dir + " && mkdir -p " + dir + "/Music").c_str());
+        Write(dir + "/a.txt", "a");
+        Write(dir + "/Music/song.mp3", "song");
+        std::vector<std::string> notes;
+        FakeCable c;
+        auto card = std::make_shared<FolderStorage>(dir, "microSD", nullptr, [&](const std::string& text) { notes.push_back(text); });
+        Responder r1(c, {card}, "NXDock", given);
+        CHECK(Ask(r1, c, OpOpenSession, {1}).code == RespOk);
+        auto h = HandlesOf(r1, c, StorageId(0), 0xFFFFFFFF);
+        CHECK(notes.empty());
+        CHECK(RenameTo(r1, c, h["a.txt"], "b.txt").code == RespOk);
+        CHECK(Ask(r1, c, OpDeleteObject, {h["Music"]}).code == RespOk);
+        CHECK(Ask(r1, c, OpDeleteObject, {h["Music"]}).code == RespInvalidObjectHandle); // nothing was there: no line
+        std::remove((dir + "/b.txt").c_str());
+        CHECK(Ask(r1, c, OpDeleteObject, {h["a.txt"]}).code == RespAccessDenied);
+        CHECK(RenameTo(r1, c, h["a.txt"], "c.txt").code == RespAccessDenied);
+        CHECK(notes == (std::vector<std::string>{"renamed " + dir + "/a.txt, to " + dir + "/b.txt", "deleted the folder " + dir + "/Music",
+                                                 "could not delete " + dir + "/b.txt",
+                                                 "could not rename " + dir + "/b.txt, to " + dir + "/c.txt"}));
+    }
+    // with a limit of lines for each connection, and how many more there were
+    {
+        std::vector<std::string> lines;
+        ChangeNotes changes([&](const std::string& line) { lines.push_back(line); }, 3);
+        for (int i = 0; i < 3; i++) changes.Add("deleted " + std::to_string(i));
+        changes.End();
+        CHECK(lines == (std::vector<std::string>{"deleted 0", "deleted 1", "deleted 2"}));
+        lines.clear();
+        for (int i = 0; i < 1000; i++) changes.Add("deleted " + std::to_string(i));
+        CHECK(lines.size() == 3);
+        changes.End();
+        CHECK(lines == (std::vector<std::string>{"deleted 0", "deleted 1", "deleted 2", "and 997 more deleted or renamed"}));
+        lines.clear();
+        changes.End();
+        CHECK(lines.empty());
+    }
+    // the handles go round without the two that are not objects
+    {
+        Handles end(0xFFFFFFFD);
+        CHECK(end.Next() == 0xFFFFFFFD && end.Next() == 0xFFFFFFFE && end.Next() == 1 && end.Next() == 2);
+        Handles zero(0);
+        CHECK(zero.Next() == 1);
     }
 
     // the command is waited for without a limit; the data of a file inside it may time out (a copy

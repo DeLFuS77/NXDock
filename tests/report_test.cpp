@@ -211,6 +211,17 @@ int main(int argc, char** argv) {
               "[   40.00] [NXDock] MTP: saves: <game> [0100A1B2C3D40000]/<file> refused: 0100A1B2C3D40000 is running");
         CHECK(RedactLine("2026-11-26 10:00:00 saves: receiving Mossy Caverns DX/Slot (2).zip (40960 bytes)") ==
               "2026-11-26 10:00:00 saves: receiving <game>/<file> (40960 bytes)");
+        // what the computer deleted and renamed over MTP: the whole path, also with a comma or a dot in its names
+        CHECK(same("2026-12-29 10:00:00 deleted the folder sdmc:/Nintendo") && same("2026-12-29 10:00:00 and 12 more deleted or renamed"));
+        CHECK(same("[   40.00] [NXDock] MTP: could not delete the folder sdmc:/Nintendo/Contents/registered"));
+        CHECK(same("2026-12-29 10:00:00 mods: deleted 0100A1B2C3D40000/romfs"));
+        CHECK(RedactLine("2026-12-29 10:00:00 deleted sdmc:/Hello, Pocket v1.2: Lighthouse.mp3") == "2026-12-29 10:00:00 deleted sdmc:/<file>.mp3");
+        CHECK(RedactLine("[   40.00] [NXDock] MTP: deleted the folder sdmc:/switch/Hello, Pocket Lighthouse v1.2 old") ==
+              "[   40.00] [NXDock] MTP: deleted the folder sdmc:/switch/<file>");
+        CHECK(RedactLine("2026-12-29 10:00:00 renamed sdmc:/Nintendo, to sdmc:/Hello, Lighthouse") ==
+              "2026-12-29 10:00:00 renamed sdmc:/Nintendo, to sdmc:/<file>");
+        CHECK(RedactLine("2026-12-29 10:00:00 could not rename sdmc:/My, games/a, b.nsp, to sdmc:/My, games/c, d.nsp") ==
+              "2026-12-29 10:00:00 could not rename sdmc:/<folder>/<file>.nsp, to sdmc:/<folder>/<file>.nsp");
         // paths: the folders of NXDock and the IDs stay, other folders and the names of files go
         CHECK(RedactLine("[NCA] trying to read local ticket file: sdmc:/Games/Star Lantern (USA)/0100a1b2c3d40000000000000000000a.tik") ==
               "[NCA] trying to read local ticket file: sdmc:/<folder>/<folder>/0100a1b2c3d40000000000000000000a.tik");

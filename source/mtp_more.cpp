@@ -13,6 +13,7 @@
 #include "i18n_tools.hpp"
 #include "log.hpp"
 #include "mods.hpp"
+#include "mtp_notes.hpp"
 #include "mtp_storage.hpp"
 #include "uninstall.hpp"
 #include "usb_disks.hpp"
@@ -64,6 +65,9 @@ void Note(const char* fmt, ...) {
     std::fprintf(f, "%s %s\n", when, text);
     std::fclose(f);
 }
+
+// what it deletes and renames, in every folder (only the thread of MTP uses it)
+mtp::ChangeNotes g_changes([](const std::string& text) { Note("%s", text.c_str()); });
 
 // Whether a game is running: the one NXDock was opened from, or the one left open behind the Album.
 bool GameRunning(unsigned long long app_id) {
@@ -247,7 +251,7 @@ public:
         Read();
         if (Mods(path, inner, id) != mtp::ModsPath::Inside) return false;
         const bool ok = Contents(id).Remove(inner, dir);
-        Note("mods: %s %016llX/%s", ok ? "deleted" : "could not delete", id, inner.c_str());
+        MtpNoteChange((ok ? "mods: deleted " : "mods: could not delete ") + Hex16(id) + "/" + inner);
         return ok;
     }
     bool Rename(const std::string& from, const std::string& to) override {
@@ -258,7 +262,7 @@ public:
             return false;
         }
         const bool ok = Contents(id).Rename(inner_from, inner_to);
-        Note("mods: %s %016llX/%s to %s", ok ? "renamed" : "could not rename", id, inner_from.c_str(), inner_to.c_str());
+        MtpNoteChange((ok ? "mods: renamed " : "mods: could not rename ") + Hex16(id) + "/" + inner_from + " to " + inner_to);
         return ok;
     }
 
@@ -598,6 +602,10 @@ void MtpAddMore(std::vector<std::shared_ptr<mtp::Storage>>& storages, int units)
         }
     }
 }
+
+void MtpNoteChange(const std::string& text) { g_changes.Add(text); }
+
+void MtpNotesEnd() { g_changes.End(); }
 
 void MtpMoreStop() {
     if (g_album) {

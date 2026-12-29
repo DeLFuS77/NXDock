@@ -153,11 +153,18 @@ bool FolderStorage::MakeDir(const std::string& path) {
 }
 
 bool FolderStorage::Remove(const std::string& path, bool dir) {
-    return dir ? RemoveTree(Full(path)) : std::remove(Full(path).c_str()) == 0;
+    const std::string full = Full(path);
+    const bool ok = dir ? RemoveTree(full) : std::remove(full.c_str()) == 0;
+    if (m_note) m_note((ok ? "deleted " : "could not delete ") + std::string(dir ? "the folder " : "") + full);
+    return ok;
 }
 
 bool FolderStorage::Rename(const std::string& from, const std::string& to) {
-    return std::rename(Full(from).c_str(), Full(to).c_str()) == 0;
+    const std::string full_from = Full(from), full_to = Full(to);
+    const bool ok = std::rename(full_from.c_str(), full_to.c_str()) == 0;
+    // ", to": a comma ends the first path for the report (report.cpp)
+    if (m_note) m_note((ok ? "renamed " : "could not rename ") + full_from + ", to " + full_to);
+    return ok;
 }
 
 std::string CleanName(const std::string& name) {

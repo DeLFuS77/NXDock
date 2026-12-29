@@ -134,11 +134,30 @@ private:
     size_t m_n, m_at = 0;
 };
 
+// The handles: the numbers the computer names the objects by. A computer remembers the ones of a
+// connection that ended, and may delete, rename or write with them in the next: one given twice
+// would then reach another file or folder. So there is one of these for the whole run of NXDock,
+// which every responder takes its handles from, and it starts anywhere (`first`, a random number
+// among 4 thousand million), so the ones of an earlier run are not to be met again either.
+class Handles {
+public:
+    explicit Handles(uint32_t first) : m_next(first) {}
+    Handles(const Handles&) = delete;
+    Handles& operator=(const Handles&) = delete;
+    uint32_t Next() {
+        while (m_next == 0 || m_next == 0xFFFFFFFF) m_next++; // the root and "all" in MTP, never an object
+        return m_next++;
+    }
+
+private:
+    uint32_t m_next;
+};
+
 // The responder: one session at a time, one operation after another, until the cable goes or
 // Stop. Storages are given with their ids (0x00010001, 0x00020001…).
 class Responder {
 public:
-    Responder(Transport& usb, std::vector<std::shared_ptr<Storage>> storages, std::string device_name);
+    Responder(Transport& usb, std::vector<std::shared_ptr<Storage>> storages, std::string device_name, Handles& handles);
     // Serves until the transport fails; returns then.
     void Run();
     // A single operation (the tests drive it one by one); false when the transport failed.
@@ -172,7 +191,9 @@ private:
 
     Storage* StorageOf(uint32_t id);
     uint32_t HandleOf(uint32_t storage, uint32_t parent, const std::string& path, bool dir);
-    bool Lookup(uint32_t handle, Object& out);
+    // the object of a handle and its storage; null when this session did not give that handle, when
+    // what it named is gone, or when its storage is not shown any more
+    Storage* Lookup(uint32_t handle, Object& out);
     std::string ParentPath(uint32_t storage, uint32_t parent, bool& ok);
     void Forget(uint32_t handle);
 
@@ -190,11 +211,12 @@ private:
     bool PropValue(uint32_t handle, uint32_t prop);
     bool SetPropValue(uint32_t handle, uint32_t prop);
     bool PropList(uint32_t handle, uint32_t format, uint32_t prop, uint32_t group, uint32_t depth);
-    void PutProp(Writer& w, uint32_t handle, const Object& o, const Entry& e, uint16_t prop);
+    void PutProp(Writer& w, const Storage& s, const Object& o, const Entry& e, uint16_t prop);
 
     Transport& m_usb;
     std::vector<std::shared_ptr<Storage>> m_storages;
     std::string m_name;
+    Handles& m_handles;
     // the bytes of a transfer not used yet: [m_left_pos, m_left_len) of a buffer kept from one
     // read to the next, so a read of up to 4 MB neither zeroes a new buffer nor moves what is left
     std::unique_ptr<uint8_t[]> m_left;
@@ -208,7 +230,6 @@ private:
     bool m_last_full = false;
     bool m_session = false;
     uint32_t m_tid = 0;
-    uint32_t m_next_handle = 1;
     std::map<uint32_t, Object> m_objects;
     std::map<std::string, uint32_t> m_by_key; // storage:path → handle
     Pending m_pending;
