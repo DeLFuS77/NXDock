@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.0.13
+
+### Improvements
+
+- Over MTP, deleting the zip of a save only hides it until the next connection: the save is not touched
 
 ### Fixes
 
-- Over MTP, replacing the zip of a save restored nothing if the computer deleted the old one first; a deleted zip is now only hidden, and its save stays
+- Over MTP, replacing the zip of a save restored nothing if the computer deleted the old one first
 
 ## 1.0.12
 
