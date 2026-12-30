@@ -4,8 +4,18 @@
 
 ### Fixes
 
-- Over MTP, a computer that remembered the files of an earlier connection could delete, rename or write over a different file or folder
 - Over MTP, replacing the zip of a save restored nothing if the computer deleted the old one first; a deleted zip is now only hidden, and its save stays
+
+## 1.0.12
+
+### Improvements
+
+- `mtp.log` says what the computer deletes and renames over MTP
+- In Spanish, merge is "unir", instead of "juntar"
+
+### Fixes
+
+- Over MTP, a computer that remembered the files of an earlier connection could delete, rename or write over a different file or folder
 
 ## 1.0.11
 
