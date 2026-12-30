@@ -96,6 +96,9 @@ MSYS_NO_PATHCONV=1 docker run --rm $opts -e SAN="$san" -v "$src:/src" -w /src de
   /tmp/memwatch_test
   # the pipe of a file arriving over MTP: read slowly, with a limit, while the install is behind
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -pthread -Isource -o /tmp/mtp_pipe_test tests/mtp_pipe_test.cpp && /tmp/mtp_pipe_test
+  # the connections to the library over the USB cable, with a pretend one: bytes lost, a slow reader
+  g++ -std=c++23 -Wall -Wextra -O1 $SAN -pthread -Itests/shim -Isource -Icompat -o /tmp/cable_test tests/cable_test.cpp source/cable.cpp
+  /tmp/cable_test
   # the check of the SD card, against fake cards made up here
   g++ -std=c++20 -Wall -Wextra -O2 -Isource -o /tmp/sdcheck_test tests/sdcheck_test.cpp source/sdcheck.cpp
   /tmp/sdcheck_test

@@ -242,6 +242,8 @@ add_executable(nxdock
     source/mtp_proto.cpp
     source/mtp_storage.cpp
     source/mtp_usb.cpp
+    source/cable.cpp
+    source/cable_usb.cpp
     source/usb_disks.cpp
     source/usb_tinfoil.cpp
     source/errors.cpp
