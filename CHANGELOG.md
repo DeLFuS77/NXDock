@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.0.12
+
+### Improvements
+
+- `mtp.log` says what the computer deletes and renames over MTP
+- In Spanish, merge is "unir", instead of "juntar"
 
 ### Fixes
 
