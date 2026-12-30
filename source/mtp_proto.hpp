@@ -214,6 +214,10 @@ private:
     bool PropValue(uint32_t handle, uint32_t prop);
     bool SetPropValue(uint32_t handle, uint32_t prop);
     bool PropList(uint32_t handle, uint32_t format, uint32_t prop, uint32_t group, uint32_t depth);
+    // what is needed of an object to tell a property, or all of them. Whether it is a file or a folder
+    // is known since it was listed: Windows asks it of every object after the first delete of a
+    // session, and looking at each one may be slow (the zip of a save is made to know its size)
+    bool Look(Storage& s, const Object& o, uint32_t prop, Entry& e);
     void PutProp(Writer& w, const Storage& s, const Object& o, const Entry& e, uint16_t prop);
 
     Transport& m_usb;

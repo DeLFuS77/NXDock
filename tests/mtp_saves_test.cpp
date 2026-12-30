@@ -28,6 +28,7 @@ using Key = std::tuple<u64, int, int>; // the game, the user, the kind
 std::map<Key, std::string> g_saves;    // what each save holds
 std::vector<std::string> g_before;     // the saves kept before a restore, in order
 bool g_restore_fails = false;
+int g_zips = 0; // zips made of a save
 
 FsSaveDataInfo SaveOf(u64 app, unsigned char user) {
     FsSaveDataInfo i{};
@@ -59,6 +60,7 @@ std::vector<Vault::User> Vault::Users(bool) {
     return out;
 }
 bool SaveZipTo(const unsigned char uid[16], unsigned long long app_id, int kind, const std::string& zip_path) {
+    g_zips++;
     ::Write(zip_path, g_saves.at({app_id, uid[0], kind}));
     return true;
 }
@@ -119,6 +121,7 @@ void Fresh() {
     g_saves = {{{kGame, 7, 0}, "ana now"}, {{kGame, 8, 0}, "bob now"}, {{kOther, 1, 0}, "lee one"}, {{kOther, 2, 0}, "lee two"}};
     g_before.clear();
     g_restore_fails = false;
+    g_zips = 0;
     g_console.running = 0;
 }
 const std::string& Ana() { return g_saves.at({kGame, 7, 0}); }
@@ -187,6 +190,42 @@ int main(int argc, char** argv) {
         CHECK(pc.Send(kAna, "straight") && pc.code == RespOk);
         CHECK(Ana() == "straight" && g_before == std::vector<std::string>{"ana now"} && RestAsItWas());
         CHECK(pc.Shown() == kBoth);
+    }
+
+    // Windows asks for the format of every object of the storage after the first delete of a session
+    // (R-YaTian/libhaze#4): a zip is made to tell its size or to be read, never to tell what it is,
+    // so replacing one does not wait for the zips of all the saves
+    {
+        const auto storages = start();
+        Computer pc(storages);
+        const auto walk = [&] {
+            size_t files = 0;
+            for (const uint32_t folder : {pc.game, pc.other}) {
+                const auto list = Ask(pc.r, pc.cable, OpGetObjectHandles, {pc.id, 0, folder});
+                Reader rd(list.data.data(), list.data.size());
+                uint32_t n = 0, h = 0;
+                rd.U32(n);
+                for (uint32_t i = 0; i < n && rd.U32(h); i++) {
+                    files++;
+                    const auto value = Ask(pc.r, pc.cable, OpGetObjectPropValue, {h, PropObjectFormat});
+                    CHECK(value.code == RespOk && value.data == (std::vector<uint8_t>{0x00, 0x30})); // a file
+                    const auto props = Ask(pc.r, pc.cable, OpGetObjectPropList, {h, 0, PropObjectFormat, 0, 0});
+                    CHECK(props.code == RespOk && props.data.size() == 4 + 4 + 2 + 2 + 2 && props.data[0] == 1 && props.data[12] == 0x00 && props.data[13] == 0x30);
+                    Ask(pc.r, pc.cable, OpGetObjectPropList, {h, 0, 0, 8, 0});
+                }
+                const auto folder_is = Ask(pc.r, pc.cable, OpGetObjectPropValue, {folder, PropObjectFormat});
+                CHECK(folder_is.code == RespOk && folder_is.data == (std::vector<uint8_t>{0x01, 0x30}));
+            }
+            return files;
+        };
+        CHECK(walk() == 4 && g_zips == 0);
+        CHECK(pc.Shown() == kBoth && g_zips == 2); // the folder of a game opened: the two in it, for their sizes
+        CHECK(pc.Delete(pc.HandleOf(kAna)) == RespOk);
+        CHECK(walk() == 3);
+        CHECK(pc.Send(kAna, "ana of the zip") && pc.code == RespOk);
+        CHECK(Ana() == "ana of the zip" && RestAsItWas());
+        CHECK(g_zips == 2);
+        CHECK(pc.Shown() == kBoth && g_zips == 3); // only the one restored is made again
     }
 
     // only deleted: the save stays as it was, and its zip is there again for the next connection

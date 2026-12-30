@@ -779,13 +779,19 @@ void Responder::PutProp(Writer& w, const Storage& s, const Object& o, const Entr
     }
 }
 
+bool Responder::Look(Storage& s, const Object& o, uint32_t prop, Entry& e) {
+    if (prop != PropObjectFormat) return s.Stat(o.path, e);
+    e.dir = o.dir;
+    return true;
+}
+
 bool Responder::PropValue(uint32_t handle, uint32_t prop) {
     Object o;
     Storage* s = Lookup(handle, o);
     if (!s) return Respond(RespInvalidObjectHandle);
     if (std::find(kProps.begin(), kProps.end(), uint16_t(prop)) == kProps.end()) return Respond(RespInvalidObjectPropCode);
     Entry e;
-    if (!s->Stat(o.path, e)) return Respond(RespInvalidObjectHandle);
+    if (!Look(*s, o, prop, e)) return Respond(RespInvalidObjectHandle);
     Writer w;
     PutProp(w, *s, o, e, uint16_t(prop));
     return SendData(w.Bytes()) && Respond(RespOk);
@@ -851,7 +857,7 @@ bool Responder::PropList(uint32_t handle, uint32_t format, uint32_t prop, uint32
         Object o;
         Entry e;
         Storage* s = Lookup(h, o);
-        if (!s || !s->Stat(o.path, e)) continue;
+        if (!s || !Look(*s, o, prop, e)) continue;
         for (const auto p : kProps) {
             if (prop != 0xFFFFFFFF && prop != p) continue;
             body.U32(h);

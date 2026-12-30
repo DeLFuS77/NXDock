@@ -356,8 +356,10 @@ public:
         }
         const auto it = m_games.find(dir);
         if (it == m_games.end()) return false;
-        for (auto& s : it->second) {
-            if (!s.gone && Make(s)) out.push_back({s.name, false, s.size, 0});
+        // the zips are made when their size is asked (Stat), not to name them: a computer may list
+        // the folders of all the games
+        for (const auto& s : it->second) {
+            if (!s.gone && !s.failed) out.push_back({s.name, false, s.size, 0});
         }
         return true;
     }
