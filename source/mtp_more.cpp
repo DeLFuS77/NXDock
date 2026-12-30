@@ -29,6 +29,7 @@
 #include <dirent.h>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -336,7 +337,10 @@ private:
 // card the first time the computer asks for its size, and taken away when MTP stops. A zip with
 // the name of one of them dropped on its game restores it (18), as the vault restores a copy of
 // the SD card: the save it replaces goes to the SD card first, and back if the restore fails half
-// way. Only over a save that is there, never while its game runs; nothing is deleted or renamed.
+// way. Only over a save that is there, never while its game runs. Nothing is renamed, and no save is
+// ever deleted: a zip the computer deletes is only left out of the list, as Replace in a file
+// explorer may delete the one there before it sends the other. It is back once one is dropped in
+// its place, or with the next connection.
 class SavesStorage final : public Refuse {
 public:
     explicit SavesStorage(std::string description) : m_description(std::move(description)) {}
@@ -353,7 +357,7 @@ public:
         const auto it = m_games.find(dir);
         if (it == m_games.end()) return false;
         for (auto& s : it->second) {
-            if (Make(s)) out.push_back({s.name, false, s.size, 0});
+            if (!s.gone && Make(s)) out.push_back({s.name, false, s.size, 0});
         }
         return true;
     }
@@ -369,7 +373,7 @@ public:
         const auto it = m_games.find(path.substr(0, slash));
         if (it == m_games.end()) return false;
         for (auto& s : it->second) {
-            if (s.name == path.substr(slash + 1) && Make(s)) {
+            if (!s.gone && s.name == path.substr(slash + 1) && Make(s)) {
                 out = {s.name, false, s.size, 0};
                 return true;
             }
@@ -393,21 +397,9 @@ public:
             Note("saves: %s refused: only a zip on the folder of a game restores", path.c_str());
             return nullptr;
         }
-        Read();
         Save target;
-        int found = 0;
-        {
-            std::lock_guard lock(m_mutex);
-            const auto it = m_games.find(game);
-            if (it != m_games.end()) {
-                for (const auto& sv : it->second) {
-                    if (sv.name == file) {
-                        target = sv;
-                        found++;
-                    }
-                }
-            }
-        }
+        // whatever comes of it, the save is there and so is its zip
+        const int found = Find(game, file, target, false);
         if (found != 1) {
             // a save is never made: only one that is there, of a user whose name says which
             Note("saves: %s refused: %s", path.c_str(), found ? "two saves have that name" : "the game has no save with that name");
@@ -426,6 +418,33 @@ public:
         Note("saves: receiving %s (%llu bytes)", path.c_str(), (unsigned long long)size);
         return std::make_unique<RestoreSink>(std::move(inner), target, path, this);
     }
+    // only the zip of one save, and only out of the list: the save and its copies are not touched
+    bool Remove(const std::string& path, bool dir) override {
+        std::string game, file;
+        if (dir || !mtp::SaveDrop(path, game, file)) {
+            MtpNoteChange("saves: " + path + " refused: only a zip can be deleted");
+            return false;
+        }
+        Save target;
+        if (Find(game, file, target) != 1) {
+            MtpNoteChange("saves: " + path + " refused: not deleted, it is not the zip of one save");
+            return false;
+        }
+        if (GameRunning(target.app)) {
+            // the one sent next would not be restored: told now, with the zip still there
+            MtpNoteChange("saves: " + path + " refused: not deleted, " + Hex16(target.app) + " is running");
+            return false;
+        }
+        Find(game, file, target, true);
+        MtpNoteChange("saves: " + path + " left out of the list: the computer deleted it, its save was not touched");
+        return true;
+    }
+    void NewConnection() override {
+        std::lock_guard lock(m_mutex);
+        for (auto& [game, saves] : m_games) {
+            for (auto& s : saves) s.gone = false;
+        }
+    }
 
 private:
     struct Save {
@@ -435,7 +454,24 @@ private:
         int kind = 0;
         uint64_t size = 0;
         bool made = false, failed = false;
+        bool gone = false; // the computer deleted its zip: not listed for now, nothing else
     };
+    // The saves whose zip has this name in the folder of a game: how many, and the last one in
+    // `out`. With `gone`, their zips are left out of the list or put back.
+    int Find(const std::string& game, const std::string& file, Save& out, std::optional<bool> gone = {}) {
+        Read();
+        std::lock_guard lock(m_mutex);
+        const auto it = m_games.find(game);
+        if (it == m_games.end()) return 0;
+        int found = 0;
+        for (auto& s : it->second) {
+            if (s.name != file) continue;
+            if (gone) s.gone = *gone;
+            out = s;
+            found++;
+        }
+        return found;
+    }
     void Read() {
         std::lock_guard lock(m_mutex);
         if (m_read) return;

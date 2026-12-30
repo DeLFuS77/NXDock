@@ -64,6 +64,8 @@ struct Storage {
     virtual bool ReadOnly() const { return false; }
     // not shown to the computer for now (the internal memory until it is allowed)
     virtual bool Hidden() const { return false; }
+    // a computer has just connected: what was kept for the connection before is let go
+    virtual void NewConnection() {}
     virtual void Space(uint64_t& total, uint64_t& free) = 0;
     virtual bool List(const std::string& dir, std::vector<Entry>& out) = 0;
     virtual bool Stat(const std::string& path, Entry& out) = 0;
@@ -157,6 +159,7 @@ private:
 // Stop. Storages are given with their ids (0x00010001, 0x00020001…).
 class Responder {
 public:
+    // one for each connection: every storage is told of the new one here
     Responder(Transport& usb, std::vector<std::shared_ptr<Storage>> storages, std::string device_name, Handles& handles);
     // Serves until the transport fails; returns then.
     void Run();

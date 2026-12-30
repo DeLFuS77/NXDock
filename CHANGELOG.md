@@ -5,6 +5,7 @@
 ### Fixes
 
 - Over MTP, a computer that remembered the files of an earlier connection could delete, rename or write over a different file or folder
+- Over MTP, replacing the zip of a save restored nothing if the computer deleted the old one first; a deleted zip is now only hidden, and its save stays
 
 ## 1.0.11
 

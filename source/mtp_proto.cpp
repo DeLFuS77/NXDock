@@ -168,7 +168,9 @@ bool Reader::Str(std::string& out) {
 }
 
 Responder::Responder(Transport& usb, std::vector<std::shared_ptr<Storage>> storages, std::string device_name, Handles& handles)
-    : m_usb(usb), m_storages(std::move(storages)), m_name(std::move(device_name)), m_handles(handles) {}
+    : m_usb(usb), m_storages(std::move(storages)), m_name(std::move(device_name)), m_handles(handles) {
+    for (const auto& s : m_storages) s->NewConnection();
+}
 
 void Responder::PutBack(const uint8_t* p, size_t n) {
     if (m_left_pos >= n) {
