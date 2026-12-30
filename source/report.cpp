@@ -339,7 +339,8 @@ std::string SavePaths(const std::string& body) {
         end = body.rfind(" (");
         if (end != std::string::npos && end < from) end = std::string::npos;
     } else {
-        for (const char* m : {" refused:", " did not arrive whole", " not restored:", " restored over ", " could not be restored"}) {
+        for (const char* m : {" refused:", " did not arrive whole", " not restored:", " restored over ", " could not be restored",
+                              " left out of the list"}) {
             const size_t p = body.find(m, from);
             if (p != std::string::npos && (end == std::string::npos || p < end)) end = p;
         }

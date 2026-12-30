@@ -271,8 +271,8 @@ public:
         if (g_pipe && (g_path == from || g_path == to || g_path.rfind(from + "/", 0) == 0)) return false;
         return m_files.Rename(from, to);
     }
-    // a new session with a computer: it starts with the folder empty
-    void ClearSession() {
+    // it starts with the folder empty
+    void NewConnection() override {
         std::lock_guard lock(g_mutex);
         m_files.Clear();
     }
@@ -408,11 +408,9 @@ bool MtpStart(std::function<bool(InstallJob)> enqueue, std::function<bool()> que
     }
     g_usb = &usb;
     const More& m = TrM();
-    auto install_sd = std::make_shared<InstallStorage>(m.mtp_install_sd, false);
-    auto install_nand = std::make_shared<InstallStorage>(m.mtp_install_nand, true);
     std::vector<std::shared_ptr<mtp::Storage>> storages = {
-        install_sd,
-        install_nand,
+        std::make_shared<InstallStorage>(m.mtp_install_sd, false),
+        std::make_shared<InstallStorage>(m.mtp_install_nand, true),
         // a file over 4 GB on a FAT32 card is kept in parts, as the file list copies it (19)
         std::make_shared<mtp::FolderStorage>("sdmc:/", m.mtp_sd_card,
                                              [](const std::string& path, uint64_t size) { return fileops::OpenOut(path, size, true); },
@@ -426,13 +424,11 @@ bool MtpStart(std::function<bool(InstallJob)> enqueue, std::function<bool()> que
         std::lock_guard lock(g_mutex);
         g_view.running = true;
     }
-    g_thread = std::thread([storages, install_sd, install_nand] {
+    g_thread = std::thread([storages] {
         // one for the whole run of NXDock, also when MTP is stopped and started again
         static mtp::Handles handles{uint32_t(randomGet64())};
         // a new session each time a computer connects, until stopped
         while (g_running && g_usb->WaitConnected()) {
-            install_sd->ClearSession();
-            install_nand->ClearSession();
             mtp::Responder responder(*g_usb, storages, "NXDock", handles);
             responder.Run();
             MtpNotesEnd();

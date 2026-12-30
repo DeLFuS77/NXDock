@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Over MTP, replacing the zip of a save restored nothing if the computer deleted the old one first; a deleted zip is now only hidden, and its save stays
+
 ## 1.0.12
 
 ### Improvements

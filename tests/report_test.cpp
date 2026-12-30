@@ -211,6 +211,12 @@ int main(int argc, char** argv) {
               "[   40.00] [NXDock] MTP: saves: <game> [0100A1B2C3D40000]/<file> refused: 0100A1B2C3D40000 is running");
         CHECK(RedactLine("2026-11-26 10:00:00 saves: receiving Mossy Caverns DX/Slot (2).zip (40960 bytes)") ==
               "2026-11-26 10:00:00 saves: receiving <game>/<file> (40960 bytes)");
+        CHECK(RedactLine("2026-12-30 10:00:00 saves: Mossy Caverns DX/Slot (2).zip left out of the list: the computer deleted it, its save was not touched") ==
+              "2026-12-30 10:00:00 saves: <game>/<file> left out of the list: the computer deleted it, its save was not touched");
+        CHECK(RedactLine("2026-12-30 10:00:00 saves: Pocket Lighthouse/Player 1.zip refused: not deleted, 0100A1B2C3D40000 is running") ==
+              "2026-12-30 10:00:00 saves: <game>/<file> refused: not deleted, 0100A1B2C3D40000 is running");
+        CHECK(RedactLine("2026-12-30 10:00:00 saves: Pocket Lighthouse refused: only a zip can be deleted") ==
+              "2026-12-30 10:00:00 saves: <file> refused: only a zip can be deleted");
         // what the computer deleted and renamed over MTP: the whole path, also with a comma or a dot in its names
         CHECK(same("2026-12-29 10:00:00 deleted the folder sdmc:/Nintendo") && same("2026-12-29 10:00:00 and 12 more deleted or renamed"));
         CHECK(same("[   40.00] [NXDock] MTP: could not delete the folder sdmc:/Nintendo/Contents/registered"));
