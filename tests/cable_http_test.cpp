@@ -227,6 +227,11 @@ int main() {
         r = http::Receive("http://cable/missing", "key", 1 << 20, write);
         CHECK(r.status == 404 && r.error == "HTTP 404" && got.empty());
 
+        // cancelled while nothing moves
+        const auto began = Clock::now();
+        r = http::Receive("http://cable/never", "key", 1 << 20, write, [&](uint64_t) { return Clock::now() - began < 200ms; });
+        CHECK(!r.error.empty() && Clock::now() - began < 2s);
+
         // a game, by several connections at once, with answers cut half way and asked again
         library.cuts = 3;
         HttpSource::Options options;

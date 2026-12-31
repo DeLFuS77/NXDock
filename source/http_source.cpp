@@ -172,7 +172,7 @@ void HttpSource::SignalCancel() {
 }
 
 Result HttpSource::Open() {
-    if (!m_direct) {
+    if (!m_direct && !cable::Over(m_url)) {
         m_direct = NewHandle(m_url, m_key);
         R_UNLESS(m_direct, Result_OutOfMemory);
     }
@@ -316,7 +316,8 @@ HttpSource::PiecePtr HttpSource::NextQueued() {
 }
 
 void HttpSource::Worker() {
-    CURL* curl = NewHandle(m_url, m_key);
+    const bool cabled = cable::Over(m_url); // no curl then
+    CURL* curl = cabled ? nullptr : NewHandle(m_url, m_key);
     std::unique_lock lock(m_mutex);
     while (!m_quit) {
         PiecePtr piece = NextQueued();
@@ -327,7 +328,7 @@ void HttpSource::Worker() {
         piece->state = Piece::State::Fetching;
         const s64 off = m_hint_off + piece->index * s64(m_opt.piece);
         lock.unlock();
-        Result rc = curl ? Result(0) : Result(Result_OutOfMemory);
+        Result rc = curl || cabled ? Result(0) : Result(Result_OutOfMemory);
         if (R_SUCCEEDED(rc)) {
             piece->data.reset(new (std::nothrow) unsigned char[piece->want]);
             if (!piece->data) rc = Result_OutOfMemory;
@@ -387,7 +388,7 @@ void HttpSource::Schedule(s64 first) {
 }
 
 Result HttpSource::ReadDirect(void* buf, s64 off, s64 size) {
-    if (!m_direct) {
+    if (!m_direct && !cable::Over(m_url)) {
         m_direct = NewHandle(m_url, m_key);
         R_UNLESS(m_direct, Result_OutOfMemory);
     }

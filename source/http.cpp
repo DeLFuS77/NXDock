@@ -263,6 +263,7 @@ Response Send(const std::string& method, const std::string& url, const std::stri
             return n == CURL_READFUNC_ABORT ? -1L : long(n);
         };
         q.body = [&s](char* data, size_t n) { return OnWrite(data, 1, n, &s) == n; };
+        q.stop = [&] { return progress && !progress(s.done); }; // also while nothing moves
         const auto answer = cable::Ask(q);
         r.error = answer.error;
         if (r.error.empty()) r.status = answer.status;
@@ -311,6 +312,7 @@ Response Receive(const std::string& url, const std::string& key, uint64_t max_by
             OnHeader(data, 1, n, &r);
         };
         q.body = [&s, &status](char* data, size_t n) { return status < 400 && OnWrite(data, 1, n, &s) == n; };
+        q.stop = [&] { return progress && !progress(s.done); }; // also while nothing moves
         const auto answer = cable::Ask(q);
         r.error = answer.error;
         if (r.error.empty() || answer.status >= 400) r.status = answer.status;
