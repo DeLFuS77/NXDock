@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### New
+
+- The names of the dumps can be chosen, in the question of each dump and in Settings: with the version the game shows, without the ID, or your own. The installed games over MTP take them too
+
 ### Fixes
 
 - An NSZ or XCZ whose game starts with very small parts installs, instead of failing with a table that is not valid

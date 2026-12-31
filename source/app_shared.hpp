@@ -154,6 +154,7 @@ inline bool AskText(const char* guide, const std::string& initial, bool secret, 
 enum SettingRow {
     kRowLibrary, kRowForget, kRowShare, kRowUpdates, kRowVersionsList, kRowSpeed,
     kRowDest, kRowPick, kRowScreen, kRowSigpatch, kRowModified, kRowHosts, // Nintendo blocked (6A of 01/12)
+    kRowDumpName, // how the dumps are named
     kRowSaveCopy, kRowSaveAuto, // a group of their own (S1 A of 14/11)
     kRowFinish, kRowBattery, kRowNotifyDone,
     kRowLanguage, kRowTheme, kRowStyle, kRowSounds, kRowAnim, kRowFocusView, kRowTouchRumble,

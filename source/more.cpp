@@ -183,6 +183,7 @@ void App::OpenMoreScreen(MoreScreen screen) {
             if (!m_space->Snapshot().scanned && !m_space->Busy()) m_space->StartScan();
             Space* space = m_space.get();
             MtpSetInstalled([space] { return space->Snapshot().apps; });
+            MtpSetDumpName(m_ui.dump_name);
             UsbDisksStart();
             const bool ok = MtpStart([this](InstallJob job) { return m_queue && m_queue->Add(std::move(job)); },
                                      [this] { return m_queue && m_queue->Busy(); }, m_ui.mtp_units);

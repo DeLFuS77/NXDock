@@ -206,6 +206,8 @@ add_executable(nxdock
     source/more.cpp
     source/more_vault.cpp
     source/more_space.cpp
+    source/dump_name.cpp
+    source/app_dump_name.cpp
     source/more_console.cpp
     source/more_shop.cpp
     source/more_mods.cpp

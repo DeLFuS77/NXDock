@@ -45,6 +45,12 @@ struct InstalledNsp {
 };
 std::shared_ptr<InstalledNsp> OpenInstalledNsp(unsigned long long id, unsigned version, unsigned char type, bool nand);
 
+// Where a content is.
+enum class ContentPlace { Sd, Internal, Card };
+// The version of an installed game or update as it shows it (1.2.0), read from its control data;
+// empty when it cannot be read. For the names of the dumps.
+std::string ShownVersion(unsigned long long id, unsigned version, unsigned char type, ContentPlace where);
+
 // The game card (14A of the visual test of groups 3 and 4): whether one is in, what it holds (its
 // game, and the update and DLC it brings, with their sizes) and its name; and its secure
 // partition as an NSP made as it is read, to install from it. Null without a card.

@@ -1453,6 +1453,42 @@ bool GameCardInserted() {
     return in;
 }
 
+std::string ShownVersion(unsigned long long id, unsigned version, unsigned char type, ContentPlace where) {
+    std::string out;
+    if (R_FAILED(ncmInitialize())) return out;
+    ON_SCOPE_EXIT(ncmExit());
+    Store store(where == ContentPlace::Card ? NcmStorageId_GameCard : where == ContentPlace::Internal ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard);
+    if (!store.ok) return out;
+    NcmContentMetaKey k{};
+    k.id = id;
+    k.version = version;
+    k.type = type;
+    k.install_type = NcmContentInstallType_Full;
+    NcmContentId control{};
+    char path[FS_MAX_PATH] = {};
+    Result rc = ncmContentMetaDatabaseGetContentIdByType(&store.db, &control, &k, NcmContentType_Control);
+    if (R_SUCCEEDED(rc)) rc = ncmContentStorageGetPath(&store.cs, path, sizeof(path), &control);
+    FsFileSystem fs;
+    // the control data of an update has the ID of its game
+    if (R_SUCCEEDED(rc)) rc = fsOpenFileSystemWithId(&fs, AppOf(id), FsFileSystemType_ContentControl, path, FsContentAttributes_All);
+    if (R_FAILED(rc)) {
+        log_write("[NXDock] %016llX v%u: its version not read, 0x%X\n", id, version, rc);
+        return out;
+    }
+    ON_SCOPE_EXIT(fsFsClose(&fs));
+    char name[FS_MAX_PATH] = "/control.nacp";
+    FsFile file;
+    if (R_SUCCEEDED(rc = fsFsOpenFile(&fs, name, FsOpenMode_Read, &file))) {
+        char text[sizeof(NacpStruct::display_version) + 1] = {};
+        u64 got = 0;
+        rc = fsFileRead(&file, offsetof(NacpStruct, display_version), text, sizeof(text) - 1, FsReadOption_None, &got);
+        if (R_SUCCEEDED(rc) && got == sizeof(text) - 1) out = text;
+        fsFileClose(&file);
+    }
+    if (R_FAILED(rc)) log_write("[NXDock] %016llX v%u: its version not read, 0x%X\n", id, version, rc);
+    return out;
+}
+
 unsigned GameCardHandle() {
     unsigned value = 0;
     FsDeviceOperator op;

@@ -166,7 +166,8 @@ void App::DrawDialog(NVGcontext* vg) {
                 nvgFillColor(vg, t.line);
                 nvgFill(vg);
             }
-            const float rw = ui::TextWidth(vg, 15, l.right.c_str());
+            if (l.key_y) ui::Symbol(vg, t, x + pad + iw - 30, ly, 24, ui::glyph::Y, t.muted, HidNpadButton_Y);
+            const float rw = l.key_y ? 30.f : ui::TextWidth(vg, 15, l.right.c_str());
             float tx = x + pad + 16;
             if (l.mark) {
                 // a filled tick, or a warning triangle in amber
@@ -434,6 +435,14 @@ void App::UpdateDialog(u64 down, u64 held) {
         return;
     }
     if (ToolDialogInput(down, held)) return;
+    if (DumpNamed()) {
+        // the row of the name: Y, or A on it; left and right go back to the buttons
+        if ((down & HidNpadButton_Y) || ((down & HidNpadButton_A) && m_dialog.tick_focus == 2)) {
+            OpenDumpNames();
+            return;
+        }
+        if (Repeat(down, held, HidNpadButton_AnyLeft) || Repeat(down, held, HidNpadButton_AnyRight)) m_dialog.tick_focus = -1;
+    }
     if (m_dialog.kind == DialogKind::ConsoleRemove && (down & HidNpadButton_Y) && ConsoleRemoveTakesGame()) {
         m_dialog.keep_saves = !m_dialog.keep_saves; // the box of the saves (3A)
         return;
@@ -523,6 +532,10 @@ void App::UpdateDialog(u64 down, u64 held) {
     }
     const bool declined = (down & HidNpadButton_B) || ((down & HidNpadButton_A) && m_dialog.focus == 0);
     if (declined) {
+        if (m_dialog.kind == DialogKind::DumpNames) {
+            CloseDumpNames(); // as it was; back to the dump, if one was asked
+            return;
+        }
         if (m_dialog.kind == DialogKind::Resume) {
             // decided later: the journal stays, and it is asked again the next time NXDock opens
             m_resume.reset();
@@ -561,6 +574,10 @@ void App::UpdateDialog(u64 down, u64 held) {
     }
     if (down & HidNpadButton_A) {
         const DialogKind before = m_dialog.kind;
+        if (before == DialogKind::DumpNames) {
+            ConfirmDumpNames(); // it stays when what was typed is not taken
+            return;
+        }
         if (m_dialog.focus == 1 && !info) {
             ConfirmDialog();
         }

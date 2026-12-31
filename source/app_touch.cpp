@@ -680,7 +680,9 @@ bool App::Tap(float x, float y, u64& down) {
                     break;
                 }
                 if (m_dialog.kind == DialogKind::SpaceDump || m_dialog.kind == DialogKind::SpaceCard) {
-                    m_dump_dest = it->index; // where the dump goes (11A of 01/12)
+                    // where the dump goes (11A of 01/12); the last row, how it is named
+                    if (it->index >= int(DumpDests().size())) down |= HidNpadButton_Y;
+                    else m_dump_dest = it->index, m_dialog.tick_focus = -1;
                     break;
                 }
                 if (m_dialog.entry == it->index) {

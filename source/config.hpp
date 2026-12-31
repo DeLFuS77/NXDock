@@ -2,6 +2,8 @@
 // Copyright (C) 2026 DeLFuS77
 #pragma once
 
+#include "dump_name.hpp"
+
 #include <string>
 
 namespace nxdock {
@@ -72,6 +74,7 @@ struct UiPrefs {
     int save_auto_days = 0;           // copies of the saves every so many days, at start; 0 off (9A)
     long long save_auto_last = 0;     // when they were last made
     bool text_wrap = false;           // the text viewer of the explorer wraps long lines (20A)
+    std::string dump_name = kDumpNames[0]; // how the dumps are named (dump_name.hpp)
 
     static UiPrefs Load();
     bool Save() const;

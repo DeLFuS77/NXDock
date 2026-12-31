@@ -549,6 +549,20 @@ private:
     Space::DumpTo DumpTarget();
     int m_dump_dest = 0;
     bool m_dump_nsz = false;
+    // how the dumps are named (app_dump_name.cpp): what is asked to dump, the window to choose the
+    // name, and the question it goes back to
+    bool DumpAsked() const; // the question of a dump is open
+    bool DumpNamed() const; // and it takes the name chosen
+    void ReadDumpOf();
+    void ReadDumpText();
+    std::string DumpFileName() const;
+    std::string DumpNameExample() const;
+    void OpenDumpNames();
+    void CloseDumpNames();
+    void ConfirmDumpNames();
+    DumpNameOf m_dump_of;
+    ContentPlace m_dump_where = ContentPlace::Sd;
+    bool m_dump_text_read = false;
     // shops of the kind of Tinfoil and Ownfoil (9A, more_shop.cpp)
     bool EditShop(ShopConfig& shop, bool fresh);
     void FollowShop();
@@ -849,6 +863,7 @@ public:
         bool focus = false; // the row in focus (the versions of a game, 20A)
         int hit = -1;       // a row that answers to touch
         int tick = -1;      // a box to tick before it: 0 off, 1 on (15A of groups 3 and 4)
+        bool key_y = false; // Y does the same: its button at the end of the row
     };
 private:
     struct DialogContent {
@@ -872,6 +887,7 @@ private:
     Fill DialogConsoleText(DialogContent& dc);
     Fill DialogMoreText(DialogContent& dc);
     Fill DialogAppText(DialogContent& dc);
+    void DumpNamesText(DialogContent& dc);
     void UpdateDialog(u64 down, u64 held);
     void ConfirmDialog();
     // A third button some questions have between Cancel and the action (-1 none), and its use.
@@ -1220,7 +1236,7 @@ private:
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete, CopiesDelete, ModOver, ModOffBoth,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
                             Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove, CompressExperimental,
-                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair, HideHbl };
+                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair, HideHbl, DumpNames };
     struct Dialog {
         DialogKind kind = DialogKind::None;
         int focus = 0;                  // 0: Cancel (or Close), 1: the action
@@ -1241,7 +1257,7 @@ private:
         bool keep_saves = true;          // ConsoleRemove: the saves are copied first (3A); set from m_ui.save_copy
         bool remove_extra = false;       // ConsoleRemove: its mods and its tickets go too (7A)
         // the boxes to tick, reached with up and down too: the one in focus (0 the first, 1 the
-        // second), -1 the buttons; which boxes there are, as last drawn
+        // second), -1 the buttons; which boxes there are, as last drawn. 2: the name of a dump
         int tick_focus = -1;
         bool has_tick = false, has_tick2 = false;
         int extra_mods = 0;              // ConsoleRemove: the folders of mods found
@@ -1252,6 +1268,7 @@ private:
         int region = 0;                  // GameLanguage: 0 as the console, 1.. jpn usa eur aus chn kor twn
         bool personal = false;           // SpaceDump: its only ticket is personal, made for this console
     };
+    Dialog m_dump_back; // the question of a dump, under the window of the names
     // "Send to console" and the inventory (only when the user said yes)
     std::unique_ptr<Push> m_push;
     std::vector<PushItem> m_pushed;     // arrived, not asked about yet
