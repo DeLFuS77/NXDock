@@ -386,6 +386,25 @@ int main(int argc, char** argv) {
         v[0].size = 0x2000;
         Check(R_SUCCEEDED(ncz::PrepareSections(NCZ_SECTION2_MAGIC, v)) && v[0].offset == 0x4000 && v[0].size == 0x1000,
               "a first section in the header starts where the header ends");
+        // small sections at the start of the NCA, wholly inside the copied header
+        for (const u64 magic : {NCZ_SECTION_MAGIC, NCZ_SECTION2_MAGIC}) {
+            const auto at = [&](u64 offset, u64 size) {
+                auto small = s;
+                small.offset = offset;
+                small.size = size;
+                return small;
+            };
+            v = {at(0xC00, 0x1000), at(0x1C00, 0x2400), at(0x4000, 0x1000)};
+            Check(R_SUCCEEDED(ncz::PrepareSections(magic, v)) && v.size() == 1 && v[0].offset == 0x4000 && v[0].size == 0x1000,
+                  "the sections wholly inside the header are left out");
+            v = {at(0xC00, 0x1000), at(0x1C00, 0x4000)};
+            Check(R_SUCCEEDED(ncz::PrepareSections(magic, v)) && v.size() == 1 && v[0].offset == 0x4000 && v[0].size == 0x1C00,
+                  "a section inside the header, then one across its end");
+            v = {at(0xC00, 0x1000)};
+            Check(ncz::PrepareSections(magic, v) == Result_NczBadTable, "only sections inside the header are refused");
+            v = {at(0x3000, ~0ULL), at(0x4000, 0x1000)};
+            Check(magic == NCZ_SECTION_MAGIC || ncz::PrepareSections(magic, v) == Result_NczBadTable, "a size past the end is refused");
+        }
         const u64 sect4 = 0x34544345535A434EULL; // NCZSECT4
         Check(ncz::IsUnknownSectionMagic(sect4) && !ncz::IsUnknownSectionMagic(NCZ_SECTION_MAGIC) && !ncz::IsUnknownSectionMagic(NCZ_SECTION3_MAGIC) &&
                   !ncz::IsUnknownSectionMagic(0x4B434F4C42345A43ULL), "a later section format is told apart");

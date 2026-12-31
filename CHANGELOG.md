@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- An NSZ or XCZ whose game starts with very small parts installs, instead of failing with a table that is not valid
+
 ## 1.0.13
 
 ### Improvements
