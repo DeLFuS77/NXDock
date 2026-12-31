@@ -3,6 +3,7 @@
 #include "tls_pin.hpp"
 #include "http_source.hpp"
 #include "http.hpp"
+#include "cable_http.hpp"
 #include "log.hpp"
 
 #include <curl/curl.h>
@@ -213,14 +214,33 @@ Result HttpSource::FetchOnce(void* handle, unsigned char* dst, s64 off, size_t s
     };
     char range[64];
     std::snprintf(range, sizeof(range), "%lld-%lld", (long long)off, (long long)(off + s64(size) - 1));
-    curl_easy_setopt(curl, CURLOPT_RANGE, range);
-    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &t);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &t);
-    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &t);
-    const CURLcode res = curl_easy_perform(curl);
-    got = t.got;
     long status = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    bool whole = false;
+    std::string why;
+    if (cable::Over(m_url)) {
+        cable::Request q;
+        q.url = m_url;
+        if (!m_key.empty()) http::SplitKey(m_key, q.user, q.pass);
+        q.headers = {std::string("Range: bytes=") + range};
+        q.header = [&t](char* data, size_t n) { OnHeader(data, 1, n, &t); };
+        q.body = [&t](char* data, size_t n) { return OnBody(data, 1, n, &t) == n; };
+        q.stop = t.stop;
+        q.silent_ms = 8000;
+        const auto answer = cable::Ask(q);
+        status = answer.status;
+        whole = answer.error.empty();
+        why = answer.error;
+    } else {
+        curl_easy_setopt(curl, CURLOPT_RANGE, range);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &t);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &t);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &t);
+        const CURLcode res = curl_easy_perform(curl);
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+        whole = res == CURLE_OK;
+        why = curl_easy_strerror(res);
+    }
+    got = t.got;
 
     if (t.total > 0) {
         if (m_size < 0) {
@@ -240,10 +260,10 @@ Result HttpSource::FetchOnce(void* handle, unsigned char* dst, s64 off, size_t s
     if (status == 416) {
         R_THROW(Result_ServerChanged);
     }
-    if (res == CURLE_OK && (status == 206 || status == 200) && got == size) {
+    if (whole && (status == 206 || status == 200) && got == size) {
         R_SUCCEED();
     }
-    log_write("[http] %s at %lld: got %zu of %zu, status %ld; again\n", curl_easy_strerror(res), (long long)off, got, size, status);
+    log_write("[http] %s at %lld: got %zu of %zu, status %ld; again\n", why.c_str(), (long long)off, got, size, status);
     retry = true;
     R_THROW(Result_NetworkLost);
 }

@@ -389,6 +389,7 @@ bool Session::WriteAll(Port& port) {
             }
             Queue(s);
         }
+        if (batch.empty()) continue; // what was to be sent, the computer no longer wants
         Pad(batch);
         lock.unlock();
         if (!port.Write(batch.data(), batch.size())) return false;

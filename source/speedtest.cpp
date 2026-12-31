@@ -2,6 +2,7 @@
 // Copyright (C) 2026 DeLFuS77
 #include "tls_pin.hpp"
 #include "speedtest.hpp"
+#include "cable_http.hpp"
 
 #include <switch.h>
 #include <curl/curl.h>
@@ -62,7 +63,40 @@ int OnSocket(void*, curl_socket_t fd, curlsocktype) {
     return CURL_SOCKOPT_OK;
 }
 
+// over the USB cable, the same pieces
+void DownloadOnCable(Worker* w, const std::string& url, const std::string& key) {
+    while (!w->stop->load()) {
+        const long long from = w->next->fetch_add(kChunk) % (kVirtualSize - kChunk);
+        cable::Request q;
+        q.url = url;
+        q.user = "nxdock";
+        q.pass = key;
+        q.headers = {"Range: bytes=" + std::to_string(from) + "-" + std::to_string(from + kChunk - 1)};
+        q.body = [w](char* data, size_t n) { return OnData(data, 1, n, w) == n; };
+        q.stop = [w] { return w->stop->load(); };
+        q.connect_ms = 8000;
+        q.silent_ms = 5000;
+        const auto answer = cable::Ask(q);
+        if (w->stop->load()) {
+            break;
+        }
+        if (!answer.error.empty()) {
+            w->error = answer.error;
+            w->failed = true;
+            break;
+        }
+        if (answer.status != 206 && answer.status != 200) {
+            long expected = 0;
+            w->status->compare_exchange_strong(expected, answer.status);
+            break;
+        }
+    }
+}
+
 void Download(Worker* w, std::string url, std::string key) {
+    if (cable::Over(url)) {
+        return DownloadOnCable(w, url, key);
+    }
     CURL* curl = curl_easy_init();
     if (!curl) {
         w->error = "curl";

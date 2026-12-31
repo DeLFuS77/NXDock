@@ -7,6 +7,9 @@
 
 #include <cstdio>
 
+// the core's log goes nowhere in the test
+extern "C" void log_write(const char*, ...) {}
+
 using namespace nxdock;
 
 static int failures = 0;

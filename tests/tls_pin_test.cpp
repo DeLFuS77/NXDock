@@ -13,6 +13,9 @@
 #include <sstream>
 #include <string>
 
+// the core's log goes nowhere in the test
+extern "C" void log_write(const char*, ...) {}
+
 namespace {
 
 int g_failed = 0;

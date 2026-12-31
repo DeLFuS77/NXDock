@@ -2,6 +2,7 @@
 // Copyright (C) 2026 DeLFuS77
 #include "tls_pin.hpp"
 #include "http.hpp"
+#include "cable_http.hpp"
 
 #include <curl/curl.h>
 #include <algorithm>
@@ -70,6 +71,15 @@ size_t OnHeader(char* data, size_t size, size_t count, void* user) {
     return n;
 }
 
+// The same requests to the library on the USB cable (cable_http.hpp).
+cable::Request OnCable(const std::string& url, const std::string& key, Response& r) {
+    cable::Request q;
+    q.url = url;
+    if (!key.empty()) SplitKey(key, q.user, q.pass);
+    q.header = [&r](char* data, size_t n) { OnHeader(data, 1, n, &r); };
+    return q;
+}
+
 int OnCancel(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
     const auto* cancel = static_cast<const std::atomic<bool>*>(user);
     return cancel && cancel->load() ? 1 : 0;
@@ -79,6 +89,30 @@ Response Request(const std::string& url, const std::string* json, const std::str
                  const std::atomic<bool>* cancel = nullptr, const char* method = nullptr) {
     Response r;
     Sink sink{&r.body, max_bytes};
+    if (cable::Over(url)) {
+        auto q = OnCable(url, key, r);
+        q.method = method ? method : json ? "POST" : "GET";
+        q.headers = {"Accept: application/json"};
+        size_t at = 0;
+        if (json) {
+            q.headers.push_back("Content-Type: application/json");
+            q.sends = true;
+            q.size = json->size();
+            q.read = [json, &at](char* to, size_t max) {
+                const size_t n = json->copy(to, max, at);
+                at += n;
+                return long(n);
+            };
+        }
+        q.body = [&sink](char* data, size_t n) { return OnBody(data, 1, n, &sink) == n; };
+        q.stop = [cancel] { return cancel && cancel->load(); };
+        q.connect_ms = std::min(timeout_ms, 3000L);
+        q.total_ms = timeout_ms;
+        const auto answer = cable::Ask(q);
+        r.error = answer.error;
+        if (r.error.empty()) r.status = answer.status;
+        return r;
+    }
     CURL* curl = curl_easy_init();
     if (!curl) {
         r.error = "curl";
@@ -212,13 +246,31 @@ void SplitKey(const std::string& key, std::string& user, std::string& pass) {
 
 Response Send(const std::string& method, const std::string& url, const std::string& key, uint64_t size,
               const std::function<long(char*, size_t)>& read, const std::function<bool(uint64_t)>& progress, const char* type) {
-    CURL* curl = Prepare(url, key);
-    if (!curl) return NoCurl();
     std::string body;
     Stream s;
     s.read = &read;
     s.progress = &progress;
     s.body = &body;
+    if (cable::Over(url)) {
+        Response r;
+        auto q = OnCable(url, key, r);
+        q.method = method;
+        q.headers = {std::string("Content-Type: ") + type};
+        q.sends = true;
+        q.size = size;
+        q.read = [&s](char* to, size_t max) {
+            const size_t n = OnRead(to, 1, max, &s);
+            return n == CURL_READFUNC_ABORT ? -1L : long(n);
+        };
+        q.body = [&s](char* data, size_t n) { return OnWrite(data, 1, n, &s) == n; };
+        const auto answer = cable::Ask(q);
+        r.error = answer.error;
+        if (r.error.empty()) r.status = answer.status;
+        r.body = std::move(body);
+        return r;
+    }
+    CURL* curl = Prepare(url, key);
+    if (!curl) return NoCurl();
     curl_easy_setopt(curl, CURLOPT_READFUNCTION, OnRead);
     curl_easy_setopt(curl, CURLOPT_READDATA, &s);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, OnWrite);
@@ -244,13 +296,29 @@ Response Send(const std::string& method, const std::string& url, const std::stri
 Response Receive(const std::string& url, const std::string& key, uint64_t max_bytes,
                  const std::function<bool(const char*, size_t)>& write, const std::function<bool(uint64_t)>& progress,
                  const std::vector<std::string>& headers) {
-    CURL* curl = Prepare(url, key);
-    if (!curl) return NoCurl();
     Response r;
     Stream s;
     s.write = &write;
     s.progress = &progress;
     s.max = max_bytes;
+    if (cable::Over(url)) {
+        auto q = OnCable(url, key, r);
+        q.headers = headers;
+        // an answer of 400 or more is only its code: its body is not what was asked for
+        long status = 0;
+        q.header = [&r, &status](char* data, size_t n) {
+            if (n > 9 && std::string(data, 5) == "HTTP/") status = std::strtol(data + 9, nullptr, 10);
+            OnHeader(data, 1, n, &r);
+        };
+        q.body = [&s, &status](char* data, size_t n) { return status < 400 && OnWrite(data, 1, n, &s) == n; };
+        const auto answer = cable::Ask(q);
+        r.error = answer.error;
+        if (r.error.empty() || answer.status >= 400) r.status = answer.status;
+        if (r.status >= 400) r.error = "HTTP " + std::to_string(r.status);
+        return r;
+    }
+    CURL* curl = Prepare(url, key);
+    if (!curl) return NoCurl();
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, OnWrite);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &s);
     curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
