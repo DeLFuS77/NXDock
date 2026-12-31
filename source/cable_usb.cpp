@@ -232,10 +232,15 @@ void UsbPort::Control() {
         eventClear(event);
         return ok;
     };
-    const auto send = [&](const void* data, size_t size) {
-        if (size) std::memcpy(m_control, data, size);
+    // Never without a buffer, not even for an empty transfer: libnx flushes the cache of the address
+    // it is given whatever the size, and at address 0 that closes NXDock.
+    const auto in = [&](size_t size) {
         u32 urb = 0;
-        return R_SUCCEEDED(usbDsInterface_CtrlInPostBufferAsync(g_comm, size ? m_control : nullptr, size, &urb)) && finished(&g_comm->CtrlInCompletionEvent);
+        return R_SUCCEEDED(usbDsInterface_CtrlInPostBufferAsync(g_comm, m_control, size, &urb)) && finished(&g_comm->CtrlInCompletionEvent);
+    };
+    const auto out = [&](size_t size) {
+        u32 urb = 0;
+        return R_SUCCEEDED(usbDsInterface_CtrlOutPostBufferAsync(g_comm, m_control, size, &urb)) && finished(&g_comm->CtrlOutCompletionEvent);
     };
     while (!m_quit) {
         if (R_FAILED(eventWait(&g_comm->SetupEvent, kSlice))) continue;
@@ -243,23 +248,27 @@ void UsbPort::Control() {
         usb_control_setup setup = {};
         if (R_FAILED(usbDsInterface_GetSetupPacket(g_comm, &setup, sizeof(setup)))) continue;
         const u16 what = u16(setup.bmRequestType << 8 | setup.bRequest);
+        if (!what) continue; // the cable was pulled: no request at all
+        // a request ends with an empty transfer the other way of its data. Without it the computer
+        // waits half a minute and gives up on the port
+        bool ended = false;
         if (what == 0xA121) { // GET_LINE_CODING
-            send(coding, std::min<size_t>(setup.wLength, sizeof(coding)));
+            std::memcpy(m_control, coding, sizeof(coding));
+            ended = in(std::min<size_t>(setup.wLength, sizeof(coding))) && out(0);
         } else if (what == 0x2120 && setup.wLength == sizeof(coding)) { // SET_LINE_CODING
-            u32 urb = 0;
-            if (R_SUCCEEDED(usbDsInterface_CtrlOutPostBufferAsync(g_comm, m_control, sizeof(coding), &urb)) && finished(&g_comm->CtrlOutCompletionEvent)) {
+            if (out(sizeof(coding))) {
                 std::memcpy(coding, m_control, sizeof(coding));
+                ended = in(0);
             }
         } else if (what == 0x2122) { // SET_CONTROL_LINE_STATE
-            send(nullptr, 0);
+            ended = in(0);
             const bool closed = !(setup.wValue & 1);
             if (closed && !m_closed) m_closes++;
             m_closed = closed;
         } else if (what == 0x2123) { // SEND_BREAK
-            send(nullptr, 0);
-        } else {
-            usbDsInterface_StallCtrl(g_comm);
+            ended = in(0);
         }
+        if (!ended) usbDsInterface_StallCtrl(g_comm);
     }
 }
 
