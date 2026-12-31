@@ -4,7 +4,9 @@
 
 ### New
 
-- The names of the dumps can be chosen, in the question of each dump and in Settings: with the version the game shows, without the ID, or your own. The installed games over MTP take them too
+- How the dumps are named can be chosen, in each dump and in Settings
+- Several games of the Library install at once: mark them from the menu of + or by holding a cover, and a window shows what goes of each, its room on the microSD card and about how long it takes
+- What the library sends shows its room on the microSD card before saying yes
 
 ### Fixes
 

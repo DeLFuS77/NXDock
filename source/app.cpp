@@ -853,6 +853,9 @@ u64 App::FocusSignature() const {
     mix(int(m_dialog.kind));
     mix(m_dialog.focus);
     mix(m_menu);
+    mix(m_marking);
+    mix((long long)m_batch_keys.size());
+    mix(int(std::count(m_dialog.marks.begin(), m_dialog.marks.end(), 1)));
     mix(m_act);
     mix(m_act_focus);
     mix(m_dialog.keep_saves);

@@ -75,6 +75,7 @@ void App::CloseDumpNames() {
     // back to the question of the dump, as it was
     m_dialog = std::move(m_dump_back);
     m_dump_back = Dialog{};
+    if (DumpAsked()) ReadDumpOf(); // a game card may have been read, or changed, meanwhile
 }
 
 void App::DumpNamesText(DialogContent& dc) {

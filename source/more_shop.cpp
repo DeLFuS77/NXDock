@@ -141,6 +141,7 @@ void App::FollowShop() {
     const auto& shop = m_shops[size_t(m_shop_opening)];
     if (!m_shop_active) m_library_games = std::move(m_games); // put back by LeaveShop
     m_shop_active = true;
+    EndMarking(); // other games
     m_shop_name = shop.name;
     m_shop_key = ShopKey(shop);
     // the address the list came from: the files of the shop get its user and password only when
@@ -167,6 +168,7 @@ void App::FollowShop() {
 void App::LeaveShop() {
     if (!m_shop_active) return;
     m_shop_active = false;
+    EndMarking(); // the marks were of its games
     m_shop_key.clear();
     // a newer list of the library, come meanwhile, is taken in the next frame
     m_games = std::move(m_library_games);
@@ -250,6 +252,7 @@ void App::EnterShopsTab() {
     if (!m_shop_active && m_shop_cached >= 0 && m_shop_cached < int(m_shops.size()) && !m_shop_cache.empty()) {
         const auto& shop = m_shops[size_t(m_shop_cached)];
         m_shop_active = true;
+        EndMarking(); // other games
         m_shop_opening = m_shop_cached;
         m_shop_name = shop.name;
         m_shop_key = ShopKey(shop);

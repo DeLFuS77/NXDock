@@ -162,6 +162,7 @@ add_executable(nxdock
     source/child.cpp
     source/hbl_ini.cpp
     source/app_detail.cpp
+    source/app_batch.cpp
     source/app_dialog.cpp
     source/app_dialog_text.cpp
     source/app_installed.cpp

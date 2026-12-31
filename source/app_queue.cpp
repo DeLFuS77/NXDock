@@ -418,6 +418,9 @@ void App::FollowPush() {
     if (!child && m_pushed.empty() && FollowStudyAsks()) return; // check all, repair, prepare (01/12)
     // what the web sent: asked about, never installed without A (1A)
     if (!m_pushed.empty() && !child) {
+        m_sd_checked = -100;
+        CheckSdSpace();
+        m_net_rate = NetworkRate(History(HistoryPath()).Load());
         OpenDialog(DialogKind::Push);
         for (const auto& p : m_pushed) {
             m_dialog.push.push_back(p.id);

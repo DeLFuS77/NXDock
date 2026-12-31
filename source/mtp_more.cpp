@@ -323,14 +323,15 @@ private:
         }
     }
     // The names of the files of a game as the dumps have them, given the first time its folder is
-    // looked into: the version a game shows is read from it, which takes long for all of them.
+    // looked into: the version a game shows is read from it, which takes long for all of them (a
+    // DLC shows none).
     void Name(std::vector<File>& files) {
         if (files.empty() || !files[0].name.empty()) return;
         std::set<std::string> used;
         for (auto& f : files) {
             const auto& c = f.content;
             DumpNameOf of{f.game, c.id, c.version, c.type, "", ""};
-            if (DumpNameNeedsText(m_dump_name)) of.version_text = ShownVersion(c.id, c.version, c.type, c.nand ? ContentPlace::Internal : ContentPlace::Sd);
+            if (c.type != 0x82 && DumpNameNeedsText(m_dump_name)) of.version_text = ShownVersion(c.id, c.version, c.type, c.nand ? ContentPlace::Internal : ContentPlace::Sd);
             const std::string name = DumpName(m_dump_name, of);
             f.name = name + ".nsp";
             // two never have the same one: the computer would see only the first

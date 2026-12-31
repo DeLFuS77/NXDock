@@ -160,6 +160,29 @@ void TestHistory(const char* dir) {
         Check(speed > 12.7 && speed < 12.8, "history: speed in MB/s");
     }
 
+    // where it came from, and about how fast the last ones over the network went
+    nxdock::HistoryEntry net = e;
+    net.error.clear();
+    net.result = nxdock::HistoryEntry::Result::Installed;
+    net.network = true;
+    net.size = 100ull << 20;
+    net.seconds = 10;
+    nxdock::HistoryEntry back;
+    Check(nxdock::History::Parse(nxdock::History::Format(net), back) && back.network, "history: over the network");
+    Check(nxdock::History::Parse(nxdock::History::Format(e), back) && !back.network, "history: a line of before has no origin");
+    nxdock::HistoryEntry cable = net, tiny = net, stopped = net, slow = net;
+    cable.network = false;
+    cable.seconds = 1;
+    tiny.size = 1 << 20;
+    stopped.result = nxdock::HistoryEntry::Result::Cancelled;
+    slow.seconds = 30;
+    const double rate = nxdock::NetworkRate({cable, tiny, stopped, net, slow});
+    Check(rate > (5 << 20) - 1.0 && rate < (5 << 20) + 1.0, "history: the rate of the installs over the network only");
+    Check(nxdock::NetworkRate({cable, tiny, stopped}) == 0, "history: no rate without them");
+    std::vector<nxdock::HistoryEntry> many(10, net);
+    many.push_back(slow);
+    Check(nxdock::NetworkRate(many) == double(10 << 20), "history: only the newest ten");
+
     // kept to the newest kKeep
     for (size_t i = 0; i < nxdock::History::kKeep + 5; i++) {
         e.when = int64_t(i);

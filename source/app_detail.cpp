@@ -328,16 +328,8 @@ void App::OpenDetail(int view_index) {
     // what is missing is marked: the game if not installed, a newer update, the DLC not installed;
     // or, as chosen in the wizard, only the game, or the game and its update
     const Game& g = m_games[m_detail_game];
-    m_detail_pick.assign(g.files.size(), 0);
+    m_detail_pick = PicksOf(g, m_ui.pick);
     const CatalogFile* newest = g.NewestUpdate();
-    for (size_t i = 0; i < g.files.size(); i++) {
-        const CatalogFile& f = g.files[i];
-        switch (f.kind) {
-            case CatalogFile::Kind::Game: m_detail_pick[i] = !g.installed.base; break;
-            case CatalogFile::Kind::Update: m_detail_pick[i] = m_ui.pick != 1 && &f == newest && f.version > g.installed.patch; break;
-            case CatalogFile::Kind::Dlc: m_detail_pick[i] = m_ui.pick == 0 && !g.installed.dlc.count(f.title_id); break;
-        }
-    }
     // what is missing is already marked: the focus starts on Install, after the rows
     int rows = 0;
     for (const auto& f : g.files) rows += f.kind != CatalogFile::Kind::Update || &f == newest;

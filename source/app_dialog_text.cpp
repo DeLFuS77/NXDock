@@ -128,8 +128,12 @@ App::Fill App::DialogInstallText(DialogContent& dc) {
             std::snprintf(text, sizeof(text), s.push_install, SizeText(dc.size).c_str());
             dc.primary = text;
             dc.cancel_label = s.not_now;
+            // the room it takes and about how long, before saying yes
+            dc.note = TimeText(dc.size);
+            RoomText(dc, dc.size);
             break;
         }
+        case DialogKind::Batch: BatchText(dc); break;
         case DialogKind::SigpatchInfo: {
             // the orange line of the page of a game (5B): what they are, where they go, the wiki
             const More& m = TrM();

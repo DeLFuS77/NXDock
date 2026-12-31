@@ -135,7 +135,7 @@ void App::ReadTouch(u64& down) {
         }
         // held still on a cover: its quick menu (18A)
         if (!moved && !m_long_fired && m_press_cover >= 0 && m_press_kind == HitKind::Cover && GridTab() && !m_detail &&
-            m_dialog.kind == DialogKind::None && !m_menu && !m_act && m_quick < 0 && m_time - m_press_at >= 0.45) {
+            m_dialog.kind == DialogKind::None && !m_menu && !m_act && m_quick < 0 && !m_marking && m_time - m_press_at >= 0.45) {
             m_long_fired = true;
             m_press_live = false;
             m_release_at = m_time;
@@ -281,8 +281,12 @@ bool App::Tap(float x, float y, u64& down) {
                 RebuildView();
                 break;
             case HitKind::Cover:
-                // First tap marks it, a second tap opens it (as A does).
-                if (m_focus == it->index) {
+                // First tap marks it, a second tap opens it (as A does); marking several, one is enough.
+                if (m_marking) {
+                    m_focus = it->index;
+                    KeepFocusVisible();
+                    ToggleMark(it->index);
+                } else if (m_focus == it->index) {
                     down |= HidNpadButton_A;
                 } else {
                     m_focus = it->index;
@@ -674,7 +678,7 @@ bool App::Tap(float x, float y, u64& down) {
                 break;
             case HitKind::DialogBack: down |= HidNpadButton_B; break; // as B: each question answers its own way
             case HitKind::DialogLine:
-                if (m_dialog.kind == DialogKind::UpdateHere) {
+                if (m_dialog.kind == DialogKind::UpdateHere || m_dialog.kind == DialogKind::Batch) {
                     m_dialog.entry = it->index;
                     if (it->index >= 0 && it->index < int(m_dialog.marks.size())) m_dialog.marks[size_t(it->index)] ^= 1;
                     break;

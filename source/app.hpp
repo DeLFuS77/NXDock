@@ -702,6 +702,33 @@ private:
     void UpdateMenu(u64 down, u64 held);
     void ActivateMenu(int row);
     void AskUpdateAll();
+    // Several games installed at once (app_batch.cpp): marked on their covers by A or a tap, by their
+    // key, so a filter, a search or a newer list keeps the marks; X asks with what goes and its room.
+    bool m_marking = false;
+    double m_marking_at = -100, m_mark_last_at = -100;
+    std::set<std::string> m_batch_keys;
+    std::string m_mark_last;     // the last one marked or unmarked, for its pop
+    int m_marked_count = 0;      // of the list on screen, with their size
+    unsigned long long m_marked_size = 0;
+    unsigned m_marked_epoch = 0; // the list they were counted in
+    std::string m_mark_hint;
+    struct BatchRow {
+        std::string name, what;
+        unsigned long long size = 0;
+        std::vector<InstallJob> jobs;
+    };
+    std::vector<BatchRow> m_batch;
+    double m_net_rate = 0;       // bytes a second of the last installs over the network, read when a window opens
+    void StartMarking();
+    void EndMarking();
+    void ToggleMark(int view_index);
+    void CountMarked();
+    std::string MarkedText() const;
+    std::vector<InstallJob> MissingJobs(const Game& g);
+    void AskBatch();
+    void GoBatch();
+    void DrawMark(NVGcontext* vg, const Game& g, float x, float y, float s);
+    std::string TimeText(unsigned long long bytes) const;
     bool m_menu = false;
     // The menu of actions of + on every other screen (1A, 14/11): the same rows as its buttons, with
     // the button of each at its right (2A); - opens it too.
@@ -871,6 +898,7 @@ private:
         std::string warn; // a warning that is not an error: in orange, above the note (#4)
         std::vector<DialogLine> lines;
         bool can = true, bar = false;
+        bool bar_sd = false, over = false; // the bar is of the SD card; what goes does not fit there
         bool verify_bar = false, verify_running = false;
         bool tick = false;  // ConsoleRemove: the box of the saves (3A)
         bool tick2 = false; // ConsoleRemove: the box of its mods and its tickets (7A)
@@ -888,6 +916,8 @@ private:
     Fill DialogMoreText(DialogContent& dc);
     Fill DialogAppText(DialogContent& dc);
     void DumpNamesText(DialogContent& dc);
+    void BatchText(DialogContent& dc);
+    void RoomText(DialogContent& dc, unsigned long long sd);
     void UpdateDialog(u64 down, u64 held);
     void ConfirmDialog();
     // A third button some questions have between Cancel and the action (-1 none), and its use.
@@ -1236,7 +1266,7 @@ private:
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete, CopiesDelete, ModOver, ModOffBoth,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
                             Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove, CompressExperimental,
-                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair, HideHbl, DumpNames };
+                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair, HideHbl, DumpNames, Batch };
     struct Dialog {
         DialogKind kind = DialogKind::None;
         int focus = 0;                  // 0: Cancel (or Close), 1: the action
@@ -1262,7 +1292,7 @@ private:
         bool has_tick = false, has_tick2 = false;
         int extra_mods = 0;              // ConsoleRemove: the folders of mods found
         int extra_common = 0, extra_personal = 0; // ConsoleRemove: the tickets found
-        std::vector<char> marks;         // UpdateHere: the jobs ticked (15A)
+        std::vector<char> marks;         // UpdateHere: the jobs ticked (15A); Batch: the games
         bool report = false;             // VaultError: the error can be sent in a report (4A)
         std::vector<int> langs;          // GameLanguage: -1 (as the console), then the languages of the game
         int region = 0;                  // GameLanguage: 0 as the console, 1.. jpn usa eur aus chn kor twn
@@ -1594,7 +1624,7 @@ private:
     void TouchTick();
     double m_tick_off_at = -1;
     // 18A: a cover held opens its quick menu
-    std::vector<int> QuickRows() const; // 0 install to the SD card, 1 its page, 2 check, 3 cheats and mods
+    std::vector<int> QuickRows() const; // 0 install to the SD card, 1 its page, 2 check, 3 cheats and mods, 4 mark several
     void OpenQuick(int view_index);
     void UpdateQuick(u64 down, u64 held);
     void ActivateQuick(int row);
