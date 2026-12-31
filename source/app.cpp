@@ -220,7 +220,7 @@ bool App::Init() {
     // back in focus (from the HOME menu, the keyboard, sleep): the SD card may have changed meanwhile
     appletHook(&m_focus_hook, OnFocus, this);
     m_focus_hooked = true;
-    if (m_ui.wizard_done && m_nifm) {
+    if (m_ui.wizard_done && m_nifm && !m_link.OverCable()) {
         // no network at the start: the Library cannot be reached, so NXDock opens on More, where
         // MTP, USB and the SD card are
         u32 ip = 0;
@@ -337,6 +337,8 @@ void App::Exit() {
     if (!kept.empty()) KeepForLater(kept);
     UsbLink().Stop();
     UsbDisksStop();
+    // the requests over the USB cable are let go at once: what follows waits for none
+    m_cable.Stop();
     m_push.reset();
     m_sound.Stop();
     m_speed.Cancel();
@@ -478,7 +480,7 @@ void App::Update(u64 down, u64 held) {
         const u64 pushed = HidNpadButton_StickRUp | HidNpadButton_StickRDown | HidNpadButton_StickRLeft | HidNpadButton_StickRRight;
         const bool jumping = GridTab() && !m_detail && !m_wifi_open && ((held & pushed) || m_time - m_rstick_at < 0.3 || m_time - m_jump_at < 0.3);
         if (!jumping) {
-            m_wifi_open = !m_wifi_open && m_wifi > -2;
+            m_wifi_open = !m_wifi_open && (m_wifi > -2 || m_link.OverCable());
             return;
         }
         down &= ~u64(HidNpadButton_StickR);
@@ -736,6 +738,7 @@ bool App::Frame() {
     } else if (m_ui.saver && !m_wizard && m_time - m_last_input > 60) {
         m_saver_on = true;
     }
+    FollowCable(); // the library over the USB cable (app_cable.cpp)
     { perf::Timer t_("frame: FollowLink"); FollowLink(); }
     if (m_refreshing && m_catalog.GetState() != Catalog::State::Loading && m_time - m_refresh_at > 0.4) {
         // the library read again by pulling it down (21A): said in green, and the grid goes back up
@@ -949,8 +952,9 @@ void App::Draw(NVGcontext* vg) {
     const float slide = changing ? 0.f : ui::EaseOut(ui::Appear(m_tab_at, 0.26f));
     const float nand_used = m_nand_total_bytes > 0 && m_nand_free_bytes >= 0 ? 1.f - float(double(m_nand_free_bytes) / double(m_nand_total_bytes)) : -1.f;
     const float capsule = ui::TopBar(vg, m_theme, int(m_tab), queued, tabs, m_sd_free.c_str(), m_battery, m_charging, m_wifi, &m_wifi_rect, sd_used,
-                                     from_tab, slide, m_nand_free.c_str(), nand_used);
-    if (m_wifi > -2) m_hits.push_back({m_wifi_rect, HitKind::Wifi, 0});
+                                     from_tab, slide, m_nand_free.c_str(), nand_used,
+                                     !m_link.OverCable() ? -1 : m_cable.Now() == cable::Line::Ready ? 1 : 0);
+    if (m_wifi > -2 || m_link.OverCable()) m_hits.push_back({m_wifi_rect, HitKind::Wifi, 0});
     if (!brand::kOfficial) {
         // "Unofficial", at the start of the capsule: a tap shows Settings › Help › Code and license
         m_hits.push_back({{capsule, 0, 16 + ui::TextWidth(vg, 16, TrT().ub_cap) + 8, 72, 0}, HitKind::BuildNote, 0});
@@ -1038,6 +1042,7 @@ void App::Draw(NVGcontext* vg) {
     perf::Timer t_over("draw: over the tab");
     DrawTransitions(vg);
     DrawJumpLetter(vg);
+    DrawCablePill(vg);
     AddHints(m_hint_rects);
     if (m_menu && GridTab() && !m_detail) {
         DrawMenu(vg);
@@ -1337,8 +1342,10 @@ void App::FollowLink() {
             // NXDock speaks another language: the catalog again, with its names and covers (#16)
             if (m_catalog.Relanguage(c.url, c.key)) m_lang_asked = LanguageCode(CurrentLanguage());
         }
-        if (c.url != m_loaded_url) {
+        if (c.url != m_loaded_url || c.key != m_loaded_key) {
+            // another library; on the cable they all have the same address
             m_loaded_url = c.url;
+            m_loaded_key = c.key;
             m_loaded_lang.clear();
             m_lang_asked = LanguageCode(CurrentLanguage()); // followed as a load in a language
             m_lang_tries = 0;

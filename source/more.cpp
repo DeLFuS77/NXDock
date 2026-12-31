@@ -161,7 +161,9 @@ void App::OpenMoreScreen(MoreScreen screen) {
         m_after_risk = screen;
         return;
     }
+    if (CableAsks(screen)) return; // the port is one: the library may be using it
     m_more = screen;
+    FollowCable(); // it lets go of the port before another takes it
     m_usb3_read = false; // USB 3.0: read again for these screens (USB A)
     m_usb_chip_focus = false;
     m_usb_speed = 0;

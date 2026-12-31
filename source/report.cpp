@@ -130,7 +130,7 @@ size_t SecretEnd(const std::string& t, size_t i) {
     while (j < t.size() && (Alnum(t[j]) || t[j] == '_' || t[j] == '-')) j++;
     if (j >= t.size() || t[j] != '=') return 0;
     const std::string name = t.substr(i, j - i);
-    if (!OneOf(name, {"key", "apikey", "api_key", "api-key", "token", "access_token", "refresh_token", "auth", "authorization",
+    if (!OneOf(name, {"key", "other_key", "apikey", "api_key", "api-key", "token", "access_token", "refresh_token", "auth", "authorization",
                       "password", "passwd", "pass", "pwd", "secret", "sig", "signature", "session", "sessionid", "sid"}))
         return 0;
     size_t k = j + 1;

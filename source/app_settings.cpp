@@ -108,6 +108,7 @@ void GroupIcon(NVGcontext* vg, int group, float cx, float cy, NVGcolor c) {
 const char* SettingHelp(int row) {
     const Tools& tt = TrT();
     switch (row) {
+        case kRowCable: return TrM().cb_go_sub;
         case kRowUpdates: return tt.h_updates;
         case kRowVersionsList: return tt.h_versions;
         case kRowDest: return tt.h_dest;
@@ -191,7 +192,8 @@ void App::CheckWifi() {
 }
 
 void App::DrawWifiCard(NVGcontext* vg) {
-    if (!m_wifi_open || m_wifi < -1) {
+    const bool usb = m_link.OverCable();
+    if (!m_wifi_open || (m_wifi < -1 && !usb)) {
         return;
     }
     const Theme& t = m_theme;
@@ -202,6 +204,28 @@ void App::DrawWifiCard(NVGcontext* vg) {
         const char* label;
         std::string value;
     };
+    if (usb) {
+        // the library over the USB cable: which one, and whether it answers
+        const Config c = m_link.CurrentConfig();
+        const cable::Line line = m_cable.Now();
+        const bool ready = line == cable::Line::Ready && m_link.CurrentState() == Link::State::Connected;
+        std::string says = ready ? m.cb_back : line == cable::Line::Loose ? m.cb_loose : m_cable_failed ? m.usb_failed : m.cb_step_app;
+        if (const char* user = CableUser()) {
+            char text[300];
+            std::snprintf(text, sizeof(text), m.cb_lent, user);
+            says = text;
+        }
+        const std::string name = !c.Linked() ? std::string() : c.name.empty() ? m_link.Snapshot().app_name : c.name;
+        const float top = name.empty() ? 46 : 74, h = top + BoxHeight(vg, w - 36, 15, says.c_str()) + 18;
+        m_wifi_card = {x, y, w, h, 0};
+        draw::Popup(vg, t, x, y, w, h, 14);
+        ui::StrokeRound(vg, x + .5f, y + .5f, w - 1, h - 1, 14, t.line, 1);
+        ui::UsbMark(vg, x + 30, y + 26, 26, ready ? t.work : t.muted);
+        ui::Text(vg, x + 52, y + 26, 18, t.text, m.cb_name);
+        if (!name.empty()) ui::Marquee(vg, x + 18, y + 56, w - 36, 15, t.text, name.c_str(), m_time);
+        TextBox(vg, x + 18, y + top, w - 36, 15, t.muted, says.c_str());
+        return;
+    }
     std::vector<Row> rows;
     const char* words[] = {m.wf_l0, m.wf_l1, m.wf_l2, m.wf_l3};
     if (m_wifi >= 0) {
@@ -219,8 +243,7 @@ void App::DrawWifiCard(NVGcontext* vg) {
         }
         const Config c = m_link.CurrentConfig();
         if (!c.url.empty()) {
-            const size_t scheme = c.url.find("://");
-            rows.push_back({m.wf_library, c.url.substr(scheme == std::string::npos ? 0 : scheme + 3)});
+            rows.push_back({m.wf_library, LibraryPlace(c.url)});
         }
     }
     const bool weak = m_wifi == 1 && !m_wifi_cable;
@@ -440,9 +463,17 @@ void App::ActivateSetting(int row) {
         case kRowLibrary:
             // the pairing screen, or the library when linked
             m_tab = Tab::Library;
-            if (!current.Linked()) {
+            if (!current.Linked() && !m_link.OverCable()) {
                 m_link.Search();
             }
+            break;
+        case kRowCable:
+            // from one to the other: the library of each way is kept, so neither asks for a new code
+            m_speed.Cancel();
+            m_speed_kept = false;
+            m_tab = Tab::Library;
+            if (m_link.OverCable()) LeaveCable();
+            else ChooseCable();
             break;
         case kRowForget:
             if (current.Linked()) {
@@ -452,7 +483,7 @@ void App::ActivateSetting(int row) {
             break;
         case kRowAddress: {
             std::string url;
-            if (AskText(s.address, !m_manual_url.empty() ? m_manual_url : current.url.empty() ? "http://" : current.url, false, url)) {
+            if (AskText(s.address, !m_manual_url.empty() ? m_manual_url : current.url.empty() || m_link.OverCable() ? "http://" : current.url, false, url)) {
                 m_manual_url = url;
             }
             break;
@@ -489,6 +520,10 @@ void App::ActivatePairRow(int row, const Link::View& v) {
         m_link.Choose(row);
         return;
     }
+    if (row == int(v.found.size())) {
+        ChooseCable();
+        return;
+    }
     std::string url;
     if (AskText(Tr().address, "http://", false, url)) {
         m_link.UseAddress(url);
@@ -496,9 +531,14 @@ void App::ActivatePairRow(int row, const Link::View& v) {
 }
 
 void App::UpdatePairing(u64 down, u64 held, const Link::View& v) {
-    if ((down & HidNpadButton_B) && m_wifi == -1 && v.state != Link::State::Waiting) {
+    const bool offline = NoNetwork() && v.state != Link::State::Waiting;
+    if ((down & HidNpadButton_B) && offline) {
         // no network, before any library is linked: B leaves NXDock, as its hint says (#19)
         LeaveNxdock();
+        return;
+    }
+    if ((down & HidNpadButton_A) && offline) {
+        ChooseCable(); // the card of the screen without network
         return;
     }
     if (WakeForLink(v.state)) {
@@ -506,16 +546,25 @@ void App::UpdatePairing(u64 down, u64 held, const Link::View& v) {
         UpdateWake(down, false);
         return;
     }
-    const int rows = int(v.found.size()) + 1; // the apps found and "Type the address"
+    const int rows = int(v.found.size()) + 2; // the apps found, the USB cable and "Type the address"
+    if (int(v.found.size()) != m_pair_found) {
+        // the rows after the apps found move with them; a focus nobody moved stays on the first
+        if (m_pair_moved && m_pair_focus >= m_pair_found) m_pair_focus += int(v.found.size()) - m_pair_found;
+        m_pair_found = int(v.found.size());
+    }
     const u64 up = HidNpadButton_AnyUp, dn = HidNpadButton_AnyDown;
-    if (Repeat(down, held, up) && m_pair_focus > 0) m_pair_focus--;
-    if (Repeat(down, held, dn) && m_pair_focus < rows - 1) m_pair_focus++;
+    if (Repeat(down, held, up) && m_pair_focus > 0) m_pair_focus--, m_pair_moved = true;
+    if (Repeat(down, held, dn) && m_pair_focus < rows - 1) m_pair_focus++, m_pair_moved = true;
     m_pair_focus = std::clamp(m_pair_focus, 0, rows - 1);
-    const bool busy = v.state == Link::State::Searching || v.state == Link::State::Reconnecting;
+    // the cable does not wait for the search of the network
+    const bool busy = v.state == Link::State::Reconnecting || (v.state == Link::State::Searching && m_pair_focus != int(v.found.size()));
     if ((down & HidNpadButton_A) && !busy) {
         ActivatePairRow(m_pair_focus, v);
+        return;
     }
-    if (down & HidNpadButton_X) {
+    if ((down & HidNpadButton_X) && v.cable) {
+        LeaveCable();
+    } else if (down & HidNpadButton_X) {
         // a new code from the same app, or a new look at the network
         if (v.chosen >= 0 && v.chosen < int(v.found.size()) && v.state != Link::State::Offline) {
             m_link.Choose(v.chosen);
@@ -541,8 +590,7 @@ void App::DrawSettings(NVGcontext* vg) {
     // the rows in their groups (the recommended option A of the visual test of 11/11)
     std::string library = s.not_linked;
     if (linked) {
-        const std::string host = current.url.substr(current.url.find("://") == std::string::npos ? 0 : current.url.find("://") + 3);
-        library = (current.name.empty() ? link.app_name : current.name) + " · " + host;
+        library = (current.name.empty() ? link.app_name : current.name) + " · " + LibraryPlace(current.url);
     }
     const std::string address = !m_manual_url.empty() ? Clip(m_manual_url, 32) : s.not_set;
     const char* picks[] = {s.wiz_pick_missing, s.wiz_pick_base, s.wiz_pick_base_update};
@@ -572,6 +620,7 @@ void App::DrawSettings(NVGcontext* vg) {
     else std::snprintf(self_update, sizeof(self_update), TrT().up_have_fmt, NXDOCK_VERSION);
     const Row rows[kSettingRows] = {
         {s.library, library, linked},
+        yes(m.cb_row, link.cable),
         {s.forget, "", false},
         yes(s.share_row, m_prefs.share_installed == 1),
         yes(m.st_updates, m_ui.check_updates),
@@ -847,11 +896,11 @@ void App::DrawSettings(NVGcontext* vg) {
                 m_hint_rects);
 }
 
-void App::DrawNoNetwork(NVGcontext* vg, const char* retry) {
+void App::DrawNoNetwork(NVGcontext* vg, const char* retry, bool cable) {
     const Theme& t = m_theme;
     const More& m = TrM();
     // the fan of the WiFi, empty, and what to do
-    const float cx = kWidth / 2, cy = 270;
+    const float cx = kWidth / 2, cy = cable ? 190 : 270;
     NVGcolor c = t.muted;
     for (int i = 1; i <= 3; i++) {
         nvgBeginPath(vg);
@@ -872,14 +921,21 @@ void App::DrawNoNetwork(NVGcontext* vg, const char* retry) {
     nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
     nvgTextLineHeight(vg, 1.3f);
     nvgFillColor(vg, t.muted);
-    nvgTextBox(vg, cx - 330, cy + 100, 660, m.wf_none_hint, nullptr);
+    // in two lines alike, never with a word alone in the second
+    const char* hint = cable ? m.cb_none_hint : m.wf_none_hint;
+    const float all = nvgTextBounds(vg, 0, 0, hint, nullptr, nullptr), room = all > 660 && all < 1100 ? all / 2 + 70 : 660;
+    nvgTextBox(vg, cx - room / 2, cy + 100, room, hint, nullptr);
     nvgRestore(vg);
+    if (cable) DrawCableCard(vg, 392);
+    std::vector<ui::Hint> hints;
+    if (cable) hints.push_back({ui::glyph::A, m.cb_go_key, HidNpadButton_A});
+    hints.push_back({ui::glyph::X, retry, HidNpadButton_X});
     if (m_tab == Tab::Library && !m_wizard) {
         // in the Library, B leaves NXDock (#19); in the first steps, B goes a step back
-        ui::HintBar(vg, t, nullptr, {{ui::glyph::X, retry, HidNpadButton_X}, {ui::glyph::B, m.quit_go, HidNpadButton_B}},
-                    m_hint_rects);
+        hints.push_back({ui::glyph::B, m.quit_go, HidNpadButton_B});
+        ui::HintBar(vg, t, nullptr, hints, m_hint_rects);
     } else {
-        ui::HintBar(vg, t, nullptr, {{ui::glyph::X, retry, HidNpadButton_X}}, m_hint_rects);
+        ui::HintBar(vg, t, nullptr, hints, m_hint_rects);
         HomeToLeave(vg);
     }
 }
@@ -888,9 +944,9 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
     const Theme& t = m_theme;
     const auto& s = Tr();
     using State = Link::State;
-    if (m_wifi == -1 && v.state != State::Waiting) {
-        // no network: nothing below can work, said in large
-        DrawNoNetwork(vg, s.search_again);
+    if (NoNetwork() && v.state != State::Waiting) {
+        // no network: only the USB cable can work, said in large
+        DrawNoNetwork(vg, s.search_again, true);
         return;
     }
     if (WakeForLink(v.state)) {
@@ -913,10 +969,11 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
     ui::Text(vg, lx + 26, top + 36, 22, t.text, s.find_library);
     TextBox(vg, lx + 26, top + 56, lw - 52, 15, t.muted, s.found_hint);
     float y = top + 100;
-    const int rows = int(v.found.size()) + 1;
+    const int rows = int(v.found.size()) + 2, usb = int(v.found.size());
+    // lower with many apps found, so the last row and what is said under it fit
+    const float rh = std::clamp((ph - 100 - 56) / float(rows) - 10, 48.f, 64.f), line1 = rh * 0.375f, line2 = rh * 0.72f;
     for (int i = 0; i < rows; i++) {
-        const bool typed = i == int(v.found.size());
-        const float rh = 64;
+        const bool typed = i == usb + 1;
         ui::FillRound(vg, lx + 22, y, lw - 44, rh, 12, t.panel2);
         ui::StrokeRound(vg, lx + 22.5f, y + .5f, lw - 45, rh - 1, 12, t.line, 1);
         if (i == m_pair_focus) {
@@ -924,14 +981,19 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
         }
         AddHit(lx + 22, y, lw - 44, rh, HitKind::PairRow, i);
         if (typed) {
-            ui::Text(vg, lx + 44, y + 24, 17, t.text, s.type_address);
-            ui::Text(vg, lx + 44, y + 46, 14, t.muted, s.type_address_hint);
+            ui::Text(vg, lx + 44, y + line1, 17, t.text, s.type_address);
+            ui::Text(vg, lx + 44, y + line2, 14, t.muted, s.type_address_hint);
+        } else if (i == usb) {
+            const char* sub = TrM().cb_row_sub;
+            const float room = lw - 88 - 48, tw = ui::TextWidth(vg, 14, sub);
+            ui::Text(vg, lx + 44, y + line1, 17, t.text, TrM().cb_row);
+            ui::Text(vg, lx + 44, y + line2, tw > room ? 14 * room / tw : 14, t.muted, sub);
+            ui::UsbMark(vg, lx + lw - 58, y + rh / 2, 32, t.work);
         } else {
             const auto& lib = v.found[i];
-            ui::Text(vg, lx + 44, y + 24, 17, t.text, lib.name.c_str());
-            const size_t scheme = lib.url.find("://");
-            const std::string where = lib.url.substr(scheme == std::string::npos ? 0 : scheme + 3) + "  ·  " + lib.version;
-            ui::Text(vg, lx + 44, y + 46, 14, t.muted, where.c_str());
+            ui::Text(vg, lx + 44, y + line1, 17, t.text, lib.name.c_str());
+            const std::string where = LibraryPlace(lib.url) + "  ·  " + lib.version;
+            ui::Text(vg, lx + 44, y + line2, 14, t.muted, where.c_str());
             if (i == v.chosen) {
                 const float cw = ui::TextWidth(vg, 14, s.chosen);
                 ui::Text(vg, lx + lw - 44, y + rh / 2, 14, t.ok, s.chosen, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
@@ -957,33 +1019,24 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
 
     // Right: the code and what to do with it.
     Panel(vg, t, rx, top, rw, ph, 16);
+    const auto keys = PairKeys(v);
+    const auto hints = [&] {
+        ui::HintBar(vg, t, nullptr,
+                    {{ui::glyph::A, keys[0], HidNpadButton_A}, {ui::glyph::X, keys[1], HidNpadButton_X}, {ui::glyph::Y, TrM().pr_remember, HidNpadButton_Y}},
+                    m_hint_rects);
+    };
+    if (v.cable) {
+        // over the USB cable: plug it in, and the same code (app_cable.cpp)
+        DrawCablePair(vg, v, rx, top, rw);
+        DrawRemember(vg, v, rx, rw, top + ph - 50);
+        hints();
+        return;
+    }
     ui::Text(vg, rx + 26, top + 36, 22, t.text, s.approve_title);
     TextBox(vg, rx + 26, top + 56, rw - 52, 15, t.muted, s.approve_hint);
 
-    const float cy = top + 118;
-    const bool has_code = v.state == State::Waiting && !v.code.empty();
-    // eight boxes in two groups, as the app shows the code
-    const float bw = 50, bh = 66, bg = 8, dash = 22;
-    const float total = 8 * bw + 6 * bg + dash + 2 * bg;
-    float bx = rx + (rw - total) / 2;
-    size_t ci = 0;
-    for (int i = 0; i < 8; i++) {
-        if (i == 4) {
-            ui::Text(vg, bx + dash / 2, cy + bh / 2, 30, t.muted, "–", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            bx += dash + bg;
-        }
-        ui::FillRound(vg, bx, cy, bw, bh, 10, t.panel2);
-        ui::StrokeRound(vg, bx + .5f, cy + .5f, bw - 1, bh - 1, 10, has_code ? t.work : t.line, has_code ? 1.5f : 1);
-        if (has_code) {
-            while (ci < v.code.size() && v.code[ci] == '-') ci++;
-            if (ci < v.code.size()) {
-                const char c[2] = {v.code[ci++], 0};
-                ui::Text(vg, bx + bw / 2, cy + bh / 2 + 2, 34, t.text, c, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            }
-        }
-        bx += bw + bg;
-    }
-
+    const float cy = top + 118, bh = 66;
+    DrawPairCode(vg, v, rx, rw, cy);
     // The QR (4A): the address of the app chosen, so a phone opens the library; the app shows the
     // notice to pair on any of its pages. The steps go on its right.
     const float qy = cy + bh + 26, qs = 150;
@@ -996,8 +1049,7 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
     if (!chosen_url.empty()) {
         ui::Qr(vg, rx + 26, qy, qs, chosen_url + "/");
         const float tx = rx + 26 + qs + 22, tw = rw - 52 - qs - 22;
-        const size_t scheme = chosen_url.find("://");
-        const std::string host = chosen_url.substr(scheme == std::string::npos ? 0 : scheme + 3);
+        const std::string host = LibraryPlace(chosen_url);
         TextBox(vg, tx, qy + 18, tw, 15, t.muted, s.qr_scan);
         const float h1 = BoxHeight(vg, tw, 15, s.qr_scan);
         nvgSave(vg);
@@ -1024,25 +1076,49 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
         CompactError(vg, t, rx + 26, sy - 12, rw - 52, v.error, v.state == State::Failed ? t.err : t.warn, TrM().pr_todo_code);
     }
 
-    // Remember: on by default; off, the link lasts until NXDock closes.
-    const float my = top + ph - 70;
-    AddHit(rx + 16, my - 8, rw - 32, 52, HitKind::Remember);
-    ui::FillRound(vg, rx + 26, my, 30, 30, 8, v.remember ? t.work : t.panel2);
+    DrawRemember(vg, v, rx, rw, top + ph - 70);
+    hints();
+}
+
+void App::DrawPairCode(NVGcontext* vg, const Link::View& v, float x, float w, float y) {
+    const Theme& t = m_theme;
+    const bool has_code = v.state == Link::State::Waiting && !v.code.empty();
+    // eight boxes in two groups, as the app shows the code
+    const float bw = 50, bh = 66, bg = 8, dash = 22;
+    const float total = 8 * bw + 6 * bg + dash + 2 * bg;
+    float bx = x + (w - total) / 2;
+    size_t ci = 0;
+    for (int i = 0; i < 8; i++) {
+        if (i == 4) {
+            ui::Text(vg, bx + dash / 2, y + bh / 2, 30, t.muted, "–", NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            bx += dash + bg;
+        }
+        ui::FillRound(vg, bx, y, bw, bh, 10, t.panel2);
+        ui::StrokeRound(vg, bx + .5f, y + .5f, bw - 1, bh - 1, 10, has_code ? t.work : t.line, has_code ? 1.5f : 1);
+        if (has_code) {
+            while (ci < v.code.size() && v.code[ci] == '-') ci++;
+            if (ci < v.code.size()) {
+                const char c[2] = {v.code[ci++], 0};
+                ui::Text(vg, bx + bw / 2, y + bh / 2 + 2, 34, t.text, c, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            }
+        }
+        bx += bw + bg;
+    }
+}
+
+void App::DrawRemember(NVGcontext* vg, const Link::View& v, float x, float w, float y) {
+    // on by default; off, the link lasts until NXDock closes
+    const Theme& t = m_theme;
+    AddHit(x + 16, y - 8, w - 32, 52, HitKind::Remember);
+    ui::FillRound(vg, x + 26, y, 30, 30, 8, v.remember ? t.work : t.panel2);
     if (!v.remember) {
-        ui::StrokeRound(vg, rx + 26.5f, my + .5f, 29, 29, 8, t.muted, 1.5f);
+        ui::StrokeRound(vg, x + 26.5f, y + .5f, 29, 29, 8, t.muted, 1.5f);
     } else {
-        ui::CheckMark(vg, rx + 41, my + 15, 16, t.on_work, 2.6f);
+        ui::CheckMark(vg, x + 41, y + 15, 16, t.on_work, 2.6f);
     }
     // its button right after its words
-    const float after = ui::Text(vg, rx + 68, my + 15, 17, t.text, s.remember);
-    ui::Text(vg, after + 12, my + 16, 22, t.muted, ui::glyph::Y);
-
-    const bool code_shown = v.state == State::Waiting || v.state == State::Expired || v.state == State::Refused;
-    ui::HintBar(vg, t, nullptr,
-                {{ui::glyph::A, s.choose, HidNpadButton_A},
-                 {ui::glyph::X, code_shown ? s.new_code : s.search_again, HidNpadButton_X},
-                 {ui::glyph::Y, TrM().pr_remember, HidNpadButton_Y}},
-                m_hint_rects);
+    const float after = ui::Text(vg, x + 68, y + 15, 17, t.text, Tr().remember);
+    ui::Text(vg, after + 12, y + 16, 22, t.muted, ui::glyph::Y);
 }
 
 void App::DrawSettingHelp(NVGcontext* vg, float x, float y, float w, float h, const char* name, const char* value, NVGcolor tone,

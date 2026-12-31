@@ -4,6 +4,7 @@
 #include "cable.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -24,6 +25,7 @@ constexpr size_t kMostHeaders = 64 * 1024;
 
 std::shared_mutex g_mutex; // held to read during a request
 Session* g_session = nullptr;
+std::atomic<bool> g_cut{false}; // the session is about to change: nobody waits for it any more
 
 std::string Base64(const std::string& in) {
     static constexpr char kLetters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -72,6 +74,7 @@ private:
 
     // whether to go on waiting
     bool Patient() {
+        if (g_cut) return No("the cable was let go");
         if (m_request.stop && m_request.stop()) return No("stopped");
         const auto now = Clock::now();
         if (m_request.total_ms > 0 && now - m_began > std::chrono::milliseconds(m_request.total_ms)) return No("it took too long");
@@ -279,11 +282,20 @@ bool Over(const std::string& url) {
 }
 
 void Use(Session* session) {
+    g_cut = true;
     std::unique_lock lock(g_mutex);
     g_session = session;
+    g_cut = false;
+}
+
+bool Ready() {
+    if (g_cut) return false;
+    std::shared_lock lock(g_mutex);
+    return g_session && g_session->Ready();
 }
 
 Answer Ask(const Request& request) {
+    if (g_cut) return {0, "the cable was let go"}; // before the lock: whoever changes it waits for nobody new
     std::shared_lock lock(g_mutex);
     if (!g_session) return {0, "no library on the cable"};
     return Exchange(request, *g_session).Run();

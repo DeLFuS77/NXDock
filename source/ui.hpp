@@ -101,6 +101,8 @@ void ScrollThumb(NVGcontext* vg, const Theme& t, float x, float y, float h, floa
 // violet that comes down into it and settles (with full animations it floats a little after), a
 // title and a line of help under it, centred on cx. Still without animations. Few strokes.
 void EmptyState(NVGcontext* vg, const Theme& t, float cx, float cy, const char* title, const char* hint, double since);
+// The mark of USB, in a square of side `s`.
+void UsbMark(NVGcontext* vg, float cx, float cy, float s, NVGcolor c);
 void CheckMark(NVGcontext* vg, float cx, float cy, float s, NVGcolor c, float width);
 
 // Draws the bar on top; `tabs` receives the area of each tab (the full bar height, easy to tap).
@@ -121,9 +123,11 @@ void CardSign(NVGcontext* vg, float cx, float cy, float w, float h, NVGcolor c, 
 // memory. Returns where the capsule starts.
 // Every tab shows its icon and its name (2A); the light of the tab shown slides from `from_tab`
 // as `slide` goes from 0 to 1.
+// `cable`: the library goes over the USB cable, whose mark takes the place of the WiFi: 1 it
+// answers, grey with 0; -1 it goes over the network.
 float TopBar(NVGcontext* vg, const Theme& t, int tab, int queue_count, HitRect tabs[6], const char* sd_free,
             int battery = -1, bool charging = false, int wifi = -2, HitRect* wifi_hit = nullptr, float sd_used = -1,
-            int from_tab = -1, float slide = 1, const char* nand_free = nullptr, float nand_used = -1);
+            int from_tab = -1, float slide = 1, const char* nand_free = nullptr, float nand_used = -1, int cable = -1);
 
 // The WiFi as the fan of the HOME menu (1A): three arcs lit by the coverage, blue with signal,
 // amber with one bar, grey and crossed without network. Drawn to the left of `right`; returns

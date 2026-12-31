@@ -10,9 +10,11 @@
 
 #include <switch.h>
 #include <memory>
+#include <array>
 #include <utility>
 #include <vector>
 #include "catalog.hpp"
+#include "cable_usb.hpp"
 #include "cheats_list.hpp"
 #include "file_source.hpp"
 #include "fileops.hpp"
@@ -64,6 +66,8 @@ unsigned PlaceholderColor(const std::string& key);
 std::string Initial(const std::string& name);
 // A version as people say it: "Update 3" (the number of the update), "No updates" for 0.
 std::string VersionText(u32 version);
+// Where the library is, as shown: its address without the scheme, or "USB cable".
+std::string LibraryPlace(const std::string& url);
 // An error where there is little room (the pairing, the speed test): its title in `color`, what to
 // do (or `todo` when it says nothing) and the code, small. Returns the height used.
 float CompactError(NVGcontext* vg, const Theme& t, float x, float y, float w, const std::string& packed, NVGcolor color, const char* todo);
@@ -100,7 +104,7 @@ private:
                          OpenBubble, QuickRow, QuickBack, StyleCard,
                          FilesMenuRow, FilesMenuBack, FilesView, FilesAfter, ConsoleMissing, MtpUnit, VaultKind, VaultMenuRow, VaultMark, VaultCopyMark,
                          ActRow, ActBack, ActMore, DialogTick, ConsoleButton, ConsoleOrphans, ConsoleHidden, DialogTickExtra, RemoveStop, TicketRow,
-                         NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote, WakeButton, WakeRetry, SettingsGroup,
+                         NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote, WakeButton, WakeRetry, SettingsGroup, CableCard,
                          ChildTab, ChildGame, ChildLock, ChildKey, ChildNothing };
     struct Hit {
         ui::HitRect rect;
@@ -743,7 +747,39 @@ private:
     report::Result m_lib_report_result;
     void DrawPairing(NVGcontext* vg, const Link::View& v);
     // Without network: said in large, in place of what needs it (the pairing, the library).
-    void DrawNoNetwork(NVGcontext* vg, const char* retry);
+    // `cable`: with the card that uses the USB cable instead (1A of 31/12).
+    void DrawNoNetwork(NVGcontext* vg, const char* retry, bool cable);
+    // The code to compare and "Remember", the same over the network and over the cable.
+    void DrawPairCode(NVGcontext* vg, const Link::View& v, float x, float w, float y);
+    void DrawRemember(NVGcontext* vg, const Link::View& v, float x, float w, float y);
+    // what A and X do on the pairing screen now, for its hint bar and that of the first steps
+    std::array<const char*, 2> PairKeys(const Link::View& v) const;
+    // The library over the USB cable (app_cable.cpp): each frame, the port made and let go as it is
+    // needed, and what is said when the cable is out and back.
+    void FollowCable();
+    bool NoNetwork() const;         // and the library is not over the cable
+    const char* CableUser() const;  // MTP or NS-USBloader, open now; nullptr when neither is
+    bool CableInstalls();           // something waits or installs from the library over the cable
+    bool CableOut() const;          // the library in use does not answer on it
+    void ChooseCable();
+    void LeaveCable();              // back to the network
+    bool CableAsks(MoreScreen screen); // before MTP or NS-USBloader: true when it is not opened now
+    void DrawCableCard(NVGcontext* vg, float y);
+    void DrawCablePair(NVGcontext* vg, const Link::View& v, float x, float top, float w);
+    void DrawCablePill(NVGcontext* vg);
+    cable::UsbPort m_cable_port;
+    cable::Service m_cable{m_cable_port};
+    MoreScreen m_cable_for = MoreScreen::Tiles; // what the question of the cable opens
+    bool m_cable_lent = false;                  // it was answered: opened without asking
+    bool m_cable_failed = false;                // the port could not be made
+    bool m_cable_jobs = false;
+    unsigned m_cable_jobs_version = ~0u;
+    double m_cable_retry_at = 0;
+    double m_cable_out_at = -1, m_cable_back_at = -100;
+    std::string m_cable_says;                   // the pill, kept while it goes
+    bool m_cable_says_ok = false;
+    std::string m_cable_code;                   // the code shown, to bring it in
+    double m_cable_code_at = 0;
     // Waking the computer of the library (app_wake.cpp): when its card shows, starting it, each
     // frame while it waits, the keys of the card, the card.
     bool WakeForLink(Link::State state) const;
@@ -953,7 +989,7 @@ private:
     std::vector<unsigned char> m_letter_slots;
     std::vector<int> m_name_rank; // where each game is in A-Z: the orders compare numbers, not names
     unsigned m_games_version = 0;
-    std::string m_loaded_url;       // the library the catalog and covers come from
+    std::string m_loaded_url, m_loaded_key; // the library the catalog and covers come from
     std::string m_loaded_lang;      // the language its names and covers came in (#16)
     std::string m_lang_asked;       // asked again in this language, not come yet
     double m_lang_retry_at = 0;     // after a failure, or names still on their way, asked again from then
@@ -989,6 +1025,8 @@ private:
     bool m_notice_ok = false, m_notice_busy = false, m_notice_err = false;
     bool m_notice_warn = false; // done, with something to tell: an orange "!" (#10)
     int m_pair_focus = 0; // row in focus on the pairing screen
+    int m_pair_found = 0;      // the apps found the last frame, before the row of the cable
+    bool m_pair_moved = false; // the focus was moved there
     std::string m_manual_url; // typed in Settings, until the key is typed too
     SpeedTest m_speed;
     bool m_speed_kept = false;      // the result of the last test went to install.ini
@@ -1220,7 +1258,7 @@ private:
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete, CopiesDelete, ModOver, ModOffBoth,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
                             Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove, CompressExperimental,
-                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair, HideHbl };
+                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair, HideHbl, CableLend };
     struct Dialog {
         DialogKind kind = DialogKind::None;
         int focus = 0;                  // 0: Cancel (or Close), 1: the action

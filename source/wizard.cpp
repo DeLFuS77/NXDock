@@ -518,10 +518,10 @@ void App::DrawWizard(NVGcontext* vg) {
         }
         DrawPairing(vg, link);
         m_hint_rects.clear();
-        const bool code_shown = link.state == Link::State::Waiting || link.state == Link::State::Expired || link.state == Link::State::Refused;
+        const auto keys = PairKeys(link);
         ui::HintBar(vg, t, nullptr,
-                    {{ui::glyph::A, s.choose, HidNpadButton_A},
-                     {ui::glyph::X, code_shown ? s.new_code : s.search_again, HidNpadButton_X},
+                    {{ui::glyph::A, keys[0], HidNpadButton_A},
+                     {ui::glyph::X, keys[1], HidNpadButton_X},
                      {ui::glyph::L, s.back, HidNpadButton_L},
                      {ui::glyph::R, s.wiz_skip, HidNpadButton_R}},
                     m_hint_rects);
@@ -582,8 +582,7 @@ void App::DrawWizard(NVGcontext* vg) {
     if (m_wiz_step == 1) {
         // connected: to which library, with a tick
         const Config c = m_link.CurrentConfig();
-        const size_t scheme = c.url.find("://");
-        const std::string host = c.url.substr(scheme == std::string::npos ? 0 : scheme + 3);
+        const std::string host = LibraryPlace(c.url);
         char text[200];
         std::snprintf(text, sizeof(text), s.wiz_connected, (c.name.empty() ? link.app_name : c.name).c_str());
         ui::FillRound(vg, kBodyX, y, kBodyW, 52, 12, t.panel2);

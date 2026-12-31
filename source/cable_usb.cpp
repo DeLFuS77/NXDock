@@ -163,19 +163,25 @@ void UsbPort::End() {
     std::free(m_buffer);
     std::free(m_control);
     m_buffer = m_control = nullptr;
+    m_plugged = false;
 }
 
 bool UsbPort::WaitOpen() {
     // a computer that tells nothing when it opens the port is taken as one that has it open: what
     // is written waits until it reads
-    while (!m_quit && (m_closed || !Configured())) svcSleepThread(kSlice);
+    while (!m_quit && (!Look() || m_closed)) svcSleepThread(kSlice);
     m_session = m_closes;
     m_stop = false;
     return !m_quit;
 }
 
-bool UsbPort::Alive() const {
-    return !m_quit && !m_stop && m_closes == m_session && Configured();
+bool UsbPort::Look() {
+    m_plugged = Configured();
+    return m_plugged;
+}
+
+bool UsbPort::Alive() {
+    return Look() && !m_quit && !m_stop && m_closes == m_session;
 }
 
 bool UsbPort::Transfer(bool in, void* buf, size_t size, size_t* done) {

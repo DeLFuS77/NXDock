@@ -27,58 +27,15 @@ static std::string Pattern(size_t from, size_t size) {
 
 static constexpr size_t kGame = 9000001;
 
-// The library: it answers a request once it is whole, with the bytes `Answer` gives for it.
 struct Library {
     Cable cable;
     Computer computer{cable};
+    Web web{computer, [this](const std::string& head, const std::string& body) { return Answer(head, body); }};
     cable::Session session;
     std::thread thread;
-    std::map<uint16_t, std::string> asked;
-    std::map<uint16_t, bool> answered;
-    std::mutex mutex;
-    std::vector<std::string> heads; // of the requests, as they came
-    std::string last_body;
     std::atomic<int> cuts = 0; // how many answers of a game are cut half way
 
     Library() {
-        computer.own = [this](Kind kind, uint16_t id, const Bytes& data) {
-            if (kind == Kind::Open) {
-                asked[id].clear();
-                answered[id] = false;
-                return false;
-            }
-            if (kind == Kind::Close) {
-                // the console goes: what was left to give it is not
-                computer.waiting.erase(id);
-                computer.credit.erase(id);
-                computer.ending.erase(id);
-                if (!std::exchange(answered[id], true)) computer.Say(Kind::Close, id, {});
-                return true;
-            }
-            if (kind != Kind::Data) return false;
-            if (answered[id]) return true; // on its way when it was closed here
-            computer.Say(Kind::Credit, id, Le(uint32_t(data.size())));
-            auto& request = asked[id];
-            request.append(data.begin(), data.end());
-            const size_t end = request.find("\r\n\r\n");
-            if (end == std::string::npos) return true;
-            const std::string head = request.substr(0, end + 2);
-            const size_t at = head.find("Content-Length: ");
-            const size_t size = at == std::string::npos ? 0 : std::stoul(head.substr(at + 16));
-            const bool refused = head.find(" /refused ") != std::string::npos;
-            if (!refused && request.size() < end + 4 + size) return true;
-            {
-                std::lock_guard lock(mutex);
-                heads.push_back(head);
-                last_body = request.substr(end + 4);
-            }
-            const std::string answer = Answer(head, request.substr(end + 4));
-            if (answer.empty()) return true; // it never does
-            computer.waiting[id].assign(answer.begin(), answer.end());
-            computer.ending[id] = answered[id] = true;
-            computer.Give(id);
-            return true;
-        };
         computer.Start();
         thread = std::thread([this] { session.Run(cable, {1, 2, 3}); });
         cable::Use(&session);
@@ -121,10 +78,7 @@ struct Library {
         }
         return "";
     }
-    std::string Head() {
-        std::lock_guard lock(mutex);
-        return heads.empty() ? "" : heads.back();
-    }
+    std::string Head() { return web.Head(); }
 };
 
 static cable::Answer Get(const char* path, std::string& body, long silent_ms = 3000) {
@@ -213,8 +167,8 @@ int main() {
                 [&](char* to, size_t max) { const size_t n = save.copy(to, max, at); at += n; return long(n); },
                 [&](uint64_t done) { told = size_t(done); return true; }, "application/zip");
             if (path[1] == 'e') {
-                std::lock_guard lock(library.mutex);
-                CHECK(r.status == 201 && library.last_body == save && told == save.size());
+                std::lock_guard lock(library.web.mutex);
+                CHECK(r.status == 201 && library.web.last_body == save && told == save.size());
             } else {
                 CHECK(r.status == 401 && at < save.size());
             }

@@ -408,6 +408,18 @@ App::Fill App::DialogInstallText(DialogContent& dc) {
             dc.cancel_label = m.qw_keep;
             break;
         }
+        case DialogKind::CableLend: {
+            const More& m = TrM();
+            const char* user = m_cable_for == MoreScreen::Mtp ? "MTP" : "NS-USBloader";
+            char text[600];
+            dc.title = m.cb_ask_t;
+            std::snprintf(text, sizeof(text), m.cb_ask_fmt, user, user);
+            dc.body = text;
+            std::snprintf(text, sizeof(text), m.cb_ask_go_fmt, user);
+            dc.primary = text;
+            dc.cancel_label = m.cb_ask_stay;
+            break;
+        }
         case DialogKind::MtpNand: {
             const More& m = TrM();
             dc.title = m.nand_q_title;

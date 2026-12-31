@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 DeLFuS77
 #include "config.hpp"
+#include "cable_http.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -27,7 +28,27 @@ std::string Trim(const char* s) {
     return out;
 }
 
+// a line of the file, "name=value"
+bool ReadLink(LinkConfig& link, const char* line) {
+    const struct { const char* name; std::string* to; } fields[] = {
+        {"url=", &link.url}, {"key=", &link.key}, {"id=", &link.id}, {"name=", &link.name}, {"pin=", &link.pin}, {"wake=", &link.wake}};
+    for (const auto& f : fields) {
+        const size_t n = std::strlen(f.name);
+        if (std::strncmp(line, f.name, n) != 0) continue;
+        *f.to = Trim(line + n);
+        return true;
+    }
+    return false;
+}
+
 } // namespace
+
+void Config::Prefer(bool cable) {
+    // with none in use, only what is kept tells
+    if (url.empty() ? !other.url.empty() && cable::Over(other.url) == cable : cable::Over(url) != cable) {
+        std::swap(static_cast<LinkConfig&>(*this), other);
+    }
+}
 
 Config Config::Load() {
     Config c;
@@ -39,13 +60,9 @@ Config Config::Load() {
     }
     char line[1024];
     while (std::fgets(line, sizeof(line), f)) {
-        if (!std::strncmp(line, "url=", 4)) c.url = Trim(line + 4);
-        else if (!std::strncmp(line, "key=", 4)) c.key = Trim(line + 4);
-        else if (!std::strncmp(line, "id=", 3)) c.id = Trim(line + 3);
-        else if (!std::strncmp(line, "name=", 5)) c.name = Trim(line + 5);
-        else if (!std::strncmp(line, "pin=", 4)) c.pin = Trim(line + 4);
-        else if (!std::strncmp(line, "wake=", 5)) c.wake = Trim(line + 5);
-        else if (!std::strncmp(line, "theme=", 6)) c.light = Trim(line + 6) == "light";
+        if (!std::strncmp(line, "theme=", 6)) c.light = Trim(line + 6) == "light";
+        else if (!std::strncmp(line, "other_", 6)) ReadLink(c.other, line + 6);
+        else ReadLink(c, line);
     }
     std::fclose(f);
     return c;
@@ -74,6 +91,10 @@ bool Config::Save() const {
     }
     if (!wake.empty()) {
         std::fprintf(f, "wake=%s\n", line(wake).c_str());
+    }
+    if (other.Linked()) {
+        std::fprintf(f, "other_url=%s\nother_key=%s\nother_id=%s\nother_name=%s\nother_pin=%s\nother_wake=%s\n", line(other.url).c_str(),
+                     line(other.key).c_str(), line(other.id).c_str(), line(other.name).c_str(), line(other.pin).c_str(), line(other.wake).c_str());
     }
     const bool ok = std::fclose(f) == 0;
     if (!ok) {

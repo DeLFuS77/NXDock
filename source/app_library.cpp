@@ -322,6 +322,10 @@ void App::UpdateLibrary(u64 down, u64 held) {
         LeaveNxdock();
         return;
     }
+    if ((down & HidNpadButton_A) && m_games.empty() && !m_shop_active && NoNetwork() && m_catalog.GetState() != Catalog::State::Loading) {
+        ChooseCable(); // the card of the screen without network
+        return;
+    }
     if (m_shop_active && (down & (HidNpadButton_ZL | HidNpadButton_ZR)) && !m_shops.empty()) {
         // ZL and ZR: the shop before or after
         const int n = int(m_shops.size());
@@ -398,7 +402,7 @@ void App::UpdateLibrary(u64 down, u64 held) {
 bool App::LibraryStuck() const {
     if (!m_games.empty() || m_shop_active) return false;
     const Catalog::State state = m_catalog.GetState();
-    return (m_wifi == -1 && state != Catalog::State::Loading) || state == Catalog::State::Ready ||
+    return (NoNetwork() && state != Catalog::State::Loading) || state == Catalog::State::Ready ||
            state == Catalog::State::Failed;
 }
 
@@ -641,14 +645,13 @@ void App::DrawLibrary(NVGcontext* vg) {
     const Theme& t = m_theme;
     const auto& s = Tr();
     const Config linked = m_link.CurrentConfig();
-    const size_t scheme = linked.url.find("://");
-    const std::string where = linked.url.empty() ? std::string() : linked.url.substr(scheme == std::string::npos ? 0 : scheme + 3);
+    const std::string where = LibraryPlace(linked.url);
     const Catalog::State state = m_catalog.GetState();
 
     if (m_games.empty()) {
         // loading, or it could not be read, or there is nothing in it
-        if (m_wifi == -1 && state != Catalog::State::Loading) {
-            DrawNoNetwork(vg, s.retry);
+        if (NoNetwork() && state != Catalog::State::Loading) {
+            DrawNoNetwork(vg, s.retry, !m_shop_active);
             return;
         }
         if (state == Catalog::State::Ready && !m_shop_active) {

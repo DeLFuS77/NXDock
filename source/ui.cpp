@@ -545,6 +545,37 @@ float Battery(NVGcontext* vg, const Theme& t, float right, float cy, int percent
     return bx - 7 - tw;
 }
 
+void UsbMark(NVGcontext* vg, float cx, float cy, float s, NVGcolor c) {
+    nvgSave(vg);
+    nvgTranslate(vg, cx - s / 2, cy - s / 2);
+    nvgScale(vg, s / 32, s / 32);
+    // the stem with its arrow, and its two branches
+    nvgBeginPath(vg);
+    nvgMoveTo(vg, 16, 27);
+    nvgLineTo(vg, 16, 6);
+    nvgMoveTo(vg, 12.5f, 9.5f);
+    nvgLineTo(vg, 16, 5);
+    nvgLineTo(vg, 19.5f, 9.5f);
+    nvgMoveTo(vg, 16, 22);
+    nvgLineTo(vg, 10, 18);
+    nvgLineTo(vg, 10, 14);
+    nvgMoveTo(vg, 16, 19);
+    nvgLineTo(vg, 22, 15.4f);
+    nvgLineTo(vg, 22, 12);
+    nvgStrokeColor(vg, c);
+    nvgStrokeWidth(vg, 2.6f);
+    nvgLineCap(vg, NVG_ROUND);
+    nvgLineJoin(vg, NVG_ROUND);
+    nvgStroke(vg);
+    nvgBeginPath(vg);
+    nvgCircle(vg, 16, 27, 3.6f);
+    nvgCircle(vg, 10, 12.4f, 2.8f);
+    nvgRect(vg, 19.2f, 7.4f, 5.6f, 5.6f);
+    nvgFillColor(vg, c);
+    nvgFill(vg);
+    nvgRestore(vg);
+}
+
 float Wifi(NVGcontext* vg, const Theme& t, float right, float cy, int strength) {
     // red stays for errors: no network is grey and crossed, a weak signal amber
     const NVGcolor lit = strength <= 0 ? t.muted : strength == 1 ? t.warn : t.work;
@@ -671,7 +702,7 @@ void CardSign(NVGcontext* vg, float cx, float cy, float w, float h, NVGcolor c, 
 
 float TopBar(NVGcontext* vg, const Theme& t, int tab, int queue_count, HitRect tabs_out[6], const char* sd_free, int battery,
              bool charging, int wifi, HitRect* wifi_hit, float sd_used, int from_tab, float slide, const char* nand_free,
-             float nand_used) {
+             float nand_used, int cable) {
     // only the icon: the name of NXDock is on its opening and in the HOME menu (8A)
     Brand(vg, 36, 19, 34);
     const auto& s = Tr();
@@ -688,7 +719,7 @@ float TopBar(NVGcontext* vg, const Theme& t, int tab, int queue_count, HitRect t
     const float gap = 16, pad = 16;
     float inner = TextWidth(vg, 17, clock);
     if (battery >= 0) inner += gap + TextWidth(vg, 16, pct) + 7 + 34;
-    if (wifi > -2) inner += gap + 26;
+    if (wifi > -2 || cable >= 0) inner += gap + 26;
     const char* unofficial = brand::kOfficial ? nullptr : TrT().ub_cap;
     if (unofficial) inner += gap + TextWidth(vg, 16, unofficial);
     // the tabs, every one with its icon and its name (2A): in a long language the names get a
@@ -797,8 +828,10 @@ float TopBar(NVGcontext* vg, const Theme& t, int tab, int queue_count, HitRect t
     if (battery >= 0) {
         right = Battery(vg, t, right, 36, battery, charging) - gap;
     }
-    if (wifi > -2) {
-        const float start = Wifi(vg, t, right, 36, wifi);
+    if (wifi > -2 || cable >= 0) {
+        float start = right - 26;
+        if (cable >= 0) UsbMark(vg, right - 13, 36, 26, cable ? t.work : t.muted);
+        else start = Wifi(vg, t, right, 36, wifi);
         if (wifi_hit) *wifi_hit = {start - 10, 0, right - start + 20, 72, 0};
         right = start - gap;
     }

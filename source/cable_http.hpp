@@ -22,8 +22,11 @@ constexpr char kAddress[] = "http://cable";
 bool Over(const std::string& url);
 
 // The session the requests go through, from any thread; none: they fail at once. The one before is
-// not used any more once this returns.
+// not used any more once this returns: the requests in flight fail first.
 void Use(Session* session);
+
+// whether the library answers on the cable now
+bool Ready();
 
 struct Request {
     std::string method = "GET";

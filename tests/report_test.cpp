@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
     Put(sd + "/switch/prod.keys", "master_key_00 = 00000000000000000000000000000000\n");
     Put(sd + "/switch/NXDock/prod.keys", "master_key_00 = 00000000000000000000000000000000\n");
     Put(sd + "/switch/NXDock/title.keys", "0100000000010000 = 00000000000000000000000000000000\n");
-    Put(sd + "/config/NXDock/config.ini", "url=http://192.168.1.10:3000\nkey=secret\n");
+    Put(sd + "/config/NXDock/config.ini", "url=http://192.168.1.10:3000\nkey=secret\nother_url=http://cable\nother_key=secret\n");
     Put(sd + "/switch/NXDock/catalog-cache.json", "{}");
     Put(sd + "/switch/NXDock/compressed.txt", "0100000000010000\n");
     Put(sd + "/switch/NXDock/tmp/old.log", "an old log in a folder below\n");
@@ -175,6 +175,7 @@ int main(int argc, char** argv) {
               "v6 <address>%en0 and <address> and <address>");
         CHECK(RedactAddresses("wifi 3c:22:fb:10:aa:0e up") == "wifi <address> up");
         CHECK(RedactAddresses("GET /list?key=abc123&page=2 token=zzz Password=hunter") == "GET /list?<address>&page=2 <address> <address>");
+        CHECK(RedactAddresses("other_key=abc123") == "<address>");
         CHECK(RedactAddresses("Authorization: Bearer eyJhbGciOi.x.y") == "Authorization: <address>");
         CHECK(RedactAddresses("https <address>: sha256//AbCd+/Ef0123456789=") == "https <address>: <address>");
         // what is not an address stays as it was

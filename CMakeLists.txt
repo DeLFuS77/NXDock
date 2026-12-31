@@ -244,6 +244,8 @@ add_executable(nxdock
     source/mtp_usb.cpp
     source/cable.cpp
     source/cable_http.cpp
+    source/cable_service.cpp
+    source/app_cable.cpp
     source/cable_usb.cpp
     source/usb_disks.cpp
     source/usb_tinfoil.cpp

@@ -53,3 +53,11 @@ inline Result setInitialize() { return 1; }
 inline Result setGetSystemLanguage(u64*) { return 1; }
 inline Result setMakeLanguage(u64, SetLanguage*) { return 1; }
 inline void setExit() {}
+
+// The name of the console, which a computer does not have either.
+struct SetSysDeviceNickName {
+    char nickname[0x80];
+};
+inline Result setsysInitialize() { return 1; }
+inline Result setsysGetDeviceNickname(SetSysDeviceNickName*) { return 1; }
+inline void setsysExit() {}

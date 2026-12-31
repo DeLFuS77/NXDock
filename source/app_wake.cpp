@@ -20,13 +20,13 @@ constexpr double kWakeWait = 60, kWakeEvery = 5;
 } // namespace
 
 bool App::WakeForLink(Link::State state) const {
-    if (m_wake_mac.empty() || m_wifi == -1) return false;
+    if (m_wake_mac.empty() || m_wifi == -1 || m_link.OverCable()) return false;
     return state == Link::State::Offline ||
            (m_wake_at >= 0 && (state == Link::State::Reconnecting || state == Link::State::Searching));
 }
 
 bool App::WakeForLibrary() {
-    if (m_wake_mac.empty() || m_shop_active || !m_games.empty()) return false;
+    if (m_wake_mac.empty() || m_shop_active || !m_games.empty() || m_link.OverCable()) return false;
     const Catalog::State state = m_catalog.GetState();
     return (state == Catalog::State::Failed && m_catalog.Unreachable()) || (m_wake_at >= 0 && state == Catalog::State::Loading);
 }

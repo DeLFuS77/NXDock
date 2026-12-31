@@ -6,18 +6,28 @@
 
 namespace nxdock {
 
-// What NXDock keeps on the SD card, in sdmc:/config/NXDock/config.ini.
-// The key of the console is written there by NXDock itself and never shown on screen or logged.
-struct Config {
+// A library app NXDock was paired with.
+struct LinkConfig {
     std::string url;    // the library app, e.g. http://192.168.1.10:3000
     std::string key;    // the console key the app gave when paired (or typed by hand)
     std::string id;     // the id of the app, to find it again if its address changes
     std::string name;   // the name of the key in the app, shown in Settings
     std::string pin;    // with https: the hash of the app's public key, taken when first linked
     std::string wake;   // the MAC address of the computer of the app, to wake it (wake.hpp)
-    bool light = false; // light theme
 
     bool Linked() const { return !url.empty() && !key.empty(); }
+};
+
+// What NXDock keeps on the SD card, in sdmc:/config/NXDock/config.ini: the library in use.
+// The key of the console is written there by NXDock itself and never shown on screen or logged.
+struct Config : LinkConfig {
+    // the library of the other way: the one of the USB cable and the one of the network are kept
+    // apart, so going from one to the other asks for no new code
+    LinkConfig other;
+    bool light = false; // light theme
+
+    // puts in use the library of the cable, or the one of the network: none when there is none
+    void Prefer(bool cable);
     static Config Load();
     bool Save() const;
 };

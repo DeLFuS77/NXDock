@@ -12,7 +12,9 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <string>
 #include <thread>
+#include <utility>
 
 using namespace nxdock::cable;
 using Bytes = std::vector<unsigned char>;
@@ -167,6 +169,64 @@ struct Computer {
         default:
             break;
         }
+    }
+};
+
+// A web server on the computer: it answers a request once it is whole, with the bytes `answer` gives
+// for it; none: it never does.
+struct Web {
+    Computer& computer;
+    std::function<std::string(const std::string& head, const std::string& body)> answer;
+    std::map<uint16_t, std::string> asked;
+    std::map<uint16_t, bool> answered;
+    std::mutex mutex;
+    std::vector<std::string> heads; // of the requests, as they came
+    std::string last_body;
+
+    Web(Computer& c, std::function<std::string(const std::string&, const std::string&)> a) : computer(c), answer(std::move(a)) {
+        computer.own = [this](Kind kind, uint16_t id, const Bytes& data) { return Take(kind, id, data); };
+    }
+    std::string Head() {
+        std::lock_guard lock(mutex);
+        return heads.empty() ? "" : heads.back();
+    }
+    bool Take(Kind kind, uint16_t id, const Bytes& data) {
+        if (kind == Kind::Open) {
+            asked[id].clear();
+            answered[id] = false;
+            return false;
+        }
+        if (kind == Kind::Close) {
+            // the console goes: what was left to give it is not
+            computer.waiting.erase(id);
+            computer.credit.erase(id);
+            computer.ending.erase(id);
+            if (!std::exchange(answered[id], true)) computer.Say(Kind::Close, id, {});
+            return true;
+        }
+        if (kind != Kind::Data) return false;
+        if (answered[id]) return true; // on its way when it was closed here
+        computer.Say(Kind::Credit, id, Le(uint32_t(data.size())));
+        auto& request = asked[id];
+        request.append(data.begin(), data.end());
+        const size_t end = request.find("\r\n\r\n");
+        if (end == std::string::npos) return true;
+        const std::string head = request.substr(0, end + 2);
+        const size_t at = head.find("Content-Length: ");
+        const size_t size = at == std::string::npos ? 0 : std::stoul(head.substr(at + 16));
+        const bool refused = head.find(" /refused ") != std::string::npos; // before all of it came
+        if (!refused && request.size() < end + 4 + size) return true;
+        {
+            std::lock_guard lock(mutex);
+            heads.push_back(head);
+            last_body = request.substr(end + 4);
+        }
+        const std::string out = answer(head, request.substr(end + 4));
+        if (out.empty()) return true;
+        computer.waiting[id].assign(out.begin(), out.end());
+        computer.ending[id] = answered[id] = true;
+        computer.Give(id);
+        return true;
     }
 };
 

@@ -17,13 +17,15 @@ namespace nxdock {
 //    if its address changed;
 //  - the first time: it looks for the app on the network, picks it when there is only one, asks
 //    to be paired and shows the code; once the code is accepted in the app, the key comes by
-//    itself and is kept on the SD card when "Remember" is on.
+//    itself and is kept on the SD card when "Remember" is on;
+//  - over the USB cable, the same once a computer whose app answers is at the other end.
 // The work runs on its own thread; the interface reads a snapshot every frame.
 class Link {
 public:
     enum class State {
         Idle,
         Reconnecting, // checking the app it was paired with
+        Plug,         // over the USB cable: waiting for a computer whose app answers
         Searching,    // asking the network
         Choose,       // several apps found, or none: the user picks or types an address
         Asking,       // asking the chosen app to be paired
@@ -43,6 +45,7 @@ public:
         std::string code;     // as shown: ABCD-EFGH
         int seconds_left = 0; // until the code runs out
         std::string url, name, app_name;
+        bool cable = false;   // the one chosen, or in use, goes over the USB cable
         bool remember = true;
         bool enabled = true; // the app installs over the network now
         std::string error;
@@ -52,6 +55,13 @@ public:
     // Starts with what the SD card holds: reconnects when paired, else looks for the app.
     void Start(const Config& config);
     void Search();
+    // The library on the USB cable (cable_service.hpp): the one it was paired with, or a new one.
+    void UseCable();
+    // Back to the network from it: the one it was paired with there, or a search.
+    void UseNetwork();
+    // The cable is back with its library in use: whether it is still the same one. Connected
+    // meanwhile, and after it unless another computer is at the other end.
+    void CableBack();
     // The app it is paired with, asked again where it was (after waking its computer).
     void Reconnect();
     void Choose(int index);
@@ -66,6 +76,7 @@ public:
     View Snapshot();
     // Only the state, without copying the rest of the view (asked every frame).
     State CurrentState();
+    bool OverCable() const { return m_cable; }
     Config CurrentConfig();
     void SaveTheme(bool light);
     // The MAC address the app tells in its catalog, kept with the link it belongs to (wake.hpp).
@@ -81,12 +92,23 @@ private:
     // With https: keeps the key of the app the first time (see tls_pin.hpp).
     void TakePin(const std::string& url);
     void JobAddress();
+    void JobCable();
+    // pairs with m_target; false when the USB cable was pulled before there was a code
+    bool Pair();
+    // m_mutex held: which way the link goes, with the one it was paired with that way
+    void GoOver(bool cable);
+    // m_mutex held: whether the link in use is the one on the SD card for its way, and keeping it
+    // there; the one of the other way stays as it was
+    bool Remembered() const;
+    void Keep();
     void Set(State state);
     void Fail(State state, const std::string& error);
-    bool CheckKey(const std::string& url, const std::string& key, bool& enabled, std::string& error);
+    bool CheckKey(const std::string& url, const std::string& key, bool& enabled, std::string& error, long* status = nullptr);
 
     std::thread m_thread;
     std::atomic<bool> m_cancel{false};
+    std::atomic<bool> m_cable{false}; // m_view.cable, asked every frame
+    bool m_quiet = false;             // JobCable: the library is in use, nothing is said while it looks
     std::mutex m_mutex;
     View m_view;
     Config m_config;      // what is on the SD card

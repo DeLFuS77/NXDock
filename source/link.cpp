@@ -5,10 +5,12 @@
 #include "errors.hpp"
 #include "i18n_more.hpp"
 #include "log.hpp"
+#include "cable_http.hpp"
 
 #include <switch.h>
 #include <chrono>
 #include <cstdio>
+#include <utility>
 #include "http.hpp"
 #include "i18n.hpp"
 
@@ -147,18 +149,79 @@ void Link::TakePin(const std::string& url) {
     tls::SetPin(pin, m_session.url);
 }
 
+void Link::GoOver(bool cable) {
+    m_view.cable = m_cable = cable;
+    m_session.Prefer(cable);
+}
+
+bool Link::Remembered() const {
+    Config kept = m_config;
+    kept.Prefer(cable::Over(m_session.url));
+    return kept.Linked() && kept.key == m_session.key;
+}
+
+void Link::Keep() {
+    m_config.Prefer(cable::Over(m_session.url));
+    static_cast<LinkConfig&>(m_config) = m_session;
+    m_config.Save();
+}
+
 void Link::Start(const Config& config) {
     {
         std::lock_guard lock(m_mutex);
         m_config = config;
         m_session = config;
+        m_view.cable = m_cable = cable::Over(config.url);
     }
     tls::SetPin(config.pin, config.url);
     Run(config.Linked() ? &Link::JobReconnect : &Link::JobSearch);
 }
 
 void Link::Search() {
+    Stop();
+    {
+        std::lock_guard lock(m_mutex);
+        GoOver(false);
+    }
     Run(&Link::JobSearch);
+}
+
+void Link::UseCable() {
+    Stop();
+    {
+        std::lock_guard lock(m_mutex);
+        GoOver(true);
+        m_view.found.clear();
+        m_view.chosen = -1;
+        m_view.code.clear();
+        m_view.state = State::Plug;
+        m_view.error.clear();
+        m_moved = Library{};
+    }
+    Run(&Link::JobCable);
+}
+
+void Link::UseNetwork() {
+    Stop();
+    Config session;
+    {
+        std::lock_guard lock(m_mutex);
+        GoOver(false);
+        session = m_session;
+    }
+    if (!session.Linked()) {
+        Run(&Link::JobSearch);
+        return;
+    }
+    tls::SetPin(session.pin, session.url);
+    Run(&Link::JobReconnect);
+}
+
+void Link::CableBack() {
+    Stop();
+    if (!OverCable() || CurrentState() != State::Connected) return;
+    m_quiet = true;
+    Run(&Link::JobCable);
 }
 
 void Link::Reconnect() {
@@ -174,6 +237,7 @@ void Link::Choose(int index) {
         }
         m_view.chosen = index;
         m_target = m_view.found[index];
+        GoOver(false); // what is found is on the network
         // the app the console was paired with, found at a new address and picked by the user:
         // its key is tried there (and kept with the new address), not a new pairing
         moved = !m_moved.url.empty() && m_target.url == m_moved.url && m_target.id == m_moved.id && m_session.id == m_moved.id &&
@@ -204,12 +268,7 @@ void Link::JobMoved() {
     std::lock_guard lock(m_mutex);
     m_session.url = lib.url;
     m_session.id = lib.id;
-    if (m_config.Linked() && m_config.key == m_session.key) {
-        // remembered: keep the new address
-        m_config.url = lib.url;
-        m_config.id = lib.id;
-        m_config.Save();
-    }
+    if (Remembered()) Keep(); // the new address
     m_view.app_name = lib.name;
     m_view.enabled = enabled;
     m_view.state = State::Connected;
@@ -217,9 +276,16 @@ void Link::JobMoved() {
 }
 
 void Link::UseAddress(const std::string& typed) {
+    const std::string url = TrimUrl(typed);
+    if (cable::Over(url)) {
+        UseCable();
+        return;
+    }
+    Stop();
     {
         std::lock_guard lock(m_mutex);
-        m_typed = TrimUrl(typed);
+        m_typed = url;
+        GoOver(false);
     }
     Run(&Link::JobAddress);
 }
@@ -259,9 +325,12 @@ void Link::JobAddress() {
 }
 
 void Link::UseKey(const std::string& typed, const std::string& key) {
+    const std::string url = TrimUrl(typed);
+    Stop();
     {
         std::lock_guard lock(m_mutex);
-        m_session.url = TrimUrl(typed);
+        GoOver(cable::Over(url));
+        m_session.url = url;
         m_session.key = key;
         m_session.id.clear();
         m_session.name.clear();
@@ -272,23 +341,32 @@ void Link::UseKey(const std::string& typed, const std::string& key) {
 
 void Link::Forget() {
     Stop();
+    std::string pin, url;
+    bool linked = false;
     {
         std::lock_guard lock(m_mutex);
-        const bool light = m_config.light;
-        m_config = Config{};
-        m_config.light = light;
+        // only the one in use; without the one of the cable, back to the one of the network
+        const bool cable = m_view.cable;
+        m_config.Prefer(cable);
+        static_cast<LinkConfig&>(m_config) = LinkConfig{};
+        m_config.Prefer(false);
         m_config.Save();
         m_session = m_config;
         m_view = View{};
+        m_cable = false;
+        pin = m_session.pin;
+        url = m_session.url;
+        linked = m_session.Linked();
     }
-    tls::SetPin("");
-    Run(&Link::JobSearch);
+    tls::SetPin(pin, url);
+    Run(linked ? &Link::JobReconnect : &Link::JobSearch);
 }
 
 // Checks that the app takes the key: a byte of its speed test.
-bool Link::CheckKey(const std::string& url, const std::string& key, bool& enabled, std::string& error) {
+bool Link::CheckKey(const std::string& url, const std::string& key, bool& enabled, std::string& error, long* status) {
     const auto r = http::Get(url + "/install/speedtest?size=1", key, 4000);
     enabled = true;
+    if (status) *status = r.status;
     switch (r.status) {
         case 200:
         case 206:
@@ -314,12 +392,16 @@ bool Link::CheckKey(const std::string& url, const std::string& key, bool& enable
 }
 
 void Link::JobReconnect() {
-    Set(State::Reconnecting);
     Config session;
     {
         std::lock_guard lock(m_mutex);
         session = m_session;
     }
+    if (cable::Over(session.url)) {
+        JobCable();
+        return;
+    }
+    Set(State::Reconnecting);
     // 1. where it was
     std::string url = session.url;
     auto hello = http::Get(url + "/install/hello", "", 3000);
@@ -379,16 +461,75 @@ void Link::JobReconnect() {
     const bool moved = m_session.url != url || m_session.id != lib.id;
     m_session.url = url;
     m_session.id = lib.id;
-    if (moved && m_config.Linked() && m_config.key == m_session.key) {
-        // remembered: keep the new address
-        m_config.url = url;
-        m_config.id = lib.id;
-        m_config.Save();
-    }
+    // remembered: keep the new address, and that it is the one in use
+    if (Remembered() && (moved || m_config.url != url)) Keep();
     m_view.app_name = lib.name;
     m_view.enabled = enabled;
     m_view.state = State::Connected;
     m_view.error.clear();
+}
+
+// Over the USB cable there is no address to look for: it waits for a computer whose app answers,
+// tries the key it has for it, and asks to be paired when it has none.
+void Link::JobCable() {
+    Config session;
+    {
+        std::lock_guard lock(m_mutex);
+        session = m_session;
+    }
+    const bool quiet = std::exchange(m_quiet, false);
+    // paired already: the computer takes a moment to see the console, and only then is it told
+    // what to do
+    if (session.Linked() && !quiet) Set(State::Reconnecting);
+    for (int waited = 0; !m_cancel; SleepMs(100, m_cancel), waited += 100) {
+        if (!cable::Ready()) {
+            if (!quiet && (!session.Linked() || waited >= 5000)) Set(State::Plug);
+            continue;
+        }
+        const auto hello = http::Get(std::string(cable::kAddress) + "/install/hello", "", 4000);
+        if (m_cancel) {
+            return;
+        }
+        if (hello.status == 0) {
+            continue; // the cable was moved meanwhile
+        }
+        Library lib;
+        if (hello.status != 200 || !ReadHello(hello.body, cable::kAddress, lib)) {
+            ErrorText e{Tr().err_connect, "", TrM().pr_todo_code, "HTTP " + std::to_string(hello.status)};
+            Fail(State::Failed, PackError(e));
+            return;
+        }
+        // the key goes only to the app that gave it; the computer of another is asked for one
+        if (session.Linked() && (session.id.empty() || session.id == lib.id)) {
+            bool enabled = true;
+            long status = 0;
+            std::string error;
+            const bool taken = CheckKey(cable::kAddress, session.key, enabled, error, &status);
+            if (m_cancel) {
+                return;
+            }
+            if (!taken && (status == 0 || status >= 500)) {
+                SleepMs(1000, m_cancel);
+                continue;
+            }
+            if (taken) {
+                std::lock_guard lock(m_mutex);
+                const bool changed = m_session.id != lib.id || m_config.url != m_session.url;
+                m_session.id = lib.id;
+                if (Remembered() && changed) Keep();
+                m_view.app_name = lib.name;
+                m_view.enabled = enabled;
+                m_view.state = State::Connected;
+                m_view.error.clear();
+                return;
+            }
+        }
+        {
+            std::lock_guard lock(m_mutex);
+            m_target = lib;
+        }
+        if (Pair()) return;
+    }
 }
 
 void Link::JobSearch() {
@@ -422,6 +563,10 @@ void Link::JobSearch() {
 }
 
 void Link::JobPair() {
+    Pair();
+}
+
+bool Link::Pair() {
     Library target;
     {
         std::lock_guard lock(m_mutex);
@@ -441,7 +586,10 @@ void Link::JobPair() {
     const std::string body = "{\"console\":" + http::JsonQuote(ConsoleName()) + "}";
     const auto asked = http::PostJson(target.url + "/install/pair", body, "", 5000);
     if (m_cancel) {
-        return;
+        return true;
+    }
+    if (asked.status == 0 && cable::Over(target.url)) {
+        return false; // the cable was pulled
     }
     if (asked.status != 201) {
         const auto& s = Tr();
@@ -452,7 +600,7 @@ void Link::JobPair() {
             log_write("[NXDock] pairing: %s\n", e.code.c_str());
             Fail(State::Failed, PackError(e));
         }
-        return;
+        return true;
     }
     const std::string id = http::JsonString(asked.body, "id");
     const int life = int(http::JsonNumber(asked.body, "expires", 600));
@@ -466,7 +614,7 @@ void Link::JobPair() {
     while (!m_cancel) {
         SleepMs(2000, m_cancel);
         if (m_cancel) {
-            return;
+            return true;
         }
         const int left = life - int(std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - start).count());
         {
@@ -478,17 +626,17 @@ void Link::JobPair() {
             // still waiting, or a moment without network: keep asking until the code runs out
             if (left <= 0) {
                 Fail(State::Expired, Tr().link_expired);
-                return;
+                return true;
             }
             continue;
         }
         if (r.status == 403) {
             Fail(State::Refused, Tr().link_refused);
-            return;
+            return true;
         }
         if (r.status != 200) {
             Fail(State::Expired, Tr().link_expired);
-            return;
+            return true;
         }
         const std::string key = http::JsonString(r.body, "key");
         TakePin(target.url);
@@ -498,19 +646,15 @@ void Link::JobPair() {
         m_session.id = target.id;
         m_session.name = http::JsonString(r.body, "name");
         m_session.wake.clear(); // told by the catalog of this app
-        if (m_view.remember) {
-            const bool light = m_config.light;
-            m_config = m_session;
-            m_config.light = light;
-            m_config.Save();
-        }
+        if (m_view.remember) Keep();
         m_view.app_name = target.name;
         // the app tells it in the answer (an administrator may have turned it on as they accepted)
         m_view.enabled = http::JsonBool(r.body, "enabled", target.enabled);
         m_view.state = State::Connected;
         m_view.error.clear();
-        return;
+        return true;
     }
+    return true;
 }
 
 } // namespace nxdock

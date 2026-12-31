@@ -883,6 +883,11 @@ void App::ConfirmDialog() {
         case DialogKind::MtpNand:
             MtpAllowNand(true);
             break;
+        case DialogKind::CableLend:
+            m_dialog.kind = DialogKind::None;
+            m_cable_lent = true;
+            OpenMoreScreen(m_cable_for);
+            break;
         case DialogKind::SpaceClean:
         case DialogKind::SpaceArchive:
         case DialogKind::SpaceMove:
