@@ -759,7 +759,7 @@ private:
     void FollowCable();
     bool NoNetwork() const;         // and the library is not over the cable
     const char* CableUser() const;  // MTP or NS-USBloader, open now; nullptr when neither is
-    bool CableInstalls();           // something waits or installs from the library over the cable
+    bool CableInstalls() const;     // something waits or installs from the library over the cable
     bool CableOut() const;          // the library in use does not answer on it
     void ChooseCable();
     void LeaveCable();              // back to the network
@@ -772,8 +772,6 @@ private:
     MoreScreen m_cable_for = MoreScreen::Tiles; // what the question of the cable opens
     bool m_cable_lent = false;                  // it was answered: opened without asking
     bool m_cable_failed = false;                // the port could not be made
-    bool m_cable_jobs = false;
-    unsigned m_cable_jobs_version = ~0u;
     double m_cable_retry_at = 0;
     double m_cable_out_at = -1, m_cable_back_at = -100;
     std::string m_cable_says;                   // the pill, kept while it goes

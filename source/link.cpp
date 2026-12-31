@@ -473,17 +473,20 @@ void Link::JobReconnect() {
 // tries the key it has for it, and asks to be paired when it has none.
 void Link::JobCable() {
     Config session;
+    bool asked;
     {
         std::lock_guard lock(m_mutex);
         session = m_session;
+        asked = m_view.state == State::Plug; // chosen by hand: what to do is on the screen already
     }
     const bool quiet = std::exchange(m_quiet, false);
     // paired already: the computer takes a moment to see the console, and only then is it told
     // what to do
-    if (session.Linked() && !quiet) Set(State::Reconnecting);
+    const bool patient = session.Linked() && !asked;
+    if (patient && !quiet) Set(State::Reconnecting);
     for (int waited = 0; !m_cancel; SleepMs(100, m_cancel), waited += 100) {
         if (!cable::Ready()) {
-            if (!quiet && (!session.Linked() || waited >= 5000)) Set(State::Plug);
+            if (!quiet && (!patient || waited >= 5000)) Set(State::Plug);
             continue;
         }
         const auto hello = http::Get(std::string(cable::kAddress) + "/install/hello", "", 4000);

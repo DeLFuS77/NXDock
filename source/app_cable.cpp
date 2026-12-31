@@ -145,18 +145,12 @@ const char* App::CableUser() const {
     return m_more == MoreScreen::Mtp ? "MTP" : m_more == MoreScreen::Usb ? "NS-USBloader" : nullptr;
 }
 
-bool App::CableInstalls() {
-    // what waits or installs from the library over the cable, counted again when the queue changes
-    if (m_queue && m_cable_jobs_version != m_queue->Version()) {
-        m_cable_jobs_version = m_queue->Version();
-        m_cable_jobs = false;
-        for (const auto& j : m_queue->Jobs()) {
-            if ((j.state == InstallJob::State::Waiting || j.state == InstallJob::State::Running) && j.origin == InstallJob::Origin::Library && cable::Over(j.url)) {
-                m_cable_jobs = true;
-            }
-        }
-    }
-    return m_cable_jobs;
+bool App::CableInstalls() const {
+    // what waits or installs from the library over the cable
+    return m_queue && m_queue->AnyJob([](const InstallJob& j) {
+        return (j.state == InstallJob::State::Waiting || j.state == InstallJob::State::Running) &&
+               j.origin == InstallJob::Origin::Library && cable::Over(j.url);
+    });
 }
 
 void App::FollowCable() {

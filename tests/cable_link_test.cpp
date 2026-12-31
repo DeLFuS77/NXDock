@@ -234,6 +234,17 @@ int main(int, char** argv) {
         plug.In(home);
         CHECK(Until([&] { return link.CurrentState() == State::Connected; }) && home.pairings == 1);
 
+        // chosen by hand with the cable out: it says to plug it in at once, and goes on by itself
+        plug.Out();
+        CHECK(Until([&] { return service.Now() == Line::Loose; }));
+        link.UseCable();
+        for (int i = 0; i < 30; i++) {
+            CHECK(link.CurrentState() == State::Plug);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        plug.In(home);
+        CHECK(Until([&] { return link.CurrentState() == State::Connected; }) && home.pairings == 1);
+
         // its key was taken away there: a new code
         home.knows_key = home.accepts = false;
         link.Reconnect();
