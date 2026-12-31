@@ -159,7 +159,8 @@ void App::BatchText(DialogContent& dc) {
     RoomText(dc, sd);
     dc.can = marked > 0 && !dc.over;
     const std::string time = TimeText(all);
-    dc.note = (time.empty() ? "" : time + " ") + tt.bt_goes_on;
+    dc.note = time;
+    if (marked > 1) dc.note += (time.empty() ? "" : " ") + std::string(tt.bt_goes_on);
     std::snprintf(text, sizeof(text), tt.bt_install_fmt, SizeText(all).c_str());
     dc.primary = text;
 }

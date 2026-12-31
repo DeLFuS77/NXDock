@@ -150,24 +150,26 @@ void App::DrawDialog(NVGcontext* vg) {
     }
     if (!lines.empty()) {
         const float lh = shown * lp + (more ? 30 : 0) + 12;
+        // a long one leaves room on its right for the bar that tells there is more
+        const float side = dc.total > int(lines.size()) ? 9.f : 0.f;
         ui::FillRound(vg, x + pad, cy, iw, lh, 12, t.panel2);
         ui::StrokeRound(vg, x + pad + .5f, cy + .5f, iw - 1, lh - 1, 12, t.line, 1);
         for (int i = 0; i < shown; i++) {
             const Line& l = lines[i];
             const float ly = cy + 6 + i * lp + lp / 2;
             if (l.focus) {
-                ui::FillRound(vg, x + pad + 4, ly - lp / 2 + 2, iw - 8, lp - 4, 8, t.panel);
-                ui::StrokeRound(vg, x + pad + 4, ly - lp / 2 + 2, iw - 8, lp - 4, 8, t.work, 2.5f);
+                ui::FillRound(vg, x + pad + 4, ly - lp / 2 + 2, iw - 8 - side, lp - 4, 8, t.panel);
+                ui::StrokeRound(vg, x + pad + 4, ly - lp / 2 + 2, iw - 8 - side, lp - 4, 8, t.work, 2.5f);
             }
             if (l.hit >= 0) AddHit(x + pad, ly - lp / 2, iw, lp, HitKind::DialogLine, l.hit);
             if (i > 0) {
                 nvgBeginPath(vg);
-                nvgRect(vg, x + pad + 14, ly - lp / 2, iw - 28, 1);
+                nvgRect(vg, x + pad + 14, ly - lp / 2, iw - 28 - side, 1);
                 nvgFillColor(vg, t.line);
                 nvgFill(vg);
             }
             if (l.key_y) ui::Symbol(vg, t, x + pad + iw - 30, ly, 24, ui::glyph::Y, t.muted, HidNpadButton_Y);
-            const float rw = l.key_y ? 30.f : ui::TextWidth(vg, 15, l.right.c_str());
+            const float rw = (l.key_y ? 30.f : ui::TextWidth(vg, 15, l.right.c_str())) + side;
             float tx = x + pad + 16;
             if (l.mark) {
                 // a filled tick, or a warning triangle in amber
@@ -210,10 +212,10 @@ void App::DrawDialog(NVGcontext* vg) {
                 ui::StrokeRound(vg, tagx, ly - 11, tw, 22, 6, t.line, 1);
                 ui::Text(vg, tagx + tw / 2, ly, 13, t.muted, l.tag.c_str(), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             }
-            ui::Text(vg, x + pad + iw - 16, ly, 15, colored ? l.color : t.muted, l.right.c_str(),
+            ui::Text(vg, x + pad + iw - 16 - side, ly, 15, colored ? l.color : t.muted, l.right.c_str(),
                      NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         }
-        if (dc.total > int(lines.size())) {
+        if (side > 0) {
             // more above or below: a thin bar tells where this is, and a finger drags the list
             const float room_h = lh - 20, bar_h = std::max(24.f, room_h * float(lines.size()) / float(dc.total));
             const float at = (room_h - bar_h) * float(dc.first) / float(dc.total - int(lines.size()));
