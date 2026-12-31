@@ -108,7 +108,8 @@ void App::RoomText(DialogContent& dc, unsigned long long sd) {
     dc.over = dc.bar && sd + RoomMargin(m_sd_total_bytes) > u64(m_sd_free_bytes);
     if (!dc.over) return;
     char text[200];
-    std::snprintf(text, sizeof(text), TrT().bt_no_room_fmt, SizeText(sd + RoomMargin(m_sd_total_bytes) - u64(m_sd_free_bytes)).c_str());
+    // with ticks something can be left out; what the library sends is taken whole
+    std::snprintf(text, sizeof(text), m_dialog.kind == DialogKind::Batch ? TrT().bt_no_room_fmt : TrM().nr_missing_fmt, SizeText(sd + RoomMargin(m_sd_total_bytes) - u64(m_sd_free_bytes)).c_str());
     dc.warn = text;
 }
 
