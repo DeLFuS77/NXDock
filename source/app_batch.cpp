@@ -141,8 +141,13 @@ void App::BatchText(DialogContent& dc) {
     char text[200];
     std::snprintf(text, sizeof(text), tt.bt_title_fmt, marked);
     dc.title = text;
+    // only one left: its name
+    for (int i = 0; marked == 1 && i < n; i++) {
+        if (m_dialog.marks[size_t(i)]) dc.title = m_batch[size_t(i)].name;
+    }
     // a window of five around the focus, each with its box
     const int first = std::clamp(m_dialog.entry - 2, 0, std::max(0, n - 5));
+    dc.first = first, dc.total = n;
     for (int r = first; r < n && r < first + 5; r++) {
         const BatchRow& b = m_batch[size_t(r)];
         DialogLine l{b.name, b.jobs.front().nand ? WhereText(true) : "", b.what + " \xC2\xB7 " + SizeText(b.size), m_theme.text};

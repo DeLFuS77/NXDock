@@ -249,6 +249,7 @@ App::Fill App::DialogStudyText(DialogContent& dc) {
             const atmos::Language* now = atmos::LanguageByCode(m_locale_lang);
             // a window of five around the focus
             const int first = std::clamp(m_dialog.entry - 2, 0, std::max(0, n - 5));
+            dc.first = first, dc.total = n;
             for (int r = first; r < n && r < first + 5; r++) {
                 const int idx = m_dialog.langs[size_t(r)];
                 std::string name = tt.lg_console;
@@ -288,6 +289,7 @@ App::Fill App::DialogStudyText(DialogContent& dc) {
             const int n = int(m_crash.size());
             m_dialog.entry = std::clamp(m_dialog.entry, 0, std::max(0, n - 1));
             const int first = std::clamp(m_dialog.entry - 2, 0, std::max(0, n - 5));
+            dc.first = first, dc.total = n;
             for (int r = first; r < n && r < first + 5; r++) {
                 const auto& c = m_crash[size_t(r)];
                 std::string right = WhenText(c.when) + " \xC2\xB7 " + draw::Size(c.bytes);
@@ -309,6 +311,7 @@ App::Fill App::DialogStudyText(DialogContent& dc) {
             const int n = int(found.size()) + 1;
             m_dialog.entry = std::clamp(m_dialog.entry, 0, n - 1);
             const int first = std::clamp(m_dialog.entry - 2, 0, std::max(0, n - 5));
+            dc.first = first, dc.total = n;
             for (int r = first; r < n && r < first + 5; r++) {
                 DialogLine l;
                 if (r < int(found.size())) {

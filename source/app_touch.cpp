@@ -49,9 +49,10 @@ void App::ReadTouch(u64& down) {
                 m_list_area = m_list_area2;
                 m_list_pitch = m_list_pitch2;
             }
-            m_list_drag = m_list_pitch > 0 && m_dialog.kind == DialogKind::None && !m_menu && !m_act && !m_wifi_open && m_quick < 0 &&
+            m_list_drag = m_list_pitch > 0 && (m_dialog.kind == DialogKind::None || m_dialog_total > 0) && !m_menu && !m_act && !m_wifi_open && m_quick < 0 &&
                           m_list_area.Contains(x, y);
             m_drag_steps = 0;
+            m_drag_first0 = m_dialog_first;
             // the A-Z bar on the right edge: tapped or dragged along, it jumps to the letter
             m_az_touch = AzBarShown() && m_dialog.kind == DialogKind::None && !m_menu && !m_act && m_quick < 0 && x >= g_az_x - 22 &&
                          x < g_az_x + kAzW + 12 && y >= kAzTop - 8 && y < kAzTop + g_az_height + 8;
@@ -152,7 +153,7 @@ void App::ReadTouch(u64& down) {
                 m_swipe = true;
             } else if (std::fabs(dy) > kDragSlop && (in_grid || m_list_drag)) {
                 m_dragging = true;
-                if (m_list_drag) ListDragStarts();
+                if (m_list_drag && !m_dialog_total) ListDragStarts();
             }
         }
         if (m_swipe) {
@@ -161,6 +162,9 @@ void App::ReadTouch(u64& down) {
             float follow = dx;
             if (sub && follow < 0) follow *= 0.15f;
             m_swipe_dx = ui::Still() ? 0.f : follow * (sub ? 0.6f : 0.45f);
+        } else if (m_dragging && m_list_drag && m_dialog_total > 0) {
+            // the list of a window goes with the finger: its focus in the middle, as it is drawn
+            if (m_list_pitch > 0) m_dialog.entry = std::clamp(m_drag_first0 + int(std::lround((m_touch_y0 - y) / m_list_pitch)), 0, m_dialog_total - 5) + 2;
         } else if (m_dragging && m_list_drag) {
             // a row dragged up shows the next one: the focus goes down by one, as with the pad
             const int steps = int((m_touch_y0 - y) / m_list_pitch);
@@ -211,7 +215,7 @@ void App::ReadTouch(u64& down) {
             m_swipe = false;
         } else if (m_dragging && m_list_drag) {
             // let go with speed: the list goes on a few rows, slowing down (16A)
-            if (!ui::Still() && std::fabs(m_drag_v) > 400 && m_list_pitch > 0) {
+            if (!ui::Still() && std::fabs(m_drag_v) > 400 && m_list_pitch > 0 && !m_dialog_total) {
                 m_list_fling = -m_drag_v;
                 m_list_fling_d = 0;
                 m_list_fling_pitch = m_list_pitch;
@@ -681,6 +685,7 @@ bool App::Tap(float x, float y, u64& down) {
                 if (m_dialog.kind == DialogKind::UpdateHere || m_dialog.kind == DialogKind::Batch) {
                     m_dialog.entry = it->index;
                     if (it->index >= 0 && it->index < int(m_dialog.marks.size())) m_dialog.marks[size_t(it->index)] ^= 1;
+                    m_dialog.focus = 1;
                     break;
                 }
                 if (m_dialog.kind == DialogKind::SpaceDump || m_dialog.kind == DialogKind::SpaceCard) {

@@ -8,9 +8,14 @@
 - Several games of the Library install at once: mark them from the menu of + or by holding a cover, and a window shows what goes of each, its room on the microSD card and about how long it takes
 - What the library sends shows its room on the microSD card before saying yes
 
+### Improvements
+
+- The long lists of a window also move with a finger, and a thin bar tells that there is more
+
 ### Fixes
 
 - An NSZ or XCZ whose game starts with very small parts installs, instead of failing with a table that is not valid
+- The headings of an error left the accented letters in lower case
 
 ## 1.0.13
 

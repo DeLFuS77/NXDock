@@ -896,6 +896,7 @@ void App::Draw(NVGcontext* vg) {
     m_hits.clear();
     m_hint_rects.clear();
     m_list_pitch = m_list_pitch2 = 0; // set again by the lists drawn, if any
+    m_dialog_total = 0;
     const bool low = m_queue && m_queue->Busy() && m_battery >= 0 && m_battery < 20 && !m_charging;
     {
         perf::Timer t_("draw: background and aurora");

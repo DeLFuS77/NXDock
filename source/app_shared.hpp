@@ -251,11 +251,11 @@ inline float ErrorCard(NVGcontext* vg, const Theme& t, float x, float y, float w
         nvgRestore(vg);
     }
     if (!e.what.empty()) {
-        ui::Text(vg, x + pad, what_y + 8, 13, t.muted, AsciiUpper(m.what_happened).c_str());
+        ui::Text(vg, x + pad, what_y + 8, 13, t.muted, HeadingUpper(m.what_happened).c_str());
         TextBox(vg, x + pad, what_y + 18, iw, 16, t.text, e.what.c_str());
     }
     if (!e.todo.empty()) {
-        ui::Text(vg, x + pad, todo_y + 8, 13, t.muted, AsciiUpper(m.what_to_do).c_str());
+        ui::Text(vg, x + pad, todo_y + 8, 13, t.muted, HeadingUpper(m.what_to_do).c_str());
         TextBox(vg, x + pad, todo_y + 18, iw, 16, t.text, e.todo.c_str());
     }
     if (!e.code.empty()) {

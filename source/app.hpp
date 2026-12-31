@@ -649,7 +649,7 @@ private:
     double m_screen_off_at = -100; // the countdown started
     // the animation pass: when the dialog, the notice, a list or a screen of More appeared
     double m_dialog_at = -100, m_notice_at = -100, m_more_at = -100, m_list_at = -100;
-    ui::Glide m_glide_list, m_glide_side;
+    ui::Glide m_glide_list, m_glide_side, m_glide_dialog;
     // the lists of the tabs, each with its own: the focus that glides (in the list, in pixels) and
     // the scroll that follows it smoothly
     ui::Glide m_glide_shop_scroll, m_glide_set_focus, m_glide_set_h, m_glide_set_scroll, m_glide_queue_focus;
@@ -897,6 +897,7 @@ private:
         std::string title, body, note, primary, error;
         std::string warn; // a warning that is not an error: in orange, above the note (#4)
         std::vector<DialogLine> lines;
+        int first = 0, total = 0; // a long list shows a few of its rows: from which one, of how many
         bool can = true, bar = false;
         bool bar_sd = false, over = false; // the bar is of the SD card; what goes does not fit there
         bool verify_bar = false, verify_running = false;
@@ -968,6 +969,8 @@ private:
     ui::HitRect m_list_area{};
     float m_list_pitch = 0;
     bool m_list_drag = false;
+    // the long list of the window on screen (set while drawing): its first row shown, its rows
+    int m_dialog_first = 0, m_dialog_total = 0, m_drag_first0 = 0;
     int m_drag_steps = 0, m_drag_pending = 0;
 
     // r: the corner of what is drawn there, which the wave of a finger follows

@@ -213,6 +213,18 @@ void App::DrawDialog(NVGcontext* vg) {
             ui::Text(vg, x + pad + iw - 16, ly, 15, colored ? l.color : t.muted, l.right.c_str(),
                      NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         }
+        if (dc.total > int(lines.size())) {
+            // more above or below: a thin bar tells where this is, and a finger drags the list
+            const float room_h = lh - 20, bar_h = std::max(24.f, room_h * float(lines.size()) / float(dc.total));
+            const float at = (room_h - bar_h) * float(dc.first) / float(dc.total - int(lines.size()));
+            NVGcolor thumb = t.muted;
+            thumb.a = 0.55f;
+            ui::FillRound(vg, x + pad + iw - 9, cy + 10 + m_glide_dialog.Step(at), 4, bar_h, 2, thumb);
+            ListArea(x + pad, cy, iw, shown * lp + 12, lp);
+            m_list_pitch2 = 0;
+            m_dialog_first = dc.first;
+            m_dialog_total = dc.total;
+        }
         if (more) {
             char text[48];
             std::snprintf(text, sizeof(text), s.more_count, int(lines.size()) - shown);
@@ -233,31 +245,35 @@ void App::DrawDialog(NVGcontext* vg) {
             const float uw = float(used / total) * bw;
             // what goes grows in from what is taken
             const float tw = std::min(bw - uw, float(double(size) / total) * bw) * ui::EaseOut(ui::Appear(m_dialog_at + 0.15, 0.4f));
-            nvgSave(vg);
-            nvgIntersectScissor(vg, x + pad, cy, bw, bh);
             NVGcolor used_c = t.muted;
             used_c.a = 0.45f;
-            ui::FillRound(vg, x + pad, cy, uw + 9, bh, 9, used_c);
-            nvgBeginPath(vg);
-            nvgRect(vg, x + pad + uw, cy, tw, bh);
-            nvgFillColor(vg, adds);
-            nvgFill(vg);
-            nvgRestore(vg);
+            // each part is the whole bar cut where it goes: its ends stay round
+            const auto part = [&](float from, float wide, const NVGcolor& color) {
+                nvgSave(vg);
+                nvgIntersectScissor(vg, x + pad + from, cy, wide, bh);
+                ui::FillRound(vg, x + pad, cy, bw, bh, 9, color);
+                nvgRestore(vg);
+            };
+            part(0, uw, used_c);
+            part(uw, tw, adds);
             ui::StrokeRound(vg, x + pad + .5f, cy + .5f, bw - 1, bh - 1, 9, t.line, 1);
             char a[64], b[64], c[96];
             std::snprintf(a, sizeof(a), s.used_fmt, SizeText(u64(used)).c_str());
             std::snprintf(b, sizeof(b), s.will_take_fmt, SizeText(size).c_str());
-            const u64 after = u64(bar_free) > size ? u64(bar_free) - size : 0;
-            std::snprintf(c, sizeof(c), s.free_after_fmt, SizeText(after).c_str(), SizeText(u64(bar_total)).c_str());
+            // it does not fit: nothing would be left, and that is told beside it
+            const bool left = u64(bar_free) > size;
+            if (left) std::snprintf(c, sizeof(c), s.free_after_fmt, SizeText(u64(bar_free) - size).c_str(), SizeText(u64(bar_total)).c_str());
             float lx = x + pad;
             const float ly = cy + bh + 20;
             ui::FillRound(vg, lx, ly - 6, 12, 12, 3, used_c);
             lx = ui::Text(vg, lx + 18, ly, 15, t.muted, a) + 22;
             ui::FillRound(vg, lx, ly - 6, 12, 12, 3, adds);
             lx = ui::Text(vg, lx + 18, ly, 15, t.muted, b) + 22;
-            ui::FillRound(vg, lx, ly - 6, 12, 12, 3, t.panel2);
-            ui::StrokeRound(vg, lx + .5f, ly - 5.5f, 11, 11, 3, t.line, 1);
-            ui::Text(vg, lx + 18, ly, 15, t.muted, c);
+            if (left) {
+                ui::FillRound(vg, lx, ly - 6, 12, 12, 3, t.panel2);
+                ui::StrokeRound(vg, lx + .5f, ly - 5.5f, 11, 11, 3, t.line, 1);
+                ui::Text(vg, lx + 18, ly, 15, t.muted, c);
+            }
         } else {
             ui::Text(vg, x + pad, cy + bh / 2, 15, t.muted, TrM().pc_unknown);
         }
@@ -426,7 +442,7 @@ void App::DrawDialog(NVGcontext* vg) {
     // its own hint bar, over the one of the screen
     std::vector<ui::HitRect> rects;
     std::vector<ui::Hint> hints = {{ui::glyph::A, s.choose, HidNpadButton_A}};
-    if (std::any_of(lines.begin(), lines.end(), [](const Line& l) { return l.tick >= 0; })) hints.push_back({ui::glyph::Y, TrT().bt_tick, HidNpadButton_Y});
+    if (m_dialog.kind == DialogKind::UpdateHere || m_dialog.kind == DialogKind::Batch) hints.push_back({ui::glyph::Y, TrT().bt_tick, HidNpadButton_Y});
     hints.push_back({ui::glyph::B, info ? s.close : cancel_label.c_str(), HidNpadButton_B});
     ui::HintBar(vg, t, nullptr, hints, rects);
     AddHints(rects);
@@ -499,6 +515,7 @@ void App::UpdateDialog(u64 down, u64 held) {
         if (down & HidNpadButton_Y) {
             auto& mark = m_dialog.marks[size_t(std::clamp(m_dialog.entry, 0, n - 1))];
             mark = !mark;
+            m_dialog.focus = 1; // back on the action, which it left while nothing could be done
             return;
         }
     }
