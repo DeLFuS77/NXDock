@@ -169,6 +169,17 @@ struct PlayEntry {
 std::string InventoryJson(const std::vector<InstalledContent>& items, const ConsoleFacts* console = nullptr,
                           const std::vector<PlayEntry>* play = nullptr);
 
+// Every entry of a list the system gives by pages: ask(from, page, count, &given) fills `page` with the
+// entries after the first `from`, and is false when it fails; each(entry) takes them one by one. A page
+// that comes short is the last one.
+template <typename Entry, size_t N, typename Ask, typename Each>
+void EachOfPages(Entry (&page)[N], Ask ask, Each each) {
+    for (int from = 0, given = 0; ask(from, page, int(N), &given) && given > 0; from += given) {
+        for (int i = 0; i < given && i < int(N); i++) each(page[i]);
+        if (given < int(N)) return;
+    }
+}
+
 // What the console has installed, by application id; with list, every content too.
 std::map<u64, InstalledState> ReadInstalled(std::vector<InstalledContent>* list = nullptr);
 

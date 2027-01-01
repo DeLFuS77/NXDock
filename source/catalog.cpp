@@ -373,44 +373,46 @@ std::map<u64, InstalledState> ReadInstalled(std::vector<InstalledContent>* list)
         for (s32 i = 0; i < count; i++) {
             const u64 app = records[i].application_id;
             InstalledState state;
-            NsApplicationContentMetaStatus metas[32];
-            s32 metas_count = 0;
-            if (R_SUCCEEDED(nsListApplicationContentMetaStatus(app, 0, metas, 32, &metas_count))) {
-                for (s32 m = 0; m < metas_count; m++) {
-                    if (!present(metas[m])) {
-                        continue;
-                    }
-                    if (list && (metas[m].meta_type == NcmContentMetaType_Application || metas[m].meta_type == NcmContentMetaType_Patch ||
-                                 metas[m].meta_type == NcmContentMetaType_AddOnContent)) {
-                        list->push_back({metas[m].application_id, metas[m].meta_type, metas[m].version,
-                                         metas[m].storageID == NcmStorageId_BuiltInUser});
-                    }
-                    switch (metas[m].meta_type) {
-                        case NcmContentMetaType_Application:
-                            state.base = true;
-                            state.version = std::max(state.version, metas[m].version);
-                            state.base_nand = metas[m].storageID == NcmStorageId_BuiltInUser;
-                            break;
-                        case NcmContentMetaType_Patch: state.patch = std::max(state.patch, metas[m].version); break;
-                        case NcmContentMetaType_AddOnContent: {
-                            state.dlc.insert(metas[m].application_id);
-                            NcmContentMetaDatabase* db = metas[m].storageID == NcmStorageId_SdCard && sd_open        ? &sd_db
-                                                         : metas[m].storageID == NcmStorageId_BuiltInUser && nand_open ? &nand_db
-                                                                                                                       : nullptr;
-                            if (db) {
-                                NcmContentMetaKey key{};
-                                key.id = metas[m].application_id;
-                                key.version = metas[m].version;
-                                key.type = metas[m].meta_type;
-                                key.install_type = NcmContentInstallType_Full;
-                                state.dlc_needs = std::max(state.dlc_needs, DlcRequired(db, key));
-                            }
-                            break;
-                        }
-                        default: break;
-                    }
+            // a game with its update and many DLC takes more than one page: only the first was read, and
+            // the Library called the rest missing (#25)
+            NsApplicationContentMetaStatus page[32];
+            const auto ask = [app](int from, NsApplicationContentMetaStatus* to, int room, int* given) {
+                return R_SUCCEEDED(nsListApplicationContentMetaStatus(app, from, to, room, given));
+            };
+            EachOfPages(page, ask, [&](const NsApplicationContentMetaStatus& meta) {
+                if (!present(meta)) {
+                    return;
                 }
-            }
+                if (list && (meta.meta_type == NcmContentMetaType_Application || meta.meta_type == NcmContentMetaType_Patch ||
+                             meta.meta_type == NcmContentMetaType_AddOnContent)) {
+                    list->push_back({meta.application_id, meta.meta_type, meta.version,
+                                     meta.storageID == NcmStorageId_BuiltInUser});
+                }
+                switch (meta.meta_type) {
+                    case NcmContentMetaType_Application:
+                        state.base = true;
+                        state.version = std::max(state.version, meta.version);
+                        state.base_nand = meta.storageID == NcmStorageId_BuiltInUser;
+                        break;
+                    case NcmContentMetaType_Patch: state.patch = std::max(state.patch, meta.version); break;
+                    case NcmContentMetaType_AddOnContent: {
+                        state.dlc.insert(meta.application_id);
+                        NcmContentMetaDatabase* db = meta.storageID == NcmStorageId_SdCard && sd_open          ? &sd_db
+                                                     : meta.storageID == NcmStorageId_BuiltInUser && nand_open ? &nand_db
+                                                                                                               : nullptr;
+                        if (db) {
+                            NcmContentMetaKey key{};
+                            key.id = meta.application_id;
+                            key.version = meta.version;
+                            key.type = meta.meta_type;
+                            key.install_type = NcmContentInstallType_Full;
+                            state.dlc_needs = std::max(state.dlc_needs, DlcRequired(db, key));
+                        }
+                        break;
+                    }
+                    default: break;
+                }
+            });
             if (state.base || state.patch || !state.dlc.empty()) {
                 installed[app] = state;
             }
