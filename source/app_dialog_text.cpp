@@ -200,7 +200,7 @@ App::Fill App::DialogInstallText(DialogContent& dc) {
                 const u64 app = (id - 0x1000) & ~u64(0xFFF);
                 u32 have = 0;
                 const auto it = installed.find(app);
-                if (it != installed.end()) have = it->second.patch;
+                if (it != installed.end()) have = it->second.Version();
                 for (const auto& o : m_dialog.jobs) {
                     u64 oid = o.title_id;
                     u32 ov = o.version;
@@ -311,7 +311,7 @@ App::Fill App::DialogInstallText(DialogContent& dc) {
             dc.first = first, dc.total = int(rows.size());
             for (int r = first; r < int(rows.size()) && r < first + 5; r++) {
                 const CatalogFile& f = g.files[rows[r]];
-                const bool here = f.version == g.installed.patch;
+                const bool here = f.version == g.installed.Version();
                 Line l{VersionText(f.version), here ? s.installed_tag : "",
                        AsciiUpper(f.format) + " \xC2\xB7 " + SizeText(f.size), t.text};
                 l.focus = r == m_dialog.entry;
@@ -320,7 +320,7 @@ App::Fill App::DialogInstallText(DialogContent& dc) {
             }
             const CatalogFile& chosen = g.files[rows[size_t(m_dialog.entry)]];
             char text[96];
-            if (chosen.version == g.installed.patch) {
+            if (chosen.version == g.installed.Version()) {
                 dc.primary = m.ver_installed;
                 dc.can = false;
             } else if (chosen.version < g.installed.patch) {

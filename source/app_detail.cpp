@@ -403,7 +403,7 @@ void App::UpdateDetail(u64 down, u64 held) {
     if ((down & HidNpadButton_X) && g.installed.base && !m_shop_active) {
         // the cheats and mods of this game; B comes back here
         OpenMods();
-        OpenModsGame(g.title_id, g.name, g.installed.patch);
+        OpenModsGame(g.title_id, g.name, g.installed.Version());
         m_mods_from_detail = true;
         m_tab = Tab::More;
         return;
@@ -491,7 +491,7 @@ void App::DrawDetail(NVGcontext* vg) {
         return c.app_id == g.title_id;
     });
     if (g.installed.base) {
-        facts.push_back({s.on_console, VersionText(g.installed.patch), t.ok});
+        facts.push_back({s.on_console, VersionText(g.installed.Version()), t.ok});
     } else {
         facts.push_back({s.on_console, "—", t.muted});
     }
@@ -574,8 +574,8 @@ void App::DrawDetail(NVGcontext* vg) {
             case CatalogFile::Kind::Game: label = s.base_game; installed = g.installed.base; break;
             case CatalogFile::Kind::Update:
                 label = VersionText(f.version);
-                fresh = g.installed.base && f.version > g.installed.patch;
-                installed = g.installed.base && f.version <= g.installed.patch;
+                fresh = g.installed.base && f.version > g.installed.Version();
+                installed = g.installed.base && f.version <= g.installed.Version();
                 break;
             case CatalogFile::Kind::Dlc:
                 label = s.dlc_prefix + (f.dlc_name.empty() ? f.name : f.dlc_name);
@@ -658,7 +658,7 @@ void App::OpenVersions() {
     // the focus on the version installed, or the newest
     m_dialog.entry = 0;
     for (int r = 0; r < int(rows.size()); r++) {
-        if (g.files[rows[r]].version == g.installed.patch) m_dialog.entry = r;
+        if (g.files[rows[r]].version == g.installed.Version()) m_dialog.entry = r;
     }
 }
 

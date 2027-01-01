@@ -210,7 +210,7 @@ void App::FollowSaveAuto() {
             it.user = u;
             it.app_id = sv.app_id;
             const auto f = installed.find(sv.app_id);
-            if (f != installed.end()) it.version = f->second.patch;
+            if (f != installed.end()) it.version = f->second.Version();
             items.push_back(it);
         }
     }
@@ -454,7 +454,7 @@ void App::VaultMenuDo(int row) {
     const auto installed = m_queue ? m_queue->Installed() : std::map<u64, InstalledState>{};
     const auto version = [&](unsigned long long app) {
         const auto it = installed.find(app);
-        return it != installed.end() ? unsigned(it->second.patch) : 0u;
+        return it != installed.end() ? unsigned(it->second.Version()) : 0u;
     };
     if (row == 0) {
         // every save of this kind (and user), or only those marked with Y, one after the other:
@@ -623,7 +623,7 @@ void App::UpdateVault(u64 down, u64 held) {
         if (m_queue) {
             const auto installed = m_queue->Installed();
             const auto it = installed.find(save.app_id);
-            if (it != installed.end()) version = it->second.patch;
+            if (it != installed.end()) version = it->second.Version();
         }
         // to the library when linked, else to the SD card (9A)
         m_vault->StartBackup(c.Linked() ? c.url : std::string{}, c.key, user, save.app_id, version, note, m_vault_kind);

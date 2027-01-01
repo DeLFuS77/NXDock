@@ -596,7 +596,7 @@ bool InstallQueue::ModsBefore(u64 app, u32 to, const std::string& game) {
         fn = m_mods_check;
         auto it = m_installed.find(app);
         if (it == m_installed.end() || !it->second.base) return true; // not installed: nothing to break
-        from = it->second.patch;
+        from = it->second.Version();
     }
     if (!fn) return true;
     const std::string what = fn(app, from, to);
@@ -639,7 +639,7 @@ bool InstallQueue::CopyBefore(u64 app, int why, u32 to, const std::string& game)
         std::lock_guard lock(m_mutex);
         fn = m_save_copy;
         auto it = m_installed.find(app);
-        if (it != m_installed.end()) current = it->second.patch;
+        if (it != m_installed.end()) current = it->second.Version();
     }
     if (!fn) return true;
     m_copy_done = 0;
