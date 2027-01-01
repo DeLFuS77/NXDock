@@ -7,6 +7,7 @@
 - How the dumps are named can be chosen, in each dump and in Settings
 - Several games of the Library install at once: mark them from the menu of + or by holding a cover, and a window shows what goes of each, its room on the microSD card and about how long it takes
 - What the library sends shows its room on the microSD card before saying yes
+- Compress games shows how much all the games compressed until now save. Thanks to drmniq for the idea
 
 ### Improvements
 
@@ -16,6 +17,7 @@
 
 - An NSZ or XCZ whose game starts with very small parts installs, instead of failing with a table that is not valid
 - The headings of an error left the accented letters in lower case
+- In Compress games, the row of a compressed game also counts what its DLC saved, and the free space is no longer cut in Russian
 
 ## 1.0.13
 

@@ -99,6 +99,22 @@ std::vector<CompressedGame> LoadCompressed(const std::string& path) {
     return out;
 }
 
+unsigned long long DlcSaved(const std::vector<CompressedGame>& marks, unsigned long long app) {
+    unsigned long long saved = 0;
+    for (const auto& m : marks) {
+        if (IsDlc(m.app_id) && DlcGame(m.app_id) == app) saved += m.saved;
+    }
+    return saved;
+}
+
+unsigned long long SavedNow(const std::vector<CompressedGame>& marks, const std::function<bool(unsigned long long)>& installed) {
+    unsigned long long saved = 0;
+    for (const auto& m : marks) {
+        if (m.saved && installed(m.app_id)) saved += m.saved;
+    }
+    return saved;
+}
+
 bool SavePendingRecords(const std::string& path, unsigned long long app, const std::vector<PendingRecord>& records) {
     FILE* f = std::fopen(path.c_str(), "w");
     if (!f) return false;
