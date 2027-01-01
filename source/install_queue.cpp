@@ -1148,6 +1148,7 @@ void InstallQueue::RunJob(InstallJob& job) {
     entry.written = job.written;
     entry.seconds = job.seconds;
     entry.result = HistoryResult(job.state);
+    entry.network = job.origin == InstallJob::Origin::Library;
     // installed with a warning: the warning, where a failure keeps why (#10)
     entry.error = job.state == InstallJob::State::Done ? job.notice : job.error;
     if (!test) {

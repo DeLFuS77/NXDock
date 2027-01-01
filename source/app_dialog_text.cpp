@@ -128,8 +128,12 @@ App::Fill App::DialogInstallText(DialogContent& dc) {
             std::snprintf(text, sizeof(text), s.push_install, SizeText(dc.size).c_str());
             dc.primary = text;
             dc.cancel_label = s.not_now;
+            // the room it takes and about how long, before saying yes
+            dc.note = TimeText(dc.size);
+            RoomText(dc, dc.size);
             break;
         }
+        case DialogKind::Batch: BatchText(dc); break;
         case DialogKind::SigpatchInfo: {
             // the orange line of the page of a game (5B): what they are, where they go, the wiki
             const More& m = TrM();
@@ -275,6 +279,7 @@ App::Fill App::DialogInstallText(DialogContent& dc) {
             m_dialog.entry = std::clamp(m_dialog.entry, 0, std::max(0, n - 1));
             // a window of five around the focus, each with its box
             const int first = std::clamp(m_dialog.entry - 2, 0, std::max(0, n - 5));
+            dc.first = first, dc.total = n;
             int marked = 0;
             for (int i = 0; i < n; i++) {
                 if (!m_dialog.marks[size_t(i)]) continue;
@@ -303,6 +308,7 @@ App::Fill App::DialogInstallText(DialogContent& dc) {
             dc.body = g.name;
             // a window of five around the focus
             const int first = std::clamp(m_dialog.entry - 2, 0, std::max(0, int(rows.size()) - 5));
+            dc.first = first, dc.total = int(rows.size());
             for (int r = first; r < int(rows.size()) && r < first + 5; r++) {
                 const CatalogFile& f = g.files[rows[r]];
                 const bool here = f.version == g.installed.patch;

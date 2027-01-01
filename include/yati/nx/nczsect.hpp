@@ -50,9 +50,10 @@ bool IsShifted(u64 magic);
 // Whether magic looks like the section table of a later format ("NCZSECT" and another letter).
 bool IsUnknownSectionMagic(u64 magic);
 
-// Checks the sections of an NCZ as the library app does, and places them as it does: the bytes
-// between the NCA header and a later first section are a section without encryption, and a first
-// section that starts earlier begins where the header ends. For NCZSECTN the field at 0x18 is
+// Checks the sections of an NCZ as the library app does, and places them as it does: the ones
+// wholly inside the NCA header are left out, the bytes between the header and a later first
+// section are a section without encryption, and a first section that starts earlier begins where
+// the header ends. For NCZSECTN the field at 0x18 is
 // unused and is cleared; for NCZSECT2/3 it must be a multiple of 16, and 0 when not AES-CTR.
 Result PrepareSections(u64 magic, std::vector<Section>& sections);
 

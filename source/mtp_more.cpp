@@ -8,6 +8,7 @@
 // own), and a zip dropped on a game restores it (18); the Album; and a USB disk plugged in. The
 // Album and the USB disk are read only, and so is the rest of the games and the saves.
 #include "mtp_more.hpp"
+#include "dump_name.hpp"
 
 #include "i18n_more.hpp"
 #include "i18n_tools.hpp"
@@ -30,6 +31,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -42,6 +44,7 @@ constexpr const char* kLog = "sdmc:/switch/NXDock/mtp.log";
 
 std::mutex g_mutex;
 std::function<std::vector<InstalledApp>()> g_installed;
+std::string g_dump_name; // how the files of the installed games are named
 bool g_album = false;
 
 // A name a computer takes for a file or folder.
@@ -181,6 +184,7 @@ public:
         }
         const auto it = m_games.find(dir);
         if (it == m_games.end()) return false;
+        Name(it->second);
         out.push_back({mtp::kModsFolder, true, 0, 0});
         for (const auto& f : it->second) out.push_back({f.name, false, Size(dir + "/" + f.name, f), 0});
         return true;
@@ -204,6 +208,7 @@ public:
         }
         const auto it = m_games.find(path.substr(0, slash));
         if (it == m_games.end()) return false;
+        Name(it->second);
         for (const auto& f : it->second) {
             if (f.name == path.substr(slash + 1)) {
                 out = {f.name, false, Size(path, f), 0};
@@ -269,7 +274,8 @@ public:
 
 private:
     struct File {
-        std::string name;
+        std::string name; // empty until its folder is looked into
+        std::string game;
         InstalledApp::Content content;
     };
     // where a path is as to the folder of mods of its game, with that game's title ID
@@ -301,6 +307,7 @@ private:
         {
             std::lock_guard g(g_mutex);
             provider = g_installed;
+            m_dump_name = g_dump_name;
         }
         if (!provider) return;
         const auto apps = provider();
@@ -312,11 +319,23 @@ private:
             if (m_games.count(folder)) folder += " [" + Hex16(a.app_id) + "]";
             m_ids[folder] = a.app_id;
             auto& files = m_games[folder];
-            for (const auto& c : a.contents) {
-                char name[400];
-                std::snprintf(name, sizeof(name), "%s [%s][v%u].nsp", Clean(a.name).c_str(), Hex16(c.id).c_str(), c.version);
-                files.push_back({name, c});
-            }
+            for (const auto& c : a.contents) files.push_back({"", a.name, c}); // named when its folder is opened
+        }
+    }
+    // The names of the files of a game as the dumps have them, given the first time its folder is
+    // looked into: the version a game shows is read from it, which takes long for all of them (a
+    // DLC shows none).
+    void Name(std::vector<File>& files) {
+        if (files.empty() || !files[0].name.empty()) return;
+        std::set<std::string> used;
+        for (auto& f : files) {
+            const auto& c = f.content;
+            DumpNameOf of{f.game, c.id, c.version, c.type, "", ""};
+            if (c.type != 0x82 && DumpNameNeedsText(m_dump_name)) of.version_text = ShownVersion(c.id, c.version, c.type, c.nand ? ContentPlace::Internal : ContentPlace::Sd);
+            const std::string name = DumpName(m_dump_name, of);
+            f.name = name + ".nsp";
+            // two never have the same one: the computer would see only the first
+            for (int n = 2; !used.insert(f.name).second; n++) f.name = name + " (" + std::to_string(n) + ").nsp";
         }
     }
     // the size of an NSP, made the first time it is asked
@@ -330,6 +349,7 @@ private:
     bool m_read = false;
     std::map<std::string, std::vector<File>> m_games;
     std::map<std::string, unsigned long long> m_ids; // the title ID of each folder
+    std::string m_dump_name;
     std::map<std::string, std::shared_ptr<InstalledNsp>> m_nsps;
 };
 
@@ -615,6 +635,11 @@ void RemoveZips() {
 }
 
 } // namespace
+
+void MtpSetDumpName(const std::string& text) {
+    std::lock_guard lock(g_mutex);
+    g_dump_name = text;
+}
 
 void MtpSetInstalled(std::function<std::vector<InstalledApp>()> installed) {
     std::lock_guard lock(g_mutex);

@@ -8,6 +8,7 @@
 #include "app_shared.hpp"
 
 #include "atmos.hpp"
+#include "dump_name.hpp"
 #include "errors.hpp"
 #include "log.hpp"
 #include "sdfile.hpp"
@@ -248,6 +249,7 @@ App::Fill App::DialogStudyText(DialogContent& dc) {
             const atmos::Language* now = atmos::LanguageByCode(m_locale_lang);
             // a window of five around the focus
             const int first = std::clamp(m_dialog.entry - 2, 0, std::max(0, n - 5));
+            dc.first = first, dc.total = n;
             for (int r = first; r < n && r < first + 5; r++) {
                 const int idx = m_dialog.langs[size_t(r)];
                 std::string name = tt.lg_console;
@@ -265,6 +267,7 @@ App::Fill App::DialogStudyText(DialogContent& dc) {
             dc.primary = tt.lg_choose;
             return Fill::Draw;
         }
+        case DialogKind::DumpNames: DumpNamesText(dc); return Fill::Draw;
         case DialogKind::HostsUnblock: {
             dc.title = tt.hb_unblock_title;
             std::snprintf(text, sizeof(text), tt.hb_unblock_body_fmt, m_dialog.text.c_str());
@@ -286,6 +289,7 @@ App::Fill App::DialogStudyText(DialogContent& dc) {
             const int n = int(m_crash.size());
             m_dialog.entry = std::clamp(m_dialog.entry, 0, std::max(0, n - 1));
             const int first = std::clamp(m_dialog.entry - 2, 0, std::max(0, n - 5));
+            dc.first = first, dc.total = n;
             for (int r = first; r < n && r < first + 5; r++) {
                 const auto& c = m_crash[size_t(r)];
                 std::string right = WhenText(c.when) + " \xC2\xB7 " + draw::Size(c.bytes);
@@ -307,6 +311,7 @@ App::Fill App::DialogStudyText(DialogContent& dc) {
             const int n = int(found.size()) + 1;
             m_dialog.entry = std::clamp(m_dialog.entry, 0, n - 1);
             const int first = std::clamp(m_dialog.entry - 2, 0, std::max(0, n - 5));
+            dc.first = first, dc.total = n;
             for (int r = first; r < n && r < first + 5; r++) {
                 DialogLine l;
                 if (r < int(found.size())) {
@@ -351,12 +356,20 @@ bool App::StudyDialogInput(u64 down, u64 held) {
     if (m_dialog.kind == DialogKind::SpaceDump || m_dialog.kind == DialogKind::SpaceCard) {
         // where the dump goes (11A of 01/12)
         const int n = int(DumpDests().size());
-        if (Repeat(down, held, HidNpadButton_AnyUp) && m_dump_dest > 0) m_dump_dest--;
-        if (Repeat(down, held, HidNpadButton_AnyDown) && m_dump_dest < n - 1) m_dump_dest++;
+        if (Repeat(down, held, HidNpadButton_AnyUp)) {
+            if (m_dialog.tick_focus == 2) m_dialog.tick_focus = -1; // back from the name to the places
+            else if (m_dump_dest > 0) m_dump_dest--;
+        }
+        if (Repeat(down, held, HidNpadButton_AnyDown)) {
+            if (m_dump_dest < n - 1) m_dump_dest++;
+            else if (DumpNamed()) m_dialog.tick_focus = 2; // the last row: its name
+        }
         m_dialog.entry = m_dump_dest;
     }
-    if (m_dialog.kind == DialogKind::GameLanguage || m_dialog.kind == DialogKind::CrashReports || m_dialog.kind == DialogKind::ShopFind) {
+    if (m_dialog.kind == DialogKind::GameLanguage || m_dialog.kind == DialogKind::CrashReports || m_dialog.kind == DialogKind::ShopFind ||
+        m_dialog.kind == DialogKind::DumpNames) {
         const int n = m_dialog.kind == DialogKind::GameLanguage   ? int(m_dialog.langs.size())
+                      : m_dialog.kind == DialogKind::DumpNames    ? kDumpNameCount + 1
                       : m_dialog.kind == DialogKind::CrashReports ? int(m_crash.size())
                                                                   : int(m_shop_finder ? m_shop_finder->Found().size() : 0) + 1;
         if (Repeat(down, held, HidNpadButton_AnyUp) && m_dialog.entry > 0) {
@@ -753,8 +766,18 @@ void App::DumpDestLines(DialogContent& dc) {
         if (!d.library && d.free) right = draw::Size(d.free) + " \xC2\xB7 " + right;
         DialogLine l{d.label, "", right, t.text};
         l.tick = i == m_dump_dest ? 1 : 0;
-        l.focus = i == m_dump_dest;
+        l.focus = i == m_dump_dest && m_dialog.tick_focus != 2;
         l.hit = i;
+        dc.lines.push_back(l);
+    }
+    if (DumpNamed()) {
+        // its name, whole under the finger: A, Y or a tap chooses another
+        std::string name = DumpFileName();
+        name.erase(name.size() - 4); // the format is on its button
+        DialogLine l{tt.dn_row + std::string(": ") + name, "", "", t.text};
+        l.focus = m_dialog.tick_focus == 2;
+        l.hit = int(dests.size());
+        l.key_y = true;
         dc.lines.push_back(l);
     }
     const bool lib = !dests.empty() && dests[size_t(m_dump_dest)].library;

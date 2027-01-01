@@ -9,6 +9,7 @@
 #include "mods.hpp"
 #include "mtp_cable.hpp"
 #include "mtp_more.hpp"
+#include "space.hpp"
 #include "uninstall.hpp"
 #include "usb_disks.hpp"
 #include "vault.hpp"
@@ -72,6 +73,7 @@ std::string RestoreSdZip(const unsigned char uid[16], const std::string&, int ki
     save = ReadFile(zip);
     return {};
 }
+std::string ShownVersion(unsigned long long, unsigned, unsigned char, ContentPlace) { return {}; }
 } // namespace nxdock
 
 namespace {

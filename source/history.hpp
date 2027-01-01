@@ -20,6 +20,7 @@ struct HistoryEntry {
     double seconds = 0;    // how long it took
     Result result = Result::Installed;
     std::string error;     // why it failed, as it was shown
+    bool network = false;  // it came over the network (from the library or a shop), not from the SD card or a cable
 
     // MB/s over the network: the file of the library over the time it took.
     double Speed() const { return seconds > 0.5 ? double(size) / seconds / (1024.0 * 1024.0) : 0; }
@@ -45,6 +46,10 @@ public:
 private:
     std::string m_path;
 };
+
+// Bytes a second of the last installs over the network, for telling about how long others take: of
+// the newest ten of 50 MB or more, all their bytes over all their time. 0 with none.
+double NetworkRate(const std::vector<HistoryEntry>& newest_first);
 
 // sdmc:/switch/NXDock/history.tsv
 const char* HistoryPath();
