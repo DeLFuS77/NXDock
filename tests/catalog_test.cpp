@@ -59,6 +59,26 @@ int main() {
     installed.installed.dlc.clear();
     Expect(PicksOf(installed, 0) == Picks({0, 1, 0, 1}), "and the DLC it lacks");
 
+    // a game merged with its update is installed at the version of it, with no update apart: that
+    // update is not offered again, a newer one is (NXDock #25)
+    Game merged = g;
+    merged.installed.base = true;
+    merged.installed.version = 131072;
+    merged.installed.dlc.insert(0x0100000000011001ull);
+    Expect(merged.installed.Version() == 131072 && !merged.UpdateAvailable(), "the update merged into the game is not missing");
+    Expect(PicksOf(merged, 0) == Picks({0, 0, 0, 0}), "nor marked to install");
+    merged.installed.version = 65536;
+    Expect(merged.UpdateAvailable() && PicksOf(merged, 0) == Picks({0, 1, 0, 0}), "a newer one than the merged one is");
+    merged.installed.patch = 131072;
+    Expect(merged.installed.Version() == 131072 && !merged.UpdateAvailable(), "the newer one over a merged game");
+    // the game of the library holds the update: with it goes no other, unless it is newer
+    Game holds = g;
+    holds.files[0].version = 131072;
+    Expect(PicksOf(holds, 0) == Picks({1, 0, 0, 1}) && PicksOf(holds, 2) == Picks({1, 0, 0, 0}), "a file of the game with its update inside goes alone");
+    Expect(holds.SizeOfAll() == 1000 + 50, "and its size counts no other update");
+    holds.files[0].version = 65536;
+    Expect(PicksOf(holds, 2) == Picks({1, 1, 0, 0}) && holds.SizeOfAll() == 1000 + 300 + 50, "a newer update goes with it");
+
     // a game known only by its update belongs to its application
     Expect(games[1].title_id == 0x0100000000020000ull, "the application of an update");
 

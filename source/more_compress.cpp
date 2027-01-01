@@ -1533,7 +1533,7 @@ void App::ConfirmCompressDialog() {
                     // the update it was merged with (the version it holds), or the newest
                     const CatalogFile* update = nullptr;
                     for (const auto& f : g.files) {
-                        if (f.kind == CatalogFile::Kind::Update && f.version == g.installed.patch) update = &f;
+                        if (f.kind == CatalogFile::Kind::Update && f.version == g.installed.Version()) update = &f;
                     }
                     if (!update) update = g.NewestUpdate();
                     if (update) {

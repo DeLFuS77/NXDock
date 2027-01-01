@@ -643,8 +643,8 @@ void App::FollowPrefsRestore() {
         if (!j.title_id || TitleKind(j.title_id) == 2) continue; // a DLC changes neither
         const auto it = installed.find(app);
         if (it == installed.end() || !it->second.base) continue;
-        if (std::find(m_prefs_todo.begin(), m_prefs_todo.end(), std::make_pair(app, it->second.patch)) == m_prefs_todo.end()) {
-            m_prefs_todo.push_back({app, it->second.patch});
+        if (std::find(m_prefs_todo.begin(), m_prefs_todo.end(), std::make_pair(app, it->second.Version())) == m_prefs_todo.end()) {
+            m_prefs_todo.push_back({app, it->second.Version()});
         }
     }
     if (m_prefs_todo.empty() || m_prefs_busy) return;
