@@ -214,10 +214,16 @@ void App::FollowSaveAuto() {
             items.push_back(it);
         }
     }
+    // cut by closing NXDock the last time: the ones copied then are not copied again
+    std::vector<std::string> keys;
+    for (const auto& it : items) keys.push_back(SaveKey(it.user.uid, it.app_id));
+    items.erase(items.begin(), items.begin() + std::ptrdiff_t(SavesFrom(keys, m_ui.save_auto_from)));
     const Config c = m_link.CurrentConfig();
     if (!items.empty() && m_vault->StartBackupAll(c.Linked() ? c.url : std::string{}, c.key, std::move(items), TrT().sv_auto_note, true)) {
         m_vault_auto_running = true;
+        m_save_auto_before = m_ui.save_auto_last;
         m_ui.save_auto_last = now;
+        m_ui.save_auto_from.clear();
         m_ui.Save();
     }
 }

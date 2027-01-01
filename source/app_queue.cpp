@@ -402,10 +402,12 @@ void App::FollowPush() {
         // a game to remove (2bA) is asked about on its own, after what is sent to install
         if (item.Remove()) m_remove_asks.push_back(std::move(item));
         else if (item.asked && m_child.on && m_child.ask) m_child_approved.push_back(std::move(item)); // accepted in the library
+        else if (item.action == "verify-stop") StopVerifyAll(item.id); // at once, whatever is on the screen
         else if (item.action != "install") m_study_asks.push_back(std::move(item)); // 01/12
         else m_pushed.push_back(std::move(item));
     }
     TakeApproved(); // what the child asked for and a grown-up accepted
+    LookForVerifyAll(c.url);
     if (m_dialog.kind != DialogKind::None || m_wizard || TourActive()) {
         return; // the wizard asks about sharing itself; what the web sent waits for it to end
     }
@@ -417,6 +419,13 @@ void App::FollowPush() {
         return;
     }
     if (!child && m_pushed.empty() && FollowStudyAsks()) return; // check all, repair, prepare (01/12)
+    // a check of every game cut by closing NXDock: whether to go on, asked once
+    if (!child && m_pushed.empty() && m_vall_kept && !m_vall.asked) {
+        m_vall.asked = true;
+        SaveVerifyRound(kVerifyRound, m_vall);
+        OpenVerifyAll({});
+        return;
+    }
     // what the web sent: asked about, never installed without A (1A)
     if (!m_pushed.empty() && !child) {
         m_sd_checked = -100;

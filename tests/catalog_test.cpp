@@ -120,6 +120,10 @@ int main() {
                pushed[0].title_id == 0x0100000000010000ull && pushed[0].url == "/install/f/f1/Game.nsz",
            "push: a file of the app only, never another address");
     Expect(pushed.size() == 1 && pushed[0].action == "install" && !pushed[0].Remove(), "push: an install when no action is said");
+    pushed.clear();
+    Expect(ParsePush(R"({"items":[{"id":"v1","action":"verify-all"},{"id":"v2","action":"verify-stop"},{"id":"v3","action":"explode"}]})", pushed) &&
+               pushed.size() == 2 && pushed[0].action == "verify-all" && pushed[1].action == "verify-stop" && pushed[1].id == "v2",
+           "push: checking every game, and stopping it");
     Expect(!ParsePush("nope", pushed) && !ParsePush(R"({"items":1})", pushed), "push: not an answer");
 
     // asked for from the parental controls and accepted in the library

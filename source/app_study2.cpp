@@ -70,14 +70,13 @@ bool App::FollowStudyAsks() {
     m_study_asks.pop_front();
     const Tools& tt = TrT();
     if (p.action == "verify-all") {
-        int games = 0;
-        if (m_queue) {
-            for (const auto& [app, st] : m_queue->Installed()) games += st.base;
+        if (m_vall_running && m_vall.url == m_link.CurrentConfig().url) {
+            // already at it: it goes on, never from the first game again
+            m_push->Answer(p.id, true);
+            PostVerifyAll();
+            return false;
         }
-        OpenDialog(DialogKind::PushVerifyAll);
-        m_dialog.push = {p.id};
-        m_dialog.entry = games;
-        m_dialog.from = LibraryName();
+        OpenVerifyAll({p.id});
         return true;
     }
     if (p.action == "repair") {
@@ -102,48 +101,104 @@ bool App::FollowStudyAsks() {
 
 // ---- P5: every game checked, one after another ----
 
-void App::StartVerifyAll() {
-    m_vall_apps.clear();
-    m_vall_views.clear();
+void App::OpenVerifyAll(std::vector<std::string> asks) {
+    int games = 0;
     if (m_queue) {
-        for (const auto& [app, st] : m_queue->Installed()) {
-            if (st.base) m_vall_apps.push_back(app);
-        }
+        for (const auto& [app, st] : m_queue->Installed()) games += st.base;
     }
-    m_vall_at = 0;
+    OpenDialog(DialogKind::PushVerifyAll);
+    m_dialog.push = std::move(asks);
+    m_dialog.entry = games;
+    m_dialog.from = LibraryName();
+    if (m_vall_kept) m_dialog.focus = 1; // going on in focus, as an install that stopped
+}
+
+// One cut by closing NXDock, looked for once in each library: the library is told it stopped.
+void App::LookForVerifyAll(const std::string& url) {
+    if (m_vall_looked == url || m_vall_running) return;
+    m_vall_looked = url;
+    m_vall_kept = LoadVerifyRound(kVerifyRound, url, std::time(nullptr), m_vall);
+    if (m_vall_kept) PostVerifyAll("cut");
+}
+
+void App::KeepVerifyAll() {
+    m_vall.when = std::time(nullptr);
+    SaveVerifyRound(kVerifyRound, m_vall);
+}
+
+void App::StartVerifyAll() {
+    const auto installed = m_queue ? m_queue->Installed() : std::map<u64, InstalledState>{};
+    const auto here = [&installed](unsigned long long app) {
+        const auto it = installed.find(app);
+        return it != installed.end() && it->second.base;
+    };
+    if (m_vall_kept) {
+        // the games left, without the ones removed since
+        std::vector<unsigned long long> left(m_vall.apps.begin() + std::ptrdiff_t(m_vall.at), m_vall.apps.end());
+        if (!installed.empty()) std::erase_if(left, [&here](unsigned long long app) { return !here(app); });
+        m_vall.apps.resize(m_vall.at);
+        m_vall.apps.insert(m_vall.apps.end(), left.begin(), left.end());
+    } else {
+        m_vall = VerifyRound{};
+        m_vall.url = m_link.CurrentConfig().url;
+        for (const auto& [app, st] : installed) {
+            if (st.base) m_vall.apps.push_back(app);
+        }
+        m_vall_views.clear();
+    }
+    m_vall.asked = false; // cut once more, it is asked about again
+    m_vall_kept = false;
     m_vall_started = false;
-    m_vall_running = !m_vall_apps.empty();
+    m_vall_running = m_vall.Left();
+    if (m_vall_running) KeepVerifyAll();
+    else ForgetVerifyRound(kVerifyRound);
     PostVerifyAll();
 }
 
-void App::PostVerifyAll() {
-    std::string bad;
-    int count = 0;
-    for (const auto& [app, v] : m_vall_views) {
-        const bool failed = R_FAILED(v.rc); // not finished (an error, or stopped): not called sound
-        std::string parts;
-        for (const auto& c : v.result) {
-            if (c.bad.empty()) continue;
-            InstalledApp::Content ct{c.key.id, c.key.version, c.key.type, c.nand, 0, 0};
-            parts += (parts.empty() ? "" : ",") + http::JsonQuote(ContentLabel(ct, app));
+// The library takes it back, also while its question is on the screen or another window is open.
+void App::StopVerifyAll(const std::string& id) {
+    std::erase_if(m_study_asks, [](const PushItem& p) { return p.action == "verify-all"; });
+    if (m_dialog.kind == DialogKind::PushVerifyAll) m_dialog = Dialog{};
+    if (m_vall_running || m_vall_kept) {
+        if (m_vall_running) {
+            if (m_vall_started) m_queue->CancelVerify();
+            char text[160];
+            std::snprintf(text, sizeof(text), TrT().va_stopped_fmt, int(m_vall.at), int(m_vall.apps.size()));
+            Notice(text);
         }
-        if (parts.empty() && !failed) continue;
-        count++;
-        const Game* g = LibraryGame(app);
-        std::string name = g ? g->name : Tid(app);
-        if (!g && m_space) {
-            for (const auto& a : m_space->Snapshot().apps) {
-                if (a.app_id == app && !a.name.empty()) name = a.name;
-            }
-        }
-        bad += std::string(bad.empty() ? "" : ",") + "{\"titleId\":\"" + Tid(app) + "\",\"name\":" + http::JsonQuote(name) + ",\"parts\":[" + parts + "]" +
-               (failed ? ",\"failed\":true" : "") + "}";
+        m_vall_running = m_vall_started = m_vall_kept = false;
+        ForgetVerifyRound(kVerifyRound);
+        PostVerifyAll("asked");
     }
-    m_vall_bad = count;
-    char head[96];
-    std::snprintf(head, sizeof(head), "{\"done\":%d,\"total\":%d,\"running\":%s,\"bad\":[", int(m_vall_at), int(m_vall_apps.size()),
-                  m_vall_running ? "true" : "false");
-    if (m_push) m_push->Post("/install/verify/result", std::string(head) + bad + "]}");
+    m_push->Answer(id, true);
+}
+
+// What a game of the round turned out to be: the damaged ones are told with their parts.
+void App::NoteVerified(unsigned long long app, const InstallQueue::VerifyView& v) {
+    VerifyRound::Bad bad;
+    bad.failed = R_FAILED(v.rc); // not finished (an error, or stopped): not called sound
+    for (const auto& c : v.result) {
+        if (c.bad.empty()) continue;
+        InstalledApp::Content ct{c.key.id, c.key.version, c.key.type, c.nand, 0, 0};
+        bad.parts.push_back(ContentLabel(ct, app));
+    }
+    if (bad.parts.empty() && !bad.failed) {
+        m_vall.bad.erase(app);
+        return;
+    }
+    const Game* g = LibraryGame(app);
+    bad.name = g ? g->name : Tid(app);
+    if (!g && m_space) {
+        for (const auto& a : m_space->Snapshot().apps) {
+            if (a.app_id == app && !a.name.empty()) bad.name = a.name;
+        }
+    }
+    m_vall.bad[app] = std::move(bad);
+}
+
+void App::PostVerifyAll(const char* stopped) {
+    // only to the library that asked for it
+    if (m_push && m_link.CurrentConfig().url == m_vall.url) m_push->Post("/install/verify/result", VerifyRoundJson(m_vall, m_vall_running, stopped));
 }
 
 void App::FollowVerifyAll() {
@@ -164,34 +219,40 @@ void App::FollowVerifyAll() {
         return;
     }
     if (!m_vall_running) return;
+    const auto ended = [this] {
+        m_vall_running = false;
+        ForgetVerifyRound(kVerifyRound);
+        PostVerifyAll();
+    };
     if (!m_vall_started) {
-        if (m_vall_at >= m_vall_apps.size()) {
-            m_vall_running = false;
-            PostVerifyAll();
+        if (!m_vall.Left()) {
+            ended();
             return;
         }
-        m_vall_started = m_queue->StartVerify(m_vall_apps[m_vall_at]); // waits while something installs
+        m_vall_started = m_queue->StartVerify(m_vall.apps[m_vall.at]); // waits while something installs
         if (m_vall_started) {
             char text[160];
-            std::snprintf(text, sizeof(text), TrT().va_running_fmt, int(m_vall_at) + 1, int(m_vall_apps.size()));
+            std::snprintf(text, sizeof(text), TrT().va_running_fmt, int(m_vall.at) + 1, int(m_vall.apps.size()));
             NoticeBusy(text);
         }
         return;
     }
+    const unsigned long long app = m_vall.apps[m_vall.at];
     const auto v = m_queue->GetVerify();
-    if (!v.done || v.app != m_vall_apps[m_vall_at]) return;
-    m_vall_views[m_vall_apps[m_vall_at]] = v;
-    m_vall_at++;
+    if (!v.done || v.app != app) return;
+    m_vall_views[app] = v;
+    NoteVerified(app, v);
+    m_vall.at++;
     m_vall_started = false;
-    if (m_vall_at >= m_vall_apps.size()) {
-        m_vall_running = false;
-        PostVerifyAll();
+    if (!m_vall.Left()) {
+        ended();
         char text[160];
-        std::snprintf(text, sizeof(text), TrT().va_done_fmt, m_vall_bad);
-        if (m_vall_bad) Notice(text);
+        std::snprintf(text, sizeof(text), TrT().va_done_fmt, int(m_vall.bad.size()));
+        if (!m_vall.bad.empty()) Notice(text);
         else NoticeOk(text);
         return;
     }
+    KeepVerifyAll();
     PostVerifyAll();
 }
 

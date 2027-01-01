@@ -44,11 +44,18 @@ int main() {
         QueueReport report;
         report.SetLink(url, "key");
         report.Live("{}");
+        // a save on its way to the library and one coming from it (#25)
+        long sent = -1, got = -1;
+        std::thread up([&] { sent = http::Send("POST", url + "/save", "key", 1 << 20, [](char*, size_t max) { return long(max); }).status; });
+        std::thread down([&] { got = http::Receive(url + "/save", "key", 1 << 20, [](const char*, size_t) { return true; }).status; });
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
         closing = std::chrono::steady_clock::now();
         http::Close();
+        up.join();
+        down.join();
+        CHECK(sent == 0 && got == 0);
     }
-    CHECK(seconds(closing) < 2);
+    CHECK(seconds(closing) < 2.5);
     // and nothing is asked any more
     closing = std::chrono::steady_clock::now();
     CHECK(http::Get(url, "", 6000).status == 0 && seconds(closing) < 1.5);

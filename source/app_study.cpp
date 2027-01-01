@@ -332,6 +332,14 @@ App::Fill App::DialogStudyText(DialogContent& dc) {
             return Fill::Draw;
         }
         case DialogKind::PushVerifyAll:
+            if (m_vall_kept) {
+                dc.title = tt.va_on_title;
+                std::snprintf(text, sizeof(text), tt.va_on_body_fmt, int(m_vall.at), int(m_vall.apps.size()));
+                dc.body = text;
+                dc.primary = TrM().rs_go;
+                dc.cancel_label = TrM().rs_later;
+                return Fill::Draw;
+            }
             dc.title = tt.va_title;
             std::snprintf(text, sizeof(text), tt.va_body_fmt, m_dialog.entry);
             dc.body = text;

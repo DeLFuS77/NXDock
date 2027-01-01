@@ -199,6 +199,7 @@ add_executable(nxdock
     source/tls_pin.cpp
     source/uninstall.cpp
     source/verify.cpp
+    source/verify_round.cpp
     source/wizard.cpp
     source/gfx.cpp
     source/i18n.cpp

@@ -16,6 +16,7 @@
 #include "zip.hpp"
 
 #include <array>
+#include <atomic>
 
 #include <switch.h>
 #include <sys/stat.h>
@@ -177,6 +178,9 @@ Result GrowSave(const unsigned char uid[16], unsigned long long app_id, int kind
     return rc;
 }
 
+// set once, as NXDock closes (Vault::Close)
+std::atomic<bool> g_closing{false};
+
 // The save made for a restore that then failed goes away again.
 void DropMadeSave(const unsigned char uid[16], unsigned long long app_id, int kind) {
     const FsSaveDataAttribute attr = Attribute(uid, app_id, kind);
@@ -224,6 +228,7 @@ Result SaveToZip(const unsigned char uid[16], unsigned long long app_id, const s
     zip::Writer w;
     R_UNLESS(w.Open(zip_path), Result_NotEnoughSpace);
     for (const auto& [path, size] : items) {
+        R_UNLESS(!g_closing, Result_TransferCancelled);
         const std::string name = path.substr(1);
         if (size < 0) {
             R_UNLESS(w.AddFolder(name), Result_NotEnoughSpace);
@@ -235,10 +240,10 @@ Result SaveToZip(const unsigned char uid[16], unsigned long long app_id, const s
         R_TRY(fsFsOpenFile(&fs, p, FsOpenMode_Read, &f));
         const bool ok = w.AddFile(name, u64(size), [&](uint64_t off, void* buf, size_t n) {
             u64 got = 0;
-            return R_SUCCEEDED(fsFileRead(&f, s64(off), buf, n, FsReadOption_None, &got)) && got == n;
+            return !g_closing && R_SUCCEEDED(fsFileRead(&f, s64(off), buf, n, FsReadOption_None, &got)) && got == n;
         });
         fsFileClose(&f);
-        R_UNLESS(ok, Result_NotEnoughSpace);
+        R_UNLESS(ok, g_closing ? Result_TransferCancelled : Result_NotEnoughSpace);
         done += u64(size);
         progress(done, total);
     }
@@ -330,7 +335,7 @@ http::Response Upload(const std::string& url, const std::string& key, const std:
     const auto r = http::Send("POST", url, key, size, [f](char* buf, size_t max) { return long(std::fread(buf, 1, max, f)); },
                               [&](uint64_t done) {
                                   progress(done, size);
-                                  return true;
+                                  return !g_closing;
                               });
     std::fclose(f);
     return r;
@@ -478,6 +483,16 @@ std::vector<Vault::Save> Vault::Saves(const User& user, int kind) {
     return out;
 }
 
+void Vault::Close() {
+    g_closing = true;
+}
+
+std::string Vault::Finish() {
+    if (m_thread.joinable()) m_thread.join();
+    std::lock_guard lock(m_mutex);
+    return m_view.left;
+}
+
 bool Vault::Busy() {
     std::lock_guard lock(m_mutex);
     return m_busy;
@@ -538,7 +553,7 @@ bool Vault::StartDeleteCopies(const std::string& url, const std::string& key, st
         int gone = 0, pinned = 0, failed = 0;
         bool old = false;
         std::set<std::string> went; // ids of the library, taken off the list at once
-        for (size_t i = 0; i < copies.size(); i++) {
+        for (size_t i = 0; i < copies.size() && !g_closing; i++) {
             Progress(i, copies.size(), Stage::Deleting);
             const CopyRef& c = copies[i];
             if (c.sd) {
@@ -698,6 +713,8 @@ std::string RestoreFromSd(const Vault::User& user, int kind, unsigned long long 
     }
     Result rc = BackupToSd(user, kind, app_id, 0, before_note, false, copying, &before);
     if (R_FAILED(rc)) return VaultError(m.v_no_save, m.v_no_save_d, rc);
+    // closing: not begun, and the save stays as it is. Once begun it goes to its end
+    if (g_closing) return VaultError(m.v_restore_failed, m.v_restore_back_d);
     rc = ZipToSave(user.uid, app_id, zip, restoring, kind, before);
     if (R_FAILED(rc)) return RestoreFailed(user.uid, app_id, kind, before, rc);
     // the copies made before restoring, of this game, kind and user: the newest five stay (they
@@ -822,7 +839,8 @@ bool Vault::StartBackupAll(const std::string& url, const std::string& key, std::
         const More& m = TrM();
         int copied = 0;
         std::string error;
-        for (size_t i = 0; i < items.size(); i++) {
+        size_t i = 0;
+        for (; i < items.size() && !g_closing; i++) {
             const auto& it = items[i];
             Progress(i, items.size(), Stage::Copying);
             Result rc = 0;
@@ -840,12 +858,14 @@ bool Vault::StartBackupAll(const std::string& url, const std::string& key, std::
                 }
                 std::remove(zip_path.c_str());
             }
+            if (R_FAILED(rc) && g_closing) break; // cut halfway: nothing of it stays
             if (R_SUCCEEDED(rc)) copied++;
             else if (error.empty()) error = VaultError(m.v_copy_failed, m.v_copy_failed_d, rc);
         }
         {
             std::lock_guard lock(m_mutex);
             m_view.copied = copied;
+            m_view.left = i < items.size() ? SaveKey(items[i].user.uid, items[i].app_id) : std::string{};
         }
         Done(copied ? std::string{} : error);
     });
@@ -951,7 +971,7 @@ bool Vault::StartRestore(const std::string& url, const std::string& key, const U
                                      [f](const char* d, size_t n) { return std::fwrite(d, 1, n, f) == n; },
                                      [this, &copy](uint64_t d) {
                                          Progress(d, copy.size, Stage::Receiving);
-                                         return true;
+                                         return !g_closing;
                                      });
         const bool written = std::fclose(f) == 0;
         if (r.status != 200 || !written) {
@@ -984,7 +1004,7 @@ bool Vault::StartRestore(const std::string& url, const std::string& key, const U
         }
         const std::string target = url + "/install/saves/" + TitleHex(app_id) + "?note=" + Encode(before_note) + "&account=" + Encode(AccountOf(kind, user.name));
         const auto up = Upload(target, key, before, [this](u64 d, u64 t) { Progress(d, t, Stage::Sending); });
-        if (up.status != 200) {
+        if (up.status != 200 || g_closing) {
             // nothing was touched: the save stays as it was
             std::remove(in.c_str());
             std::remove(before.c_str());

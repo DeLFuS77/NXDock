@@ -204,6 +204,10 @@ CURL* Prepare(const std::string& url, const std::string& key) {
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "NXDock/" NXDOCK_VERSION);
     curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, 512L * 1024);
+    // cut when NXDock closes, also while the other side answers nothing
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, OnCancel);
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, nullptr);
     if (!key.empty()) {
         static thread_local std::string user, pass;
         SplitKey(key, user, pass);
@@ -268,7 +272,7 @@ Response Send(const std::string& method, const std::string& url, const std::stri
             return n == CURL_READFUNC_ABORT ? -1L : long(n);
         };
         q.body = [&s](char* data, size_t n) { return OnWrite(data, 1, n, &s) == n; };
-        q.stop = [&] { return progress && !progress(s.done); }; // also while nothing moves
+        q.stop = [&] { return g_closed.load() || (progress && !progress(s.done)); }; // also while nothing moves
         const auto answer = cable::Ask(q);
         r.error = answer.error;
         if (r.error.empty()) r.status = answer.status;
@@ -317,7 +321,7 @@ Response Receive(const std::string& url, const std::string& key, uint64_t max_by
             OnHeader(data, 1, n, &r);
         };
         q.body = [&s, &status](char* data, size_t n) { return status < 400 && OnWrite(data, 1, n, &s) == n; };
-        q.stop = [&] { return progress && !progress(s.done); }; // also while nothing moves
+        q.stop = [&] { return g_closed.load() || (progress && !progress(s.done)); }; // also while nothing moves
         const auto answer = cable::Ask(q);
         r.error = answer.error;
         if (r.error.empty() || answer.status >= 400) r.status = answer.status;

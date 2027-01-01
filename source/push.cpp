@@ -4,10 +4,20 @@
 
 #include "http.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
 
 namespace nxdock {
+namespace {
+
+// What only its newest matters: how far the check of every game is, and what is installed. Kept and
+// sent when the network comes back, or the library would show a check that ended as still running.
+bool NewestOnly(const std::string& path) {
+    return path == "/install/inventory" || path == "/install/verify/result";
+}
+
+} // namespace
 
 Push::Push() {
     m_thread = std::thread([this] { Run(); });
@@ -30,6 +40,11 @@ void Push::SetLink(const std::string& url, const std::string& key) {
         }
         m_url = url;
         m_key = key;
+        // another library: how far the check is was told to the one that asked for it
+        if (!url.empty() && url != m_last_url) {
+            std::erase_if(m_posts, [](const auto& p) { return p.first == "/install/verify/result"; });
+            m_last_url = url;
+        }
     }
     m_cv.notify_all();
 }
@@ -50,6 +65,7 @@ void Push::Answer(const std::string& id, bool accepted, const std::string& resul
 void Push::Post(const std::string& path, std::string json) {
     {
         std::lock_guard lock(m_mutex);
+        if (NewestOnly(path)) std::erase_if(m_posts, [&path](const auto& p) { return p.first == path; });
         m_posts.push_back({path, std::move(json)});
     }
     m_cv.notify_all();
@@ -103,8 +119,10 @@ void Push::Run() {
             lock.unlock();
             const auto r = http::PostJson(url + post.first, post.second, key, 8000);
             lock.lock();
-            if (r.status == 0 && post.first == "/install/inventory" && m_posts.empty()) {
-                m_posts.push_back(post); // the network is gone: send it when it comes back
+            if (r.status == 0 && NewestOnly(post.first)) {
+                // the network is gone: sent when it comes back, unless a newer one waits already
+                const bool newer = std::any_of(m_posts.begin(), m_posts.end(), [&post](const auto& p) { return p.first == post.first; });
+                if (!newer && m_last_url == url) m_posts.push_back(post);
                 break;
             }
         }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Check all games, asked from the library, can be cancelled there and goes on where it was after closing NXDock halfway. Thanks to @gosseux for reporting it (#25)
+- Closing NXDock no longer waits for the copies of the saves (they go on the next time) nor for the reading of what is installed. If it ever takes long again, the report of Settings tells what it waited for. Thanks to @gosseux for reporting it (#25)
+
 ## 1.1.0-beta.2
 
 ### New

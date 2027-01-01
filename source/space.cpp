@@ -489,7 +489,7 @@ int SaveAndDeleteTickets(const std::vector<TicketId>& tickets, int* kept) {
     return int(saved.size());
 }
 
-std::map<unsigned long long, PlayStats> ReadPlayStats(const std::vector<unsigned long long>& apps) {
+std::map<unsigned long long, PlayStats> ReadPlayStats(const std::vector<unsigned long long>& apps, const std::atomic<bool>* stop) {
     std::map<unsigned long long, PlayStats> out;
     if (apps.empty() || R_FAILED(pdmqryInitialize())) return out;
     for (const auto app : apps) out[app];
@@ -510,6 +510,7 @@ std::map<unsigned long long, PlayStats> ReadPlayStats(const std::vector<unsigned
     // the clock of the console; else from the minutes ago)
     const long long now = (long long)std::time(nullptr);
     for (auto& [app, p] : out) {
+        if (stop && *stop) break;
         PdmPlayStatistics stats{};
         if (R_FAILED(pdmqryQueryPlayStatisticsByApplicationId(app, false, &stats))) continue;
         p.play_minutes = (long long)(stats.playtime / 60'000'000'000ull);
@@ -524,13 +525,13 @@ std::map<unsigned long long, PlayStats> ReadPlayStats(const std::vector<unsigned
 }
 
 Space::~Space() {
-    m_cancel = true;
+    Close();
     if (m_thread.joinable()) m_thread.join();
     if (m_name_thread.joinable()) m_name_thread.join();
 }
 
 void Space::NameLater() {
-    if (m_naming.exchange(true)) return;
+    if (m_closing || m_naming.exchange(true)) return;
     if (m_name_thread.joinable()) m_name_thread.join();
     m_name_thread = std::thread([this] {
         std::vector<u64> missing;
@@ -668,6 +669,7 @@ void Space::ScanNow() {
             const auto keys = s.Keys(&read);
             lists_read = lists_read && read;
             for (const auto& key : keys) {
+                if (m_closing) break;
                 if ((++done & 15) == 0) Progress(done, total);
                 if (key.type != NcmContentMetaType_Application && key.type != NcmContentMetaType_Patch && key.type != NcmContentMetaType_AddOnContent) continue;
                 installed_ids.insert(key.id);
@@ -697,6 +699,7 @@ void Space::ScanNow() {
                 (nand ? a.nand_bytes : a.sd_bytes) += c.bytes;
                 a.contents.push_back(c);
             }
+            if (m_closing) break;
             // placeholders of installs that did not end (24A), except those NXDock can go on with
             {
                 const auto keep = ResumePlaceholders(!nand);
@@ -715,7 +718,7 @@ void Space::ScanNow() {
             // contents no title refers to
             std::vector<NcmContentId> ids(256);
             s32 written = 0, offset = 0;
-            while (R_SUCCEEDED(ncmContentStorageListContentId(&s.cs, ids.data(), s32(ids.size()), &written, offset)) && written > 0) {
+            while (!m_closing && R_SUCCEEDED(ncmContentStorageListContentId(&s.cs, ids.data(), s32(ids.size()), &written, offset)) && written > 0) {
                 for (s32 i = 0; i < written; i++) {
                     if (!referenced.count(IdHex(&ids[size_t(i)], sizeof(NcmContentId)))) {
                         s64 size = 0;
@@ -730,6 +733,8 @@ void Space::ScanNow() {
         }
         ncmExit();
     }
+    // closing: half a list is never shown, nor taken for what is installed
+    if (m_closing) return;
     // the file systems, when the content storages do not say how much room there is
     if (st.sd_free < 0 || st.sd_total <= 0) {
         FsFileSystem fs;
@@ -778,7 +783,11 @@ void Space::ScanNow() {
         {
             std::vector<unsigned long long> ids;
             for (const auto& a : apps) ids.push_back(a.app_id);
-            const auto play = ReadPlayStats(ids);
+            const auto play = ReadPlayStats(ids, &m_closing);
+            if (m_closing) {
+                nsExit();
+                return;
+            }
             for (auto& a : apps) {
                 const auto it = play.find(a.app_id);
                 if (it == play.end()) continue;

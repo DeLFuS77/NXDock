@@ -338,6 +338,9 @@ void App::Exit() {
     // and nothing else waits for a DNS that does not answer, nor for the library, from here on
     http::Close();
     lookup::Close();
+    // the copies of the saves and the reading of what is installed stop too, all told at once
+    Vault::Close();
+    if (m_space) m_space->Close();
     m_safety.reset();
     slow.Did("the names looked up");
     if (m_ntp_thread.joinable()) m_ntp_thread.join(); // the time asked ends within 3 seconds
@@ -370,10 +373,23 @@ void App::Exit() {
     m_sdcheck.reset();
     slow.Did("compressing and checking");
     m_shop_loader.reset();
-    m_vault.reset();
+    slow.Did("the shops");
+    if (m_vault) {
+        // the copy of the saves made by itself (9A), cut: it goes on the next time NXDock opens, with
+        // the first one left
+        const std::string left = m_vault->Finish();
+        if (m_vault_auto_running && !left.empty()) {
+            m_ui.save_auto_last = m_save_auto_before;
+            m_ui.save_auto_from = left;
+            m_ui.Save();
+        }
+        m_vault.reset();
+    }
+    slow.Did("the saves");
     m_space.reset();
+    slow.Did("what is installed");
     m_versions.reset();
-    slow.Did("the shops, the saves and the versions");
+    slow.Did("the versions");
     m_cheats.cancel = true;
     m_cheats_list.cancel = true;
     if (m_cheats.thread.joinable()) m_cheats.thread.join();

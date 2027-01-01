@@ -38,6 +38,7 @@
 #include "resume.hpp"
 #include "compress_nx.hpp"
 #include "vault.hpp"
+#include "verify_round.hpp"
 #include "push.hpp"
 #include "sound.hpp"
 #include "safety.hpp"
@@ -424,6 +425,7 @@ private:
     int VaultMenuRows(); // 3 with a copy in focus: Delete this copy (or the marked ones)
     void ConfirmCopiesDelete();
     bool m_save_auto_started = false, m_vault_auto_running = false;
+    long long m_save_auto_before = 0; // when they were made before this time, for one cut by closing
     // space and dumps (8A, more_space.cpp)
     unsigned long long QueueNeedsOnSd();
     void OpenSpace();
@@ -1498,17 +1500,23 @@ private:
     // what the library asks besides installing and removing: check all, repair, prepare
     std::deque<PushItem> m_study_asks;
     bool FollowStudyAsks();
-    // P5: every game checked, one after another, the library told as it goes
+    // P5: every game checked, one after another, the library told as it goes. One cut by closing
+    // NXDock is kept on the microSD card: the library is told, and it goes on with the games left
+    void OpenVerifyAll(std::vector<std::string> asks);
     void StartVerifyAll();
-    void PostVerifyAll();
+    void StopVerifyAll(const std::string& id);
+    void PostVerifyAll(const char* stopped = nullptr);
+    void KeepVerifyAll();
+    void LookForVerifyAll(const std::string& url);
+    void NoteVerified(unsigned long long app, const InstallQueue::VerifyView& v);
     void FollowVerifyAll();
     void RepairFromView(unsigned long long app);
     void RepairAsked(unsigned long long app);
-    std::vector<unsigned long long> m_vall_apps;
-    std::map<unsigned long long, InstallQueue::VerifyView> m_vall_views;
-    size_t m_vall_at = 0;
+    VerifyRound m_vall;
+    std::map<unsigned long long, InstallQueue::VerifyView> m_vall_views; // checked since NXDock opened
     bool m_vall_running = false, m_vall_started = false;
-    int m_vall_bad = 0;
+    bool m_vall_kept = false;    // m_vall is one cut before, to go on with
+    std::string m_vall_looked;   // the library whose cut one was looked for
     unsigned long long m_repair_after = 0;
     bool m_repair_started = false;
     // P3: get this console ready

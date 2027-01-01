@@ -134,6 +134,18 @@ int main(int argc, char** argv) {
         m.before = "sdmc:/other/x.zip";
         CHECK(!ParseRestoreMark(FormatRestoreMark(m), bad));
     }
+    // a copy of every save cut by closing NXDock: the next one goes on with the first it left, and
+    // with all of them when that one is not there any more
+    {
+        unsigned char one[16] = {0x10}, two[16] = {0x20};
+        const std::vector<std::string> keys{SaveKey(one, 0x0100000000010000), SaveKey(one, 0x0100000000020000), SaveKey(two, 0x0100000000010000)};
+        CHECK(keys[1] == "10000000000000000000000000000000:0100000000020000");
+        CHECK(SavesFrom(keys, {}) == 0);
+        CHECK(SavesFrom(keys, keys[0]) == 0);
+        CHECK(SavesFrom(keys, keys[2]) == 2);
+        CHECK(SavesFrom(keys, SaveKey(two, 0x0100000000020000)) == 0);
+        CHECK(SavesFrom({}, keys[0]) == 0);
+    }
     if (failures) {
         std::printf("vault_test: %d failures\n", failures);
         return 1;
