@@ -67,6 +67,9 @@ MSYS_NO_PATHCONV=1 docker run --rm $opts -e SAN="$san" -v "$src:/src" -w /src de
   gcc -O1 $SAN -c -o /tmp/yyjson_v.o build/_deps/yyjson-src/src/yyjson.c
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -I/tmp/zinc -Ibuild/_deps/yyjson-src/src -o /tmp/vault_test tests/vault_test.cpp source/zip.cpp source/vault_json.cpp /tmp/yyjson_v.o /usr/lib/x86_64-linux-gnu/libz.so.1
   /tmp/vault_test /tmp
+  # the check of every game cut by closing NXDock: written down, and gone on with
+  g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/verify_round_test tests/verify_round_test.cpp source/verify_round.cpp
+  /tmp/verify_round_test /tmp
   # shops of the kind of Tinfoil and Ownfoil: plain, zstd, zlib, encrypted
   cp /opt/devkitpro/portlibs/switch/include/zstd.h /opt/devkitpro/portlibs/switch/include/zstd_errors.h /tmp/zinc/
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -I/tmp/zinc -Ibuild/_deps/yyjson-src/src -o /tmp/shop_test tests/shop_test.cpp source/shop.cpp /tmp/yyjson_v.o /usr/lib/x86_64-linux-gnu/libz.so.1 /usr/lib/x86_64-linux-gnu/libzstd.so.1
@@ -120,6 +123,9 @@ MSYS_NO_PATHCONV=1 docker run --rm $opts -e SAN="$san" -v "$src:/src" -w /src de
   gcc -O1 $SAN -c -o /tmp/yyjson.o build/_deps/yyjson-src/src/yyjson.c
   # the catalog, what the web sends (to install or to remove) and its answer, and the inventory with the console and the play time
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Ibuild/_deps/yyjson-src/src -o /tmp/catalog_test tests/catalog_test.cpp source/catalog.cpp source/json.cpp /tmp/yyjson.o && /tmp/catalog_test
+  # what the library is told when the network goes and comes back
+  g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -Ibuild/_deps/yyjson-src/src -o /tmp/push_test tests/push_test.cpp source/push.cpp source/catalog.cpp source/json.cpp /tmp/yyjson.o -lpthread
+  /tmp/push_test
   # the styles of Settings › Look: colours that read well, the change between two, every language
   gcc -O1 $SAN -c -Ibuild/_deps/nanovg-src/include -Ibuild/_deps/nanovg-src/include/nanovg -Ibuild/_deps/stb_nanovg-src -o /tmp/nanovg.o build/_deps/nanovg-src/source/nanovg.c
   g++ -std=c++23 -Wall -Wextra -O1 $SAN -Itests/shim -Isource -Iinclude -Icompat -Ibuild/_deps/nanovg-src/include -o /tmp/style_test tests/style_test.cpp source/i18n_more.cpp /tmp/nanovg.o -lm

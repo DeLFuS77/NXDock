@@ -36,7 +36,8 @@ public:
     // The same, read by `make` on the thread of Push when its turn comes (it asks the system for a
     // while). Only the newest asked for is sent.
     void SendInventory(std::function<std::string()> make);
-    // Anything else for the app, posted in its turn (the language and cheats of a game, 01/12).
+    // Anything else for the app, posted in its turn (the language and cheats of a game, 01/12). Of
+    // how far the check of every game is, only the newest, sent again when the network comes back.
     void Post(const std::string& path, std::string json);
 
 private:
@@ -47,6 +48,7 @@ private:
     std::condition_variable m_cv;
     bool m_quit = false;
     std::string m_url, m_key;
+    std::string m_last_url; // the last library linked, also while it does not answer
     std::vector<PushItem> m_items;
     std::deque<std::pair<std::string, std::string>> m_posts; // path, body
     std::function<std::string()> m_inventory; // an inventory still to read
