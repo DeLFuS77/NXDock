@@ -493,6 +493,11 @@ private:
     bool m_compress_told = false;    // the notice of an update not merged was shown (once)
     std::vector<int> CompressVisible(const Space::View& v, const Compressor::View& c) const;
     std::vector<CompressedGame> m_compressed_marks;
+    // what every game compressed until now saves, added up for each read of the console (the count
+    // of its tasks), and from which figure, and when, it counts up
+    int m_compress_summed = -1;
+    unsigned long long m_compress_saved = 0, m_compress_saved_from = 0;
+    double m_compress_saved_at = 0;
     // Several at once (15/11, 1A-4A): the games marked, those waiting their turn, and what this
     // round of the queue did, for the card while it works and the summary when it ends.
     std::set<unsigned long long> m_compress_picked;

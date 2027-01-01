@@ -5,6 +5,7 @@
 // What "Compress games" (24A) keeps and checks besides the compression itself. Plain C++, tested
 // on the computer.
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,15 @@ struct CompressedGame {
 };
 std::vector<CompressedGame> LoadCompressed(const std::string& path);
 bool SaveCompressed(const std::string& path, const std::vector<CompressedGame>& games);
+
+// The game of a DLC: its ID with the last three digits at 000 and the 1 before them taken away.
+inline unsigned long long DlcGame(unsigned long long id) { return (id & ~0xFFFull) ^ 0x1000; }
+inline bool IsDlc(unsigned long long id) { return (id & 0xFFF) != 0; }
+// What the DLC of a game that NXDock compressed saved, from the marks.
+unsigned long long DlcSaved(const std::vector<CompressedGame>& marks, unsigned long long app);
+// What every mark saves now: only the games and DLC that are still installed count (a mark stays
+// for a while when its game is taken off).
+unsigned long long SavedNow(const std::vector<CompressedGame>& marks, const std::function<bool(unsigned long long)>& installed);
 
 // The records of the HOME menu of a game being merged: ns has no way to change them but to delete
 // them all and push the new ones, so they are written down first. A cut between the two (the

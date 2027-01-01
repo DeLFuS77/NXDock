@@ -20,26 +20,9 @@
 #include <cctype>
 #include <cstdio>
 #include <ctime>
+#include <unordered_set>
 
 namespace nxdock {
-
-namespace {
-
-// The game of a DLC: its ID with the last three digits at 000 and the 1 before them taken away.
-unsigned long long DlcGame(unsigned long long id) { return (id & ~0xFFFull) ^ 0x1000; }
-
-bool IsDlc(unsigned long long id) { return (id & 0xFFF) != 0; }
-
-// What the DLC of a game that NXDock compressed saved, from the marks.
-unsigned long long DlcSaved(const std::vector<CompressedGame>& marks, unsigned long long app) {
-    unsigned long long saved = 0;
-    for (const auto& m : marks) {
-        if (IsDlc(m.app_id) && DlcGame(m.app_id) == app) saved += m.saved;
-    }
-    return saved;
-}
-
-} // namespace
 
 void App::OpenCompress() {
     if (!m_compress) m_compress = std::make_unique<Compressor>();
@@ -53,6 +36,8 @@ void App::OpenCompress() {
     }
     m_compress_opened = m_time;
     m_compress_nand_start = m_compress_sd_start = -1;
+    m_compress_summed = -1;
+    m_compress_saved = m_compress_saved_from = 0;
     m_compress_focus = 0;
     m_space_mode = 3;
     // every game is checked from the header of its program (fast); the list fills as it goes
@@ -387,8 +372,19 @@ void App::DrawCompress(NVGcontext* vg) {
         if (v.scanned) {
             if (m_compress_nand_start < 0) m_compress_nand_start = v.storage.nand_free;
             if (m_compress_sd_start < 0) m_compress_sd_start = v.storage.sd_free;
+            // what every game compressed until now saves, added up once for each read of the console
+            if (m_compress_summed != v.finished) {
+                m_compress_summed = v.finished;
+                m_compress_saved_from = m_compress_saved;
+                m_compress_saved_at = m_time;
+                std::unordered_set<unsigned long long> installed;
+                for (const auto& a : v.apps) {
+                    for (const auto& content : a.contents) installed.insert(content.id);
+                }
+                m_compress_saved = SavedNow(m_compressed_marks, [&](unsigned long long id) { return installed.count(id) > 0; });
+            }
             y += 10;
-            const float bh = 2 * 50 + 24;
+            const float bh = 2 * 50 + 24 + (m_compress_saved ? 38 : 0);
             ui::FillRound(vg, lx, y, lw, bh, 12, t.panel);
             ui::StrokeRound(vg, lx + .5f, y + .5f, lw - 1, bh - 1, 12, t.line, 1);
             float ry = y + 14;
@@ -415,6 +411,18 @@ void App::DrawCompress(NVGcontext* vg) {
             };
             storage(m.sp_nand_fmt, v.storage.nand_free, v.storage.nand_total, m_compress_nand_start);
             storage(m.sp_sd_fmt, v.storage.sd_free, v.storage.sd_total, m_compress_sd_start);
+            if (m_compress_saved) {
+                // it counts up when it changes
+                const double at = ui::EaseOut(ui::Appear(m_compress_saved_at, 0.9));
+                const double shown = double(m_compress_saved_from) + (double(m_compress_saved) - double(m_compress_saved_from)) * at;
+                const std::string total = draw::Size(u64(std::max(0.0, shown)));
+                nvgBeginPath(vg);
+                nvgRect(vg, lx + 16, ry, lw - 32, 1);
+                nvgFillColor(vg, t.line);
+                nvgFill(vg);
+                ui::Title(vg, lx + lw - 16, ry + 23, 18, t.ok, total.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+                ui::Text(vg, lx + 16, ry + 23, 15, t.text, m.cz_saved_all);
+            }
         }
         nvgRestore(vg);
     }
