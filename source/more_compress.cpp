@@ -392,10 +392,11 @@ void App::DrawCompress(NVGcontext* vg) {
                 std::snprintf(text, sizeof(text), fmt, free_b >= 0 ? draw::Size(u64(free_b)).c_str() : m.pc_unknown,
                               total_b >= 0 ? draw::Size(u64(total_b)).c_str() : m.pc_unknown);
                 nvgSave(vg);
-                nvgIntersectScissor(vg, lx + 16, ry, lw - 32 - 90, 24);
+                const bool gained = start >= 0 && free_b > start;
+                nvgIntersectScissor(vg, lx + 16, ry, lw - 32 - (gained ? 90 : 0), 24); // its place at the right
                 ui::Text(vg, lx + 16, ry + 10, 15, t.text, text);
                 nvgRestore(vg);
-                if (start >= 0 && free_b > start) {
+                if (gained) {
                     const std::string gain = "+" + draw::Size(u64(free_b - start));
                     ui::Text(vg, lx + lw - 16, ry + 10, 15, t.ok, gain.c_str(), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
                 }

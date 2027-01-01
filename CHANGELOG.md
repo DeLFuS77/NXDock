@@ -17,6 +17,7 @@
 
 - An NSZ or XCZ whose game starts with very small parts installs, instead of failing with a table that is not valid
 - The headings of an error left the accented letters in lower case
+- In Compress games, the row of a compressed game also counts what its DLC saved, and the free space is no longer cut in Russian
 
 ## 1.0.13
 
