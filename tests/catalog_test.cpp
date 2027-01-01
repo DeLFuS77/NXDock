@@ -1,6 +1,8 @@
 // Tests of the catalog NXDock reads from the app, run on the computer: tools/test.sh
+#include <algorithm>
 #include <cstdio>
 #include <string>
+#include <vector>
 #include "../source/catalog.hpp"
 
 using namespace nxdock;
@@ -189,6 +191,31 @@ int main() {
                R"({"items":[],"console":{"firmware":"19.0.1 \"x\"\\\n","atmosphere":"","emummc":false,"sdFree":0,"sdTotal":0,"nandFree":0,"nandTotal":0,"sigpatches":""},"play":[]})",
            "inventory: unknown facts and escaped text");
     Expect(InventoryJson({}, nullptr, &none) == R"({"items":[],"play":[]})", "inventory: play without the console");
+
+    // a list the system gives by pages: all of it, whatever its length (a game with many DLC, #25)
+    for (const int total : {0, 1, 31, 32, 33, 64, 100}) {
+        std::vector<int> got;
+        int asked = 0, page[32];
+        EachOfPages(
+            page,
+            [&](int from, int* to, int room, int* given) {
+                asked++;
+                *given = std::max(0, std::min(room, total - from));
+                for (int i = 0; i < *given; i++) to[i] = from + i;
+                return true;
+            },
+            [&](int entry) { got.push_back(entry); });
+        bool right = int(got.size()) == total;
+        for (int i = 0; right && i < total; i++) right = got[size_t(i)] == i;
+        Expect(right && asked == total / 32 + 1, ("pages: a list of " + std::to_string(total)).c_str());
+    }
+    {
+        // a page that fails: what came before it stays
+        int got = 0, page[32];
+        EachOfPages(
+            page, [](int from, int*, int room, int* given) { return *given = room, from == 0; }, [&](int) { got++; });
+        Expect(got == 32, "pages: a failure keeps what was read");
+    }
 
     std::printf(failures ? "%d failed\n" : "all passed\n", failures);
     return failures ? 1 : 0;
