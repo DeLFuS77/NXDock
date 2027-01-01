@@ -196,7 +196,7 @@ MSYS_NO_PATHCONV=1 docker run --rm $opts -e SAN="$san" -v "$src:/src" -w /src de
   g++ -std=c++23 -Wall -Wextra -O1 $SAN -pthread -Itests/shim -Isource -Iinclude -Icompat -I/tmp/inc -DNXDOCK_VERSION=\"test\" -o /tmp/cable_http_test tests/cable_http_test.cpp source/cable_http.cpp source/cable.cpp source/http_source.cpp source/http.cpp source/tls_pin.cpp /usr/lib/x86_64-linux-gnu/libcurl.so.4
   /tmp/cable_http_test
   # and the whole of it: the port, the pairing, the cable pulled out, another computer, the network again
-  g++ -std=c++23 -Wall -Wextra -O1 $SAN -pthread -Itests/shim -Isource -Iinclude -Icompat -I/tmp/inc -DNXDOCK_VERSION=\"test\" -o /tmp/cable_link_test tests/cable_link_test.cpp source/cable_service.cpp source/cable_http.cpp source/cable.cpp source/link.cpp source/config.cpp source/errors.cpp source/i18n.cpp source/i18n_more.cpp source/http.cpp source/json.cpp source/tls_pin.cpp /usr/lib/x86_64-linux-gnu/libcurl.so.4
+  g++ -std=c++23 -Wall -Wextra -O1 $SAN -pthread -Itests/shim -Isource -Iinclude -Icompat -I/tmp/inc -DNXDOCK_VERSION=\"test\" -o /tmp/cable_link_test tests/cable_link_test.cpp source/cable_service.cpp source/cable_http.cpp source/cable.cpp source/link.cpp source/config.cpp source/dump_name.cpp source/errors.cpp source/i18n.cpp source/i18n_more.cpp source/http.cpp source/json.cpp source/tls_pin.cpp /usr/lib/x86_64-linux-gnu/libcurl.so.4
   /tmp/cable_link_test /tmp
   size=12595257
   python3 tests/range_server.py 18765 $size testkey &
