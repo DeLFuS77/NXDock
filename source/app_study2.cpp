@@ -146,6 +146,7 @@ void App::StartVerifyAll() {
         }
         m_vall_views.clear();
     }
+    m_vall.asked = false; // cut once more, it is asked about again
     m_vall_kept = false;
     m_vall_started = false;
     m_vall_running = m_vall.Left();
