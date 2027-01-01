@@ -4,6 +4,7 @@
 
 ### New
 
+- The library over a USB cable, for a console with no network or in airplane mode: plug it into the computer of Switch Library Manager Web (2.0.69 or newer, for Windows, macOS or Linux) and accept its code there, with no users to create. Without a network NXDock offers it by itself; it is also in Settings › Library. Thanks to @gosseux for the idea and for testing the cable (#25)
 - How the dumps are named can be chosen, in each dump and in Settings
 - Several games of the Library install at once: mark them from the menu of + or by holding a cover, and a window shows what goes of each, its room on the microSD card and about how long it takes
 - What the library sends shows its room on the microSD card before saying yes

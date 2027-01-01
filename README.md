@@ -114,7 +114,7 @@ The screenshots and animations were taken in an emulator, with made-up games and
   installing a game the console is too old for.
 - To install from your library: [Switch Library Manager Web](https://github.com/DeLFuS77/switch-library-manager-web)
   2.0.5 or newer on a computer, a NAS or Docker in the same network, with **Install over the network** turned on in
-  its Settings.
+  its Settings. Without a network, a USB cable to the computer it runs on is enough (2.0.69 or newer, not in Docker).
 - For Compress games: firmware 12 or newer, and your `prod.keys` at `sdmc:/switch/prod.keys` (read only to compress,
   kept in memory, never shown or saved).
 - Open NXDock with the full memory of a game: from its shortcut on the HOME menu (Settings › HOME menu), or by
