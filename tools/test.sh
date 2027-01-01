@@ -94,6 +94,8 @@ MSYS_NO_PATHCONV=1 docker run --rm $opts -e SAN="$san" -v "$src:/src" -w /src de
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Itests/shim_mtp -Isource -Icompat -o /tmp/mtp_saves_test tests/mtp_saves_test.cpp source/mtp_more.cpp source/dump_name.cpp source/mtp_proto.cpp source/mtp_storage.cpp source/i18n.cpp source/i18n_more.cpp source/i18n_tools.cpp
   /tmp/mtp_saves_test /tmp
   # the most memory a task took, for memory.log
+  g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/lookup_test tests/lookup_test.cpp source/lookup.cpp -lpthread
+  /tmp/lookup_test
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/memwatch_test tests/memwatch_test.cpp source/memwatch.cpp -lpthread
   /tmp/memwatch_test
   # the pipe of a file arriving over MTP: read slowly, with a limit, while the install is behind

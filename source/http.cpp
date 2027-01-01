@@ -70,9 +70,12 @@ size_t OnHeader(char* data, size_t size, size_t count, void* user) {
     return n;
 }
 
+std::atomic<bool> g_closed{false};
+
+// asked by curl at least once a second, also while nothing comes
 int OnCancel(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
     const auto* cancel = static_cast<const std::atomic<bool>*>(user);
-    return cancel && cancel->load() ? 1 : 0;
+    return g_closed.load() || (cancel && cancel->load()) ? 1 : 0;
 }
 
 Response Request(const std::string& url, const std::string* json, const std::string& key, long timeout_ms, size_t max_bytes = kMaxBody,
@@ -97,11 +100,9 @@ Response Request(const std::string& url, const std::string* json, const std::str
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, OnHeader);
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, &r);
-    if (cancel) {
-        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
-        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, OnCancel);
-        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, const_cast<std::atomic<bool>*>(cancel));
-    }
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, OnCancel);
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, const_cast<std::atomic<bool>*>(cancel));
     if (!key.empty()) {
         static thread_local std::string user, pass;
         SplitKey(key, user, pass);
@@ -198,6 +199,10 @@ void Finish(CURL* curl, CURLcode res, Response& r) {
 }
 
 } // namespace
+
+void Close() {
+    g_closed = true;
+}
 
 void SplitKey(const std::string& key, std::string& user, std::string& pass) {
     const auto sep = key.find('');

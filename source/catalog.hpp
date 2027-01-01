@@ -67,6 +67,8 @@ public:
     enum class State { Empty, Loading, Ready, Failed };
 
     ~Catalog();
+    // ends a load under way
+    void Stop();
     void Load(const std::string& url, const std::string& key);
     State GetState() const { return m_state.load(); }
     std::string Error();

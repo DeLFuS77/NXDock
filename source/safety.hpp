@@ -27,6 +27,7 @@ public:
 private:
     void Run();
     std::thread m_thread;
+    std::atomic<bool> m_stop{false};
     std::atomic<bool> m_done{false};
     std::atomic<Answer> m_emummc{Answer::Unknown}, m_blocked{Answer::Unknown};
 };

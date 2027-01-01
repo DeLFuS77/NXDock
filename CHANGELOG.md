@@ -15,6 +15,7 @@
 
 ### Fixes
 
+- Closing NXDock no longer waits for a DNS that does not answer, nor for the library: it could take a minute. If it ever takes long again, the report of Settings tells what it waited for. Thanks to @gosseux for reporting it (#25)
 - An NSZ or XCZ whose game starts with very small parts installs, instead of failing with a table that is not valid
 - The headings of an error left the accented letters in lower case
 - In Compress games, the row of a compressed game also counts what its DLC saved, and the free space is no longer cut in Russian
