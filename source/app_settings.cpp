@@ -110,6 +110,7 @@ const char* SettingHelp(int row) {
     const Tools& tt = TrT();
     switch (row) {
         case kRowCable: return TrM().cb_go_sub;
+        case kRowConnect: return TrM().of_row_help;
         case kRowUpdates: return tt.h_updates;
         case kRowVersionsList: return tt.h_versions;
         case kRowDest: return tt.h_dest;
@@ -211,7 +212,7 @@ void App::DrawWifiCard(NVGcontext* vg) {
         const Config c = m_link.CurrentConfig();
         const cable::Line line = m_cable.Now();
         const bool ready = line == cable::Line::Ready && m_link.CurrentState() == Link::State::Connected;
-        std::string says = ready ? m.cb_back : line == cable::Line::Loose ? m.cb_loose : m_cable_failed ? m.usb_failed : m.cb_step_app;
+        std::string says = m_link.CurrentState() == Link::State::Off ? m.of_off : ready ? m.cb_back : line == cable::Line::Loose ? m.cb_loose : m_cable_failed ? m.usb_failed : m.cb_step_app;
         if (const char* user = CableUser()) {
             char text[300];
             std::snprintf(text, sizeof(text), m.cb_lent, user);
@@ -478,6 +479,10 @@ void App::ActivateSetting(int row) {
             if (m_link.OverCable()) LeaveCable();
             else ChooseCable();
             break;
+        case kRowConnect:
+            m_ui.connect = !m_ui.connect;
+            m_ui.Save();
+            break;
         case kRowForget:
             if (current.Linked()) {
                 // asked first: pairing again needs a new code
@@ -510,7 +515,7 @@ void App::ActivateSetting(int row) {
         case kRowSpeed:
             if (m_speed.Running()) {
                 m_speed.Cancel();
-            } else if (current.Linked()) {
+            } else if (current.Linked() && m_link.CurrentState() != Link::State::Off) {
                 m_speed_kept = false;
                 m_speed.Start(current.url, current.key);
             }
@@ -547,6 +552,16 @@ void App::UpdatePairing(u64 down, u64 held, const Link::View& v) {
     if (WakeForLink(v.state)) {
         // the library it is paired with does not answer: wake its computer (app_wake.cpp)
         UpdateWake(down, false);
+        return;
+    }
+    if (LinkOff(v.state)) {
+        UpdateOff(down, v); // put down, with a button to connect to it again (app_off.cpp)
+        return;
+    }
+    if ((down & HidNpadButton_B) && m_tab == Tab::Library && !m_wizard) {
+        // back to the library that was put down, or out of NXDock
+        if (m_off_back) PutDownLibrary(m_off_cable);
+        else LeaveNxdock();
         return;
     }
     const int rows = int(v.found.size()) + 2; // the apps found, the USB cable and "Type the address"
@@ -587,13 +602,13 @@ void App::DrawSettings(NVGcontext* vg) {
     const bool running = m_speed.Running();
     const Link::View link = m_link.Snapshot();
     const Config current = m_link.CurrentConfig();
-    const bool linked = current.Linked();
+    const bool linked = current.Linked(), off = link.state == Link::State::Off;
     ReadStudyFacts(); // Nintendo blocked, hekate, the crash reports (01/12)
 
     // the rows in their groups (the recommended option A of the visual test of 11/11)
     std::string library = s.not_linked;
     if (linked) {
-        library = (current.name.empty() ? link.app_name : current.name) + " · " + LibraryPlace(current.url);
+        library = (current.name.empty() ? link.app_name : current.name) + " · " + (off ? std::string(m.of_off) : LibraryPlace(current.url));
     }
     const std::string address = !m_manual_url.empty() ? Clip(m_manual_url, 32) : s.not_set;
     const char* picks[] = {s.wiz_pick_missing, s.wiz_pick_base, s.wiz_pick_base_update};
@@ -624,11 +639,12 @@ void App::DrawSettings(NVGcontext* vg) {
     const Row rows[kSettingRows] = {
         {s.library, library, linked},
         yes(m.cb_row, link.cable),
+        yes(m.of_row, m_ui.connect),
         {s.forget, "", false},
         yes(s.share_row, m_prefs.share_installed == 1),
         yes(m.st_updates, m_ui.check_updates),
         yes(TrT().ms_row, m_ui.versions_list),
-        {s.speed_test, running ? s.cancel : s.start, linked},
+        {s.speed_test, running ? s.cancel : s.start, linked && !off},
         {m.st_dest, m_ui.dest == 2 ? s.wiz_ask_each : s.sd_card, true},
         {m.st_pick, picks[std::clamp(m_ui.pick, 0, 2)], true},
         {m.st_screen, screens[m_ui.screen_off_auto ? 2 : m_ui.saver ? 1 : 0], m_ui.saver || m_ui.screen_off_auto},
@@ -723,7 +739,7 @@ void App::DrawSettings(NVGcontext* vg) {
         const float rh = height(i);
         // only the rows in sight are drawn (the GPU has room for so many strokes a frame)
         if (y + rh + 12 < view_top - 8 || y - 12 > view_bottom) continue;
-        const bool dim = ((i == kRowForget || i == kRowSpeed || i == kRowShare) && !linked) ||
+        const bool dim = ((i == kRowForget || i == kRowSpeed || i == kRowShare) && !linked) || (i == kRowSpeed && off) ||
                          (i == kRowHomeRemove && (!m_home.installed || m_home.running_from)) ||
                          (i == kRowHome && m_home.running_from) || (i == kRowSelfBack && !m_update_has_old) ||
                          (i == kRowReport && !linked) || (i == kRowHekate && !m_hekate_ok) || (i == kRowCrash && m_crash_count == 0) ||
@@ -957,6 +973,13 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
         DrawWake(vg, false);
         return;
     }
+    if (LinkOff(v.state)) {
+        DrawOff(vg, v);
+        return;
+    }
+    // B, in the Library: back to the library that was put down, or out of NXDock
+    const ui::Hint leave{ui::glyph::B, m_off_back ? s.back : TrM().quit_go, HidNpadButton_B};
+    const bool can_leave = m_tab == Tab::Library && !m_wizard;
     const float top = 100, ph = 520;
     const float lx = 48, lw = 560, rx = 640, rw = kWidth - 640 - 48;
 
@@ -964,7 +987,7 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
     if (v.state == State::Reconnecting) {
         ui::Spinner(vg, kWidth / 2, 330, 20, t.work, m_time);
         ui::Text(vg, kWidth / 2, 384, 20, t.muted, s.reconnecting, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-        ui::HintBar(vg, t, nullptr, {}, m_hint_rects);
+        ui::HintBar(vg, t, nullptr, can_leave ? std::vector<ui::Hint>{leave} : std::vector<ui::Hint>{}, m_hint_rects);
         return;
     }
 
@@ -1025,9 +1048,9 @@ void App::DrawPairing(NVGcontext* vg, const Link::View& v) {
     Panel(vg, t, rx, top, rw, ph, 16);
     const auto keys = PairKeys(v);
     const auto hints = [&] {
-        ui::HintBar(vg, t, nullptr,
-                    {{ui::glyph::A, keys[0], HidNpadButton_A}, {ui::glyph::X, keys[1], HidNpadButton_X}, {ui::glyph::Y, TrM().pr_remember, HidNpadButton_Y}},
-                    m_hint_rects);
+        std::vector<ui::Hint> all = {{ui::glyph::A, keys[0], HidNpadButton_A}, {ui::glyph::X, keys[1], HidNpadButton_X}, {ui::glyph::Y, TrM().pr_remember, HidNpadButton_Y}};
+        if (can_leave) all.push_back(leave);
+        ui::HintBar(vg, t, nullptr, all, m_hint_rects);
     };
     if (v.cable) {
         // over the USB cable: plug it in, and the same code (app_cable.cpp)

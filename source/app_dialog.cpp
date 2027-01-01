@@ -381,6 +381,7 @@ void App::DrawDialog(NVGcontext* vg) {
             region = text;
         }
         const char* label = m_dialog.kind == DialogKind::ContentDetails ? TrT().cd_ticket_go
+                            : m_dialog.kind == DialogKind::Leave      ? m.of_put_down
                             : m_dialog.kind == DialogKind::GameLanguage ? region.c_str()
                             : m_dialog.kind == DialogKind::Risk       ? TrT().hb_block_btn
                             : m_dialog.kind == DialogKind::SpaceDump || m_dialog.kind == DialogKind::SpaceCard ? (m_dump_nsz ? TrT().dd_fmt_nsz : TrT().dd_fmt_nsp)
@@ -621,7 +622,8 @@ int App::DialogExtra(u64& mask) const {
         case DialogKind::DlcNeeds:
         case DialogKind::Reinstall:
         case DialogKind::Resume: mask = HidNpadButton_X; return 2;
-        case DialogKind::ContentDetails: mask = HidNpadButton_X; return 2;
+        case DialogKind::ContentDetails:
+        case DialogKind::Leave: mask = HidNpadButton_X; return 2; // the library put down (#25)
         case DialogKind::PlayRandom: mask = HidNpadButton_Y; return 2; // another one (21A)
         case DialogKind::GameLanguage: mask = HidNpadButton_X; return 2; // the region (1A of 01/12)
         case DialogKind::CrashReports: mask = HidNpadButton_X; return 2; // delete the old ones (10A of 01/12)
@@ -656,6 +658,11 @@ int App::DialogExtra(u64& mask) const {
 }
 
 void App::DialogExtraChosen() {
+    if (m_dialog.kind == DialogKind::Leave) {
+        m_dialog = Dialog{};
+        PutDownLibrary(m_link.OverCable());
+        return;
+    }
     if (m_dialog.kind == DialogKind::GameLanguage) {
         m_dialog.region = (m_dialog.region + 1) % 8; // the next region; the question stays
         return;
@@ -814,6 +821,10 @@ void App::ConfirmDialog() {
         case DialogKind::Quit:
             m_quit = true;
             break;
+        case DialogKind::Leave:
+            m_dialog = Dialog{};
+            LeaveNxdock(); // asks once more while something installs
+            return;
         case DialogKind::Play:
             m_dialog = Dialog{};
             PlayConsoleGame(true);

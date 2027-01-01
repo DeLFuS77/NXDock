@@ -30,10 +30,38 @@ Point OnWire(float y, float k) {
     return {a * c[0].x + b * c[1].x + d * c[2].x + e * c[3].x, a * c[0].y + b * c[1].y + d * c[2].y + e * c[3].y};
 }
 
+// A step that ticks itself: a ring that spins while it is waited for, grey before.
+void Step(NVGcontext* vg, const Theme& t, float x, float cy, float w, const char* text, bool now, bool done, const char* key, double time) {
+    const float cx = x + 14, k = ui::Spring(key, done);
+    if (k < 0.98f) {
+        if (now) {
+            ui::Spinner(vg, cx, cy, 12, t.work, time);
+        } else {
+            nvgBeginPath(vg);
+            nvgCircle(vg, cx, cy, 13);
+            nvgStrokeColor(vg, t.line);
+            nvgStrokeWidth(vg, 2);
+            nvgStroke(vg);
+        }
+    }
+    if (k > 0.02f) {
+        nvgBeginPath(vg);
+        nvgCircle(vg, cx, cy, 14 * k);
+        nvgFillColor(vg, t.ok);
+        nvgFill(vg);
+        ui::CheckMark(vg, cx, cy, 14 * k, t.panel, 2.8f);
+    }
+    // a long language gets a little smaller, never cut
+    const float tw = ui::TextWidth(vg, 18, text), room = w - 42;
+    ui::Text(vg, x + 42, cy, tw > room ? 18 * room / tw : 18, now || done ? t.text : t.muted, text);
+}
+
+} // namespace
+
 // The console, the cable and the computer, in 540 x 190: the plug moves under the console until it
 // is plugged in, lights go along the cable while the computer is looked for, and its library shows
-// once it answers.
-void CableDrawing(NVGcontext* vg, const Theme& t, float x, float y, bool plugged, bool found, double time) {
+// once it answers. Over the network (`wire` off) the lights go through the air.
+void DrawConsoleAndComputer(NVGcontext* vg, const Theme& t, float x, float y, bool plugged, bool found, double time, bool wire_there) {
     nvgSave(vg);
     nvgTranslate(vg, x, y);
     const float in = ui::Spring("cable-in", plugged), lit = std::clamp(ui::Spring("cable-found", found), 0.f, 1.f);
@@ -76,6 +104,19 @@ void CableDrawing(NVGcontext* vg, const Theme& t, float x, float y, bool plugged
     nvgClosePath(vg);
     nvgFillColor(vg, pc);
     nvgFill(vg);
+    if (!wire_there) {
+        for (int i = 0; i < 9; i++) {
+            // an arc of dots, each lit in turn while the library is asked
+            const float k = (float(i) + 0.5f) / 9, turn = float(std::fmod(time / 1.3, 1.0)) * 1.4f - 0.2f;
+            const float glow = plugged && !ui::Still() ? std::max(0.f, 1 - std::abs(k - turn) * 5) : 0.f;
+            nvgBeginPath(vg);
+            nvgCircle(vg, 206 + 172 * k, 74 - 34 * std::sin(k * NVG_PI), 4 + 2.2f * glow);
+            nvgFillColor(vg, nvgLerpRGBA(nvgTransRGBAf(t.muted, 0.55f), t.work, plugged ? std::max(glow, ui::Still() ? 1.f : 0.25f) : 0.f));
+            nvgFill(vg);
+        }
+        nvgRestore(vg);
+        return;
+    }
     // the cable: it waits under the console, going up and down a little
     const float bob = plugged || ui::Still() ? 0.f : float(std::sin(time * 2.4)) * 5;
     const float py = 112 + 34 * (1 - in) + bob * (1 - std::clamp(in, 0.f, 1.f));
@@ -103,34 +144,6 @@ void CableDrawing(NVGcontext* vg, const Theme& t, float x, float y, bool plugged
     nvgRestore(vg);
 }
 
-// A step that ticks itself: a ring that spins while it is waited for, grey before.
-void Step(NVGcontext* vg, const Theme& t, float x, float cy, float w, const char* text, bool now, bool done, const char* key, double time) {
-    const float cx = x + 14, k = ui::Spring(key, done);
-    if (k < 0.98f) {
-        if (now) {
-            ui::Spinner(vg, cx, cy, 12, t.work, time);
-        } else {
-            nvgBeginPath(vg);
-            nvgCircle(vg, cx, cy, 13);
-            nvgStrokeColor(vg, t.line);
-            nvgStrokeWidth(vg, 2);
-            nvgStroke(vg);
-        }
-    }
-    if (k > 0.02f) {
-        nvgBeginPath(vg);
-        nvgCircle(vg, cx, cy, 14 * k);
-        nvgFillColor(vg, t.ok);
-        nvgFill(vg);
-        ui::CheckMark(vg, cx, cy, 14 * k, t.panel, 2.8f);
-    }
-    // a long language gets a little smaller, never cut
-    const float tw = ui::TextWidth(vg, 18, text), room = w - 42;
-    ui::Text(vg, x + 42, cy, tw > room ? 18 * room / tw : 18, now || done ? t.text : t.muted, text);
-}
-
-} // namespace
-
 std::string LibraryPlace(const std::string& url) {
     if (cable::Over(url)) return TrM().cb_name;
     const size_t scheme = url.find("://");
@@ -154,7 +167,8 @@ bool App::CableInstalls() const {
 }
 
 void App::FollowCable() {
-    const bool over = m_link.OverCable();
+    // put down, the port is free for MTP and NS-USBloader
+    const bool over = m_link.OverCable() && !LibraryDown();
     // what installs over it goes on when another library is chosen meanwhile
     const bool want = !CableUser() && (over || CableInstalls());
     const bool failed = m_cable.Now() == cable::Line::Failed;
@@ -189,15 +203,19 @@ bool App::CableOut() const {
     return m_cable_out_at >= 0 && m_time - m_cable_out_at > kOutAfter;
 }
 
-void App::ChooseCable() {
-    if (CableUser()) {
-        // MTP or NS-USBloader is open in More: it lets go of the port, unless something arrives
-        if (!MtpSnapshot().file.empty() || m_usb_active) {
-            Notice(TrM().cb_busy);
-            return;
-        }
-        LeaveMoreScreen();
+bool App::TakeCable() {
+    if (!CableUser()) return true;
+    // MTP or NS-USBloader is open in More: it lets go of the port, unless something arrives
+    if (!MtpSnapshot().file.empty() || m_usb_active) {
+        Notice(TrM().cb_busy);
+        return false;
     }
+    LeaveMoreScreen();
+    return true;
+}
+
+void App::ChooseCable() {
+    if (!TakeCable()) return;
     m_pair_focus = 0;
     m_pair_moved = false;
     m_wake_at = -1;
@@ -261,7 +279,7 @@ void App::DrawCablePair(NVGcontext* vg, const Link::View& v, float x, float top,
     const cable::Line line = m_cable.Now();
     const bool plugged = line >= cable::Line::Plugged, found = line == cable::Line::Ready;
     ui::Text(vg, x + 26, top + 36, 22, t.text, m.cb_accept_t);
-    CableDrawing(vg, t, x + 26, top + 48, plugged, found, m_time);
+    DrawConsoleAndComputer(vg, t, x + 26, top + 48, plugged, found, m_time, true);
     const float sy = top + 278, sw = w - 60;
     if (const char* user = CableUser()) {
         char text[300];

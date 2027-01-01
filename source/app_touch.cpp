@@ -326,7 +326,9 @@ bool App::Tap(float x, float y, u64& down) {
             case HitKind::Remember: down |= HidNpadButton_Y; break;
             case HitKind::WakeButton: down |= HidNpadButton_Y; break;
             case HitKind::WakeRetry: down |= HidNpadButton_X; break;
-            case HitKind::CableCard: down |= HidNpadButton_A; break;
+            case HitKind::CableCard:
+            case HitKind::LinkOn: down |= HidNpadButton_A; break;
+            case HitKind::LinkOther: down |= HidNpadButton_X; break;
             // only in the parental controls, which has its own touch (ChildTouch)
             case HitKind::ChildTab:
             case HitKind::ChildGame:

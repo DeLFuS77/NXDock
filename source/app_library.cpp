@@ -340,6 +340,12 @@ void App::UpdateLibrary(u64 down, u64 held) {
         LeaveNxdock();
         return;
     }
+    if (down & HidNpadButton_B) {
+        // leave, or only put the library down (#25)
+        OpenDialog(DialogKind::Leave);
+        m_dialog.focus = 1;
+        return;
+    }
     if ((down & HidNpadButton_A) && m_games.empty() && !m_shop_active && NoNetwork() && m_catalog.GetState() != Catalog::State::Loading) {
         ChooseCable(); // the card of the screen without network
         return;
@@ -972,7 +978,7 @@ void App::DrawLibrary(NVGcontext* vg) {
         m_update_hint += std::string(" · ") + s.update_all + " " + std::to_string(updates);
     }
     hints.push_back({ui::glyph::Plus, m_update_hint.c_str(), HidNpadButton_Plus});
-    if (m_shop_active) hints.push_back({ui::glyph::B, TrM().sh_shops_hint, HidNpadButton_B});
+    hints.push_back({ui::glyph::B, m_shop_active ? TrM().sh_shops_hint : TrM().quit_go, HidNpadButton_B});
     ui::HintBar(vg, t, status.c_str(), hints, m_hint_rects);
 }
 

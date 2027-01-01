@@ -68,6 +68,8 @@ std::string Initial(const std::string& name);
 std::string VersionText(u32 version);
 // Where the library is, as shown: its address without the scheme, or "USB cable".
 std::string LibraryPlace(const std::string& url);
+// The console and the computer, in 540 x 190, with the cable between them, or the air (app_cable.cpp).
+void DrawConsoleAndComputer(NVGcontext* vg, const Theme& t, float x, float y, bool plugged, bool found, double time, bool wire_there);
 // An error where there is little room (the pairing, the speed test): its title in `color`, what to
 // do (or `todo` when it says nothing) and the code, small. Returns the height used.
 float CompactError(NVGcontext* vg, const Theme& t, float x, float y, float w, const std::string& packed, NVGcolor color, const char* todo);
@@ -104,7 +106,7 @@ private:
                          OpenBubble, QuickRow, QuickBack, StyleCard,
                          FilesMenuRow, FilesMenuBack, FilesView, FilesAfter, ConsoleMissing, MtpUnit, VaultKind, VaultMenuRow, VaultMark, VaultCopyMark,
                          ActRow, ActBack, ActMore, DialogTick, ConsoleButton, ConsoleOrphans, ConsoleHidden, DialogTickExtra, RemoveStop, TicketRow,
-                         NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote, WakeButton, WakeRetry, SettingsGroup, CableCard,
+                         NoRoomUse, NoRoomCompressed, ImageSide, PrepRow, PrepSource, PrepGo, CardRow, CardInstall, CardDest, ViewerArea, UsbChip, SigpatchInfo, SendReport, BuildNote, WakeButton, WakeRetry, SettingsGroup, CableCard, LinkOn, LinkOther,
                          ChildTab, ChildGame, ChildLock, ChildKey, ChildNothing };
     struct Hit {
         ui::HitRect rect;
@@ -807,10 +809,21 @@ private:
     const char* CableUser() const;  // MTP or NS-USBloader, open now; nullptr when neither is
     bool CableInstalls() const;     // something waits or installs from the library over the cable
     bool CableOut() const;          // the library in use does not answer on it
+    bool TakeCable();               // the port back from MTP or NS-USBloader; false while something arrives
     void ChooseCable();
     void LeaveCable();              // back to the network
     bool CableAsks(MoreScreen screen); // before MTP or NS-USBloader: true when it is not opened now
     void DrawCableCard(NVGcontext* vg, float y);
+    // the library put down: B in the Library, or NXDock opened without connecting (app_off.cpp)
+    bool LibraryDown() { return m_link.CurrentState() == Link::State::Off; }
+    bool LinkOff(Link::State state) const;
+    void PutDownLibrary(bool cable);
+    void UpdateOff(u64 down, const Link::View& v);
+    void DrawOff(NVGcontext* vg, const Link::View& v);
+    double m_off_at = -100;     // since when its screen is there
+    double m_connect_at = -1;   // its button was pressed: connecting
+    bool m_off_back = false;    // another library is being chosen from it: B goes back
+    bool m_off_cable = false;   // and it was the one of the cable
     void DrawCablePair(NVGcontext* vg, const Link::View& v, float x, float top, float w);
     void DrawCablePill(NVGcontext* vg);
     cable::UsbPort m_cable_port;
@@ -1310,7 +1323,7 @@ private:
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete, CopiesDelete, ModOver, ModOffBoth,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
                             Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove, CompressExperimental,
-                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair, HideHbl, DumpNames, Batch, CableLend };
+                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair, HideHbl, DumpNames, Batch, CableLend, Leave };
     struct Dialog {
         DialogKind kind = DialogKind::None;
         int focus = 0;                  // 0: Cancel (or Close), 1: the action

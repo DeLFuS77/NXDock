@@ -24,6 +24,7 @@ class Link {
 public:
     enum class State {
         Idle,
+        Off,          // paired, and put down by the user, or not asked for when NXDock opened
         Reconnecting, // checking the app it was paired with
         Plug,         // over the USB cable: waiting for a computer whose app answers
         Searching,    // asking the network
@@ -52,8 +53,13 @@ public:
     };
 
     ~Link();
-    // Starts with what the SD card holds: reconnects when paired, else looks for the app.
-    void Start(const Config& config);
+    // Starts with what the SD card holds: reconnects when paired, unless the user connects by hand
+    // (`connect` off), else looks for the app.
+    void Start(const Config& config, bool connect = true);
+    // Puts the library down, the one of the cable or the one of the network: it stays paired, and
+    // nothing is asked of it until Connect.
+    void Pause(bool cable);
+    void Connect();
     void Search();
     // The library on the USB cable (cable_service.hpp): the one it was paired with, or a new one.
     void UseCable();

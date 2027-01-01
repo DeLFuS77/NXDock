@@ -874,21 +874,32 @@ void HintBar(NVGcontext* vg, const Theme& t, const char* left, const std::vector
     nvgRect(vg, 0, 664, kWidth, 1);
     nvgFillColor(vg, t.line);
     nvgFill(vg);
-    if (left) {
-        Text(vg, 36, 692, 16, t.muted, left);
-    }
+    // many buttons in a long language get a little smaller, and what is on the left gives way
+    float all = 0;
+    for (const auto& h : hints) all += TextWidth(vg, 16, h.label) + 10 + SymbolWidth(vg, 24, h.glyph) + 26;
+    const float k = std::min(1.f, (1244 - 36) / std::max(1.f, all));
     float x = 1244;
     for (auto it = hints.end(); it != hints.begin();) {
         --it;
         const float right = x;
-        const float lw = TextWidth(vg, 16, it->label);
-        Text(vg, x, 692, 16, t.muted, it->label, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-        x -= lw + 10;
-        const float gw = SymbolWidth(vg, 24, it->glyph);
-        Symbol(vg, t, x - gw / 2, 692, 24, it->glyph, t.text, it->button);
+        const float lw = TextWidth(vg, 16 * k, it->label);
+        Text(vg, x, 692, 16 * k, t.muted, it->label, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        x -= lw + 10 * k;
+        const float gw = SymbolWidth(vg, 24 * k, it->glyph);
+        Symbol(vg, t, x - gw / 2, 692, 24 * k, it->glyph, t.text, it->button);
         x -= gw;
         hits.push_back({x - 12, 664, right - x + 24, 56, it->button});
-        x -= 26;
+        x -= 26 * k;
+    }
+    if (left) {
+        const float room = x - 36, w = TextWidth(vg, 16, left);
+        if (w <= room) {
+            Text(vg, 36, 692, 16, t.muted, left);
+        } else if (room > 60) {
+            const std::string dots = "\xE2\x80\xA6";
+            const std::string some = LongestFitting(left, [&](const std::string& s) { return TextWidth(vg, 16, (s + dots).c_str()) <= room; }) + dots;
+            Text(vg, 36, 692, 16, t.muted, some.c_str());
+        }
     }
 }
 

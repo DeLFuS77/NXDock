@@ -42,6 +42,10 @@ std::string ConsoleName() {
     return name;
 }
 
+// The answers of the library are short, and every one is let go when the link stops: whoever
+// presses a button meanwhile waits for none.
+constexpr size_t kAnswer = 64 * 1024;
+
 void SleepMs(int ms, const std::atomic<bool>& cancel) {
     for (int waited = 0; waited < ms && !cancel; waited += 50) {
         svcSleepThread(50'000'000);
@@ -166,7 +170,7 @@ void Link::Keep() {
     m_config.Save();
 }
 
-void Link::Start(const Config& config) {
+void Link::Start(const Config& config, bool connect) {
     {
         std::lock_guard lock(m_mutex);
         m_config = config;
@@ -174,7 +178,36 @@ void Link::Start(const Config& config) {
         m_view.cable = m_cable = cable::Over(config.url);
     }
     tls::SetPin(config.pin, config.url);
+    if (config.Linked() && !connect) {
+        Set(State::Off);
+        return;
+    }
     Run(config.Linked() ? &Link::JobReconnect : &Link::JobSearch);
+}
+
+void Link::Pause(bool cable) {
+    Stop();
+    Config session;
+    {
+        std::lock_guard lock(m_mutex);
+        GoOver(cable);
+        session = m_session;
+        m_quiet = false;
+        m_view.found.clear();
+        m_view.chosen = -1;
+        m_view.code.clear();
+        m_moved = Library{};
+        m_view.state = State::Off;
+        m_view.error.clear();
+    }
+    tls::SetPin(session.pin, session.url);
+    if (!session.Linked()) Run(&Link::JobSearch);
+}
+
+void Link::Connect() {
+    Stop();
+    Set(State::Reconnecting); // the screen says it from the next frame on
+    Run(&Link::JobReconnect);
 }
 
 void Link::Search() {
@@ -297,7 +330,7 @@ void Link::JobAddress() {
         std::lock_guard lock(m_mutex);
         url = m_typed;
     }
-    const auto r = http::Get(url + "/install/hello", "", 4000);
+    const auto r = http::GetLarge(url + "/install/hello", "", 4000, kAnswer, &m_cancel);
     if (m_cancel) {
         return;
     }
@@ -364,7 +397,7 @@ void Link::Forget() {
 
 // Checks that the app takes the key: a byte of its speed test.
 bool Link::CheckKey(const std::string& url, const std::string& key, bool& enabled, std::string& error, long* status) {
-    const auto r = http::Get(url + "/install/speedtest?size=1", key, 4000);
+    const auto r = http::GetLarge(url + "/install/speedtest?size=1", key, 4000, kAnswer, &m_cancel);
     enabled = true;
     if (status) *status = r.status;
     switch (r.status) {
@@ -404,7 +437,7 @@ void Link::JobReconnect() {
     Set(State::Reconnecting);
     // 1. where it was
     std::string url = session.url;
-    auto hello = http::Get(url + "/install/hello", "", 3000);
+    auto hello = http::GetLarge(url + "/install/hello", "", 3000, kAnswer, &m_cancel);
     Library lib;
     bool here = hello.status == 200 && ReadHello(hello.body, url, lib) && (session.id.empty() || lib.id == session.id);
     // 2. moved: the same app on another address
@@ -489,7 +522,7 @@ void Link::JobCable() {
             if (!quiet && (!patient || waited >= 5000)) Set(State::Plug);
             continue;
         }
-        const auto hello = http::Get(std::string(cable::kAddress) + "/install/hello", "", 4000);
+        const auto hello = http::GetLarge(std::string(cable::kAddress) + "/install/hello", "", 4000, kAnswer, &m_cancel);
         if (m_cancel) {
             return;
         }
@@ -587,7 +620,7 @@ bool Link::Pair() {
         else log_write("[NXDock] pairing: the key of the certificate could not be read (%s)\n", error.c_str());
     }
     const std::string body = "{\"console\":" + http::JsonQuote(ConsoleName()) + "}";
-    const auto asked = http::PostJson(target.url + "/install/pair", body, "", 5000);
+    const auto asked = http::PostJsonLarge(target.url + "/install/pair", body, "", 5000, kAnswer, &m_cancel);
     if (m_cancel) {
         return true;
     }
@@ -624,7 +657,7 @@ bool Link::Pair() {
             std::lock_guard lock(m_mutex);
             m_view.seconds_left = std::max(0, left);
         }
-        const auto r = http::Get(target.url + "/install/pair/" + id, "", 4000);
+        const auto r = http::GetLarge(target.url + "/install/pair/" + id, "", 4000, kAnswer, &m_cancel);
         if (r.status == 202 || r.status == 0) {
             // still waiting, or a moment without network: keep asking until the code runs out
             if (left <= 0) {

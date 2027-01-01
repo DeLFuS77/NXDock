@@ -152,7 +152,7 @@ inline bool AskText(const char* guide, const std::string& initial, bool secret, 
 // Settings, in groups: the library, installing, the saves, notices, the look, help (the wizard, a
 // report for the library, the code and the license, the credits), NXDock, the HOME menu, connecting by hand.
 enum SettingRow {
-    kRowLibrary, kRowCable, kRowForget, kRowShare, kRowUpdates, kRowVersionsList, kRowSpeed,
+    kRowLibrary, kRowCable, kRowConnect, kRowForget, kRowShare, kRowUpdates, kRowVersionsList, kRowSpeed,
     kRowDest, kRowPick, kRowScreen, kRowSigpatch, kRowModified, kRowHosts, // Nintendo blocked (6A of 01/12)
     kRowDumpName, // how the dumps are named
     kRowSaveCopy, kRowSaveAuto, // a group of their own (S1 A of 14/11)

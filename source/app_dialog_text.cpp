@@ -765,6 +765,15 @@ App::Fill App::DialogAppText(DialogContent& dc) {
             dc.primary = TrM().quit_go;
             dc.cancel_label = TrM().quit_stay;
             break;
+        case DialogKind::Leave: {
+            const Config c = m_link.CurrentConfig();
+            const std::string name = c.name.empty() ? m_link.Snapshot().app_name : c.name;
+            dc.title = TrM().quit_title;
+            dc.body = (name.empty() ? "" : name + " · ") + LibraryPlace(c.url);
+            dc.primary = TrM().quit_go;
+            dc.cancel_label = TrM().quit_stay;
+            break;
+        }
         case DialogKind::Forget:
             dc.title = TrM().fg_title;
             dc.body = TrM().fg_body;

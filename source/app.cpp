@@ -114,11 +114,12 @@ bool App::Init() {
         return false;
     }
     perf::Mark("graphics and fonts ready");
-    // remembered: connects by itself; else looks for the app on the network
-    m_link.Start(config);
+    m_ui = UiPrefs::Load();
+    // remembered: connects by itself, or with its button (Settings › Library); else looks for the
+    // app on the network
+    m_link.Start(config, m_ui.connect);
     m_wake_mac = config.wake;
     m_prefs = InstallPrefs::Load();
-    m_ui = UiPrefs::Load();
     ui::SetMotion(m_ui.anim);
     if (m_ui.language >= 0) {
         UseLanguage(m_ui.language); // chosen in the wizard; else the console's
@@ -1388,6 +1389,11 @@ void App::CheckSdSpace() {
 // Starts the catalog and the covers of the library linked, and takes a new catalog when it comes.
 void App::FollowLink() {
     const Link::View link = m_link.Snapshot();
+    if (m_connect_at >= 0 && link.state != Link::State::Reconnecting && link.state != Link::State::Searching) {
+        m_connect_at = -1;
+        if (link.state == Link::State::Connected) m_wave_at = m_time; // the covers come back as a wave
+    }
+    if (link.state == Link::State::Connected) m_off_back = false;
     if (link.state == Link::State::Connected) {
         const Config c = m_link.CurrentConfig();
         if (c.url == m_loaded_url && !m_lang_asked.empty() && m_catalog.GetState() != Catalog::State::Loading) {

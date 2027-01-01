@@ -57,6 +57,7 @@ struct UiPrefs {
     int battery_level = 15;     // from which %
     bool compress_warned = false; // the window that Compress games is experimental was read (1.0)
     bool sigpatch_notice = true; // an orange line on the page of a game when no sigpatches are found (5B)
+    bool connect = true;        // at start, connects to the library by itself; else a button does (#25)
     bool check_updates = true;  // at start, say how many updates the library has for what is installed
     bool saver = true;          // dims the screen after a while without touching anything while installing
     bool screen_off_auto = false; // turns the screen off when a long queue starts (11A)

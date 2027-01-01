@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### New
+
+- B in the Library asks whether to leave NXDock or only to disconnect, over the cable too. Disconnected, a button connects to the same library again, and another one can be chosen. Thanks to @gosseux for the idea (#25)
+- Settings › Library › "Connect when opening": when off, NXDock opens without connecting to the library. Thanks to @gosseux for the idea (#25)
+
 ### Fixes
 
 - Closing NXDock no longer waits for a DNS that does not answer, nor for the library: it could take a minute. If it ever takes long again, the report of Settings tells what it waited for. Thanks to @gosseux for reporting it (#25)

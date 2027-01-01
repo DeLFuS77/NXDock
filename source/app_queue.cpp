@@ -253,7 +253,8 @@ std::string App::QueueJson() {
 void App::FollowQueueWeb() {
     if (!m_queue || !m_report) return;
     const Config c = m_link.CurrentConfig();
-    if (!c.Linked()) return;
+    // put down, it is told of nothing new: only how ends what it was already following
+    if (!c.Linked() || (LibraryDown() && !m_report_busy)) return;
     m_report->SetLink(c.url, c.key);
     // the jobs are copied only when they are needed below, not every frame
     bool busy = false;

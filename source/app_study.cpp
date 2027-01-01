@@ -632,7 +632,7 @@ void App::SharePref(unsigned long long app, const std::string& key, const std::s
 // After a game installs (here, or on another console paired with the same library): its language
 // and the cheats it had on come back by themselves, as the library kept them.
 void App::FollowPrefsRestore() {
-    if (!m_queue || !PrefsShared()) return;
+    if (!m_queue || !PrefsShared() || LibraryDown()) return; // put down: once it is back
     if (m_prefs_seen == m_queue->Version()) return;
     m_prefs_seen = m_queue->Version();
     const auto installed = m_queue->Installed();
