@@ -5,7 +5,10 @@
 #include "app_shared.hpp"
 #include "brand.hpp"
 #include "log.hpp"
+#include "lookup.hpp"
 #include "memwatch.hpp"
+
+#include <sys/stat.h>
 
 namespace nxdock {
 
@@ -281,7 +284,41 @@ void App::DoHomeShortcut(bool remove) {
     }
 }
 
+namespace {
+
+// What closing NXDock waited for when it took long, in close.log, which a report takes with the
+// others (#25). Nothing is written when it did not.
+class SlowClose {
+public:
+    void Did(const char* what) {
+        const double now = Now();
+        if (now - m_at > 1) {
+            char line[120];
+            std::snprintf(line, sizeof(line), ", %s %.1f s", what, now - m_at);
+            m_text += line;
+        }
+        m_at = now;
+    }
+    void Write() const {
+        if (Now() - m_start < 3) return;
+        constexpr const char* kPath = "sdmc:/switch/NXDock/close.log";
+        struct stat st{};
+        const bool big = stat(kPath, &st) == 0 && st.st_size > 64 * 1024;
+        if (FILE* f = std::fopen(kPath, big ? "w" : "a")) {
+            std::fprintf(f, "NXDock " NXDOCK_VERSION ": closing took %.1f s%s\n", Now() - m_start, m_text.c_str());
+            std::fclose(f);
+        }
+    }
+
+private:
+    double m_start = Now(), m_at = m_start;
+    std::string m_text;
+};
+
+} // namespace
+
 void App::Exit() {
+    SlowClose slow;
     // the game in focus, to find it there the next time
     const std::string focused = FocusedKey();
     if (!focused.empty() && focused != m_ui.focus) {
@@ -293,40 +330,54 @@ void App::Exit() {
     if (m_focus_hooked) appletUnhook(&m_focus_hook);
     m_focus_hooked = false;
     if (m_space_thread.joinable()) m_space_thread.join();
+    slow.Did("the space of the games");
     // a report being sent ends first (its zip is deleted then)
     if (m_lib_report_thread.joinable()) m_lib_report_thread.join();
+    slow.Did("the report");
+    // and nothing else waits for a DNS that does not answer, nor for the library, from here on
+    http::Close();
+    lookup::Close();
+    m_safety.reset();
+    slow.Did("the names looked up");
     if (m_ntp_thread.joinable()) m_ntp_thread.join(); // the time asked ends within 3 seconds
     if (m_prefs_thread.joinable()) m_prefs_thread.join();
     if (m_prep_thread.joinable()) m_prep_thread.join();
+    slow.Did("the time and the settings of the games");
     m_mods_cancel = true; // a download of mods stops at once, and the list of a game
     m_mods_list_cancel = true;
     if (m_mods_fetch.joinable()) m_mods_fetch.join();
     if (m_mods_list.joinable()) m_mods_list.join();
     // a mod being put in place ends (what it wrote is written down, so it can be taken away)
     if (m_mod_work.thread.joinable()) m_mod_work.thread.join();
+    slow.Did("the mods");
     if (m_lbl) lblExit();
     // a check or a download of a new version is let go
     m_updater.reset();
+    slow.Did("the new version");
     // a copy, a move or a delete of the file list stops first (what was done stays done)
     if (m_fwork) {
         m_fwork->cancel = true;
         if (m_fwork_thread.joinable()) m_fwork_thread.join();
         m_fwork.reset();
     }
+    slow.Did("the files");
     // the works that run on threads of their own end before the services they use go (they were
     // destroyed with App, after the network, the graphics and ncm were closed)
     if (m_compress) m_compress->Stop();
     m_compress.reset();
     if (m_sdcheck) m_sdcheck->Stop();
     m_sdcheck.reset();
+    slow.Did("compressing and checking");
     m_shop_loader.reset();
     m_vault.reset();
     m_space.reset();
     m_versions.reset();
+    slow.Did("the shops, the saves and the versions");
     m_cheats.cancel = true;
     m_cheats_list.cancel = true;
     if (m_cheats.thread.joinable()) m_cheats.thread.join();
     if (m_cheats_list.thread.joinable()) m_cheats_list.thread.join();
+    slow.Did("the cheats");
     // what arrives from the computer stops first, so a job reading it ends
     MtpStop();
     UsbLink().Cancel();
@@ -335,15 +386,24 @@ void App::Exit() {
     const auto kept = m_keep_queue && m_queue ? m_queue->Jobs() : std::vector<InstallJob>{};
     m_queue.reset();
     if (!kept.empty()) KeepForLater(kept);
+    slow.Did("the queue");
     UsbLink().Stop();
     UsbDisksStop();
+    slow.Did("USB");
     m_push.reset();
+    m_report.reset();
     m_sound.Stop();
     m_speed.Cancel();
+    m_shop_finder.reset();
+    slow.Did("what the library sends");
+    m_catalog.Stop();
     m_link.Stop();
+    slow.Did("the library");
     m_covers.Stop();
+    slow.Did("the covers");
     m_covers.Free(m_gfx.vg());
     m_gfx.Exit();
+    slow.Write();
     if (m_psm) {
         psmExit();
     }

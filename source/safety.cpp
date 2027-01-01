@@ -3,6 +3,8 @@
 #include "safety.hpp"
 
 #ifdef __SWITCH__
+#include "lookup.hpp"
+
 #include <switch.h>
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -28,6 +30,13 @@ Safety::Safety() {
 }
 
 Safety::~Safety() {
+    // the lookups of a DNS that does not answer are not waited for. Cancelled until it hears it:
+    // the one under way may not have reached the system yet
+    m_stop = true;
+    while (!m_done) {
+        lookup::Stop(m_thread.get_id());
+        svcSleepThread(10'000'000);
+    }
     m_thread.join();
 }
 
@@ -51,11 +60,12 @@ void Safety::Run() {
                                    "sun.hac.lp1.d4c.nintendo.net"};
     bool reachable = false, answered = false;
     for (const char* name : kNames) {
+        if (m_stop) break;
         addrinfo hints{};
         hints.ai_family = AF_INET;
         addrinfo* res = nullptr;
         if (getaddrinfo(name, nullptr, &hints, &res) != 0 || !res) {
-            answered = true; // no address: blocked
+            answered = answered || !m_stop; // no address: blocked
             continue;
         }
         answered = true;

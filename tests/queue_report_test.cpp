@@ -3,9 +3,15 @@
 //
 // What the web asks of the queue (22A), read from the answer of the library app: pause, go on and
 // cancel a job; anything else, or a cancel without a job, is left out.
+#include "http.hpp"
 #include "queue_report.hpp"
 
+#include <chrono>
 #include <cstdio>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <thread>
+#include <unistd.h>
 
 using namespace nxdock;
 
@@ -19,6 +25,31 @@ int main() {
     CHECK(c.size() == 3 && c[0].action == "pause" && c[1].action == "cancel" && c[1].job == 3 && c[1].game == "Game" && c[2].action == "resume");
     CHECK(ParseQueueCommands(R"({"commands":[]})").empty());
     CHECK(ParseQueueCommands("not json").empty());
+
+    // a library that takes the request and never answers: closing does not wait for its time limit
+    const int library = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in at{};
+    at.sin_family = AF_INET;
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof(at);
+    CHECK(bind(library, reinterpret_cast<sockaddr*>(&at), len) == 0 && listen(library, 4) == 0 &&
+          getsockname(library, reinterpret_cast<sockaddr*>(&at), &len) == 0);
+    const std::string url = "http://127.0.0.1:" + std::to_string(ntohs(at.sin_port));
+    const auto seconds = [](auto since) { return std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count(); };
+    auto closing = std::chrono::steady_clock::now();
+    {
+        QueueReport report;
+        report.SetLink(url, "key");
+        report.Live("{}");
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        closing = std::chrono::steady_clock::now();
+        http::Close();
+    }
+    CHECK(seconds(closing) < 2);
+    // and nothing is asked any more
+    closing = std::chrono::steady_clock::now();
+    CHECK(http::Get(url, "", 6000).status == 0 && seconds(closing) < 1.5);
+    close(library);
     std::printf(failures ? "%d failed\n" : "queue_report: all passed\n", failures);
     return failures ? 1 : 0;
 }
