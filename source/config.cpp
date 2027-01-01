@@ -31,7 +31,7 @@ std::string Trim(const char* s) {
 // a line of the file, "name=value"
 bool ReadLink(LinkConfig& link, const char* line) {
     const struct { const char* name; std::string* to; } fields[] = {
-        {"url=", &link.url}, {"key=", &link.key}, {"id=", &link.id}, {"name=", &link.name}, {"pin=", &link.pin}, {"wake=", &link.wake}};
+        {"url=", &link.url}, {"key=", &link.key}, {"id=", &link.id}, {"name=", &link.name}, {"app=", &link.app}, {"pin=", &link.pin}, {"wake=", &link.wake}};
     for (const auto& f : fields) {
         const size_t n = std::strlen(f.name);
         if (std::strncmp(line, f.name, n) != 0) continue;
@@ -86,6 +86,9 @@ bool Config::Save() const {
     };
     std::fprintf(f, "url=%s\nkey=%s\nid=%s\nname=%s\ntheme=%s\n", line(url).c_str(), line(key).c_str(), line(id).c_str(), line(name).c_str(),
                  light ? "light" : "dark");
+    if (!app.empty()) {
+        std::fprintf(f, "app=%s\n", line(app).c_str());
+    }
     if (!pin.empty()) {
         std::fprintf(f, "pin=%s\n", line(pin).c_str());
     }
@@ -93,8 +96,8 @@ bool Config::Save() const {
         std::fprintf(f, "wake=%s\n", line(wake).c_str());
     }
     if (other.Linked()) {
-        std::fprintf(f, "other_url=%s\nother_key=%s\nother_id=%s\nother_name=%s\nother_pin=%s\nother_wake=%s\n", line(other.url).c_str(),
-                     line(other.key).c_str(), line(other.id).c_str(), line(other.name).c_str(), line(other.pin).c_str(), line(other.wake).c_str());
+        std::fprintf(f, "other_url=%s\nother_key=%s\nother_id=%s\nother_name=%s\nother_app=%s\nother_pin=%s\nother_wake=%s\n", line(other.url).c_str(),
+                     line(other.key).c_str(), line(other.id).c_str(), line(other.name).c_str(), line(other.app).c_str(), line(other.pin).c_str(), line(other.wake).c_str());
     }
     const bool ok = std::fclose(f) == 0;
     if (!ok) {

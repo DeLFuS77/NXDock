@@ -195,7 +195,7 @@ bool App::Init() {
     m_queue->SetSaveCopy([this](u64 app, int why, u32 to, u32 current, std::function<void(u64, u64)> progress) -> std::string {
         if (!m_ui.save_copy) return {};
         Config c = m_link.CurrentConfig();
-        if (!c.Linked()) c.url.clear(); // CopySavesBefore copies to the SD card
+        if (!c.Linked() || LibraryDown()) c.url.clear(); // CopySavesBefore copies to the SD card
         const More& m = TrM();
         char note[160];
         switch (why) {
@@ -1391,7 +1391,10 @@ void App::FollowLink() {
     const Link::View link = m_link.Snapshot();
     if (m_connect_at >= 0 && link.state != Link::State::Reconnecting && link.state != Link::State::Searching) {
         m_connect_at = -1;
-        if (link.state == Link::State::Connected) m_wave_at = m_time; // the covers come back as a wave
+        if (link.state == Link::State::Connected) {
+            m_wave_at = m_time; // the covers come back as a wave
+            LibraryBack();
+        }
     }
     if (link.state == Link::State::Connected) m_off_back = false;
     if (link.state == Link::State::Connected) {

@@ -192,10 +192,15 @@ void App::FollowCable() {
         if (CableOut()) m_cable_back_at = m_time;
         m_cable_out_at = -1;
         m_link.CableBack();
-        if (!m_shop_active && (m_catalog.GetState() == Catalog::State::Failed || m_catalog.Stale())) {
-            const Config c = m_link.CurrentConfig();
-            m_catalog.Load(c.url, c.key);
-        }
+        LibraryBack();
+    }
+}
+
+void App::LibraryBack() {
+    m_covers.Again();
+    if (!m_shop_active && (m_catalog.GetState() == Catalog::State::Failed || m_catalog.Stale())) {
+        const Config c = m_link.CurrentConfig();
+        m_catalog.Load(c.url, c.key);
     }
 }
 
@@ -248,6 +253,7 @@ std::array<const char*, 2> App::PairKeys(const Link::View& v) const {
     using State = Link::State;
     const auto& s = Tr();
     const bool over = v.state == State::Expired || v.state == State::Refused;
+    if (LinkOff(v.state)) return {TrM().of_connect, TrM().of_other};
     if (NoNetwork() && v.state != State::Waiting) return {TrM().cb_go_key, s.search_again};
     if (v.cable) return {over || v.state == State::Failed ? s.new_code : s.choose, TrM().cb_network};
     return {s.choose, over || v.state == State::Waiting ? s.new_code : s.search_again};

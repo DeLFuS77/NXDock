@@ -176,6 +176,7 @@ void Link::Start(const Config& config, bool connect) {
         m_config = config;
         m_session = config;
         m_view.cable = m_cable = cable::Over(config.url);
+        m_view.app_name = config.app;
     }
     tls::SetPin(config.pin, config.url);
     if (config.Linked() && !connect) {
@@ -193,6 +194,7 @@ void Link::Pause(bool cable) {
         GoOver(cable);
         session = m_session;
         m_quiet = false;
+        m_view.app_name = session.app;
         m_view.found.clear();
         m_view.chosen = -1;
         m_view.code.clear();
@@ -301,6 +303,7 @@ void Link::JobMoved() {
     std::lock_guard lock(m_mutex);
     m_session.url = lib.url;
     m_session.id = lib.id;
+    m_session.app = lib.name;
     if (Remembered()) Keep(); // the new address
     m_view.app_name = lib.name;
     m_view.enabled = enabled;
@@ -478,6 +481,7 @@ void Link::JobReconnect() {
     bool enabled = true;
     std::string error;
     if (!CheckKey(url, session.key, enabled, error)) {
+        if (m_cancel) return;
         // the key was removed in the app: pair again
         {
             std::lock_guard lock(m_mutex);
@@ -491,9 +495,10 @@ void Link::JobReconnect() {
     }
     TakePin(url);
     std::lock_guard lock(m_mutex);
-    const bool moved = m_session.url != url || m_session.id != lib.id;
+    const bool moved = m_session.url != url || m_session.id != lib.id || m_session.app != lib.name;
     m_session.url = url;
     m_session.id = lib.id;
+    m_session.app = lib.name;
     // remembered: keep the new address, and that it is the one in use
     if (Remembered() && (moved || m_config.url != url)) Keep();
     m_view.app_name = lib.name;
@@ -550,8 +555,9 @@ void Link::JobCable() {
             }
             if (taken) {
                 std::lock_guard lock(m_mutex);
-                const bool changed = m_session.id != lib.id || m_config.url != m_session.url;
+                const bool changed = m_session.id != lib.id || m_session.app != lib.name || m_config.url != m_session.url;
                 m_session.id = lib.id;
+                m_session.app = lib.name;
                 if (Remembered() && changed) Keep();
                 m_view.app_name = lib.name;
                 m_view.enabled = enabled;
@@ -681,6 +687,7 @@ bool Link::Pair() {
         m_session.key = key;
         m_session.id = target.id;
         m_session.name = http::JsonString(r.body, "name");
+        m_session.app = target.name;
         m_session.wake.clear(); // told by the catalog of this app
         if (m_view.remember) Keep();
         m_view.app_name = target.name;

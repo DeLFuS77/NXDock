@@ -1104,7 +1104,8 @@ std::function<std::string(unsigned long long)> App::CopySavesFirst() {
     // to the library when one is linked, else to the SD card; a copy that fails stops the removal
     // of that game, and nothing of it goes
     const Config c = m_link.CurrentConfig();
-    const std::string url = c.Linked() ? c.url : std::string{}, key = c.Linked() ? c.key : std::string{};
+    const bool linked = c.Linked() && !LibraryDown();
+    const std::string url = linked ? c.url : std::string{}, key = linked ? c.key : std::string{};
     const std::string note = TrM().sc_note_remove;
     std::map<unsigned long long, unsigned> versions; // the version installed, kept with the copy
     if (m_space) {

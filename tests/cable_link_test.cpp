@@ -291,9 +291,16 @@ int main(int, char** argv) {
         plug.In(home);
         CHECK(Until([&] { return service.Now() == Line::Ready; }));
         link.Start(Config::Load(), false);
-        CHECK(link.CurrentState() == State::Off && link.OverCable() && quiet());
+        CHECK(link.CurrentState() == State::Off && link.OverCable() && link.Snapshot().app_name.empty() && quiet());
         link.Connect();
         CHECK(state(State::Connected) && link.Snapshot().app_name == "Library home");
+        // its name is kept, to say which one it is before it is connected
+        CHECK(Config::Load().app == "Library home" && Config::Load().other.app.empty());
+        {
+            Link later;
+            later.Start(Config::Load(), false);
+            CHECK(later.CurrentState() == State::Off && later.Snapshot().app_name == "Library home");
+        }
         // put down: it stays paired, and the cable plugged in again does not wake it
         const int pairings = home.pairings;
         link.Pause(link.OverCable());
@@ -314,7 +321,7 @@ int main(int, char** argv) {
         link.Search();
         CHECK(!link.OverCable());
         link.Pause(true);
-        CHECK(link.OverCable() && link.CurrentConfig().key == "K1" && quiet());
+        CHECK(link.OverCable() && link.CurrentConfig().key == "K1" && link.Snapshot().app_name == "Library home" && quiet());
         link.Stop();
         // none yet: there is nothing to put down, and it looks for one
         Link none;

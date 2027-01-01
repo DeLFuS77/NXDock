@@ -809,6 +809,7 @@ private:
     const char* CableUser() const;  // MTP or NS-USBloader, open now; nullptr when neither is
     bool CableInstalls() const;     // something waits or installs from the library over the cable
     bool CableOut() const;          // the library in use does not answer on it
+    void LibraryBack();             // it answers again: what failed meanwhile is asked for
     bool TakeCable();               // the port back from MTP or NS-USBloader; false while something arrives
     void ChooseCable();
     void LeaveCable();              // back to the network

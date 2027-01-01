@@ -340,6 +340,20 @@ void Covers::Free(NVGcontext* vg) {
     m_free = m_slots;
 }
 
+void Covers::Again() {
+    std::lock_guard lock(m_mutex);
+    m_retry.clear();
+    m_failures.clear();
+    for (auto it = m_images.begin(); it != m_images.end();) {
+        if (it->second) {
+            ++it;
+            continue;
+        }
+        m_asked.erase(it->first);
+        it = m_images.erase(it);
+    }
+}
+
 bool Covers::ReadLocal(const std::string& path, std::vector<unsigned char>& bytes) {
     // the icon a game has on the console (In the console, of the Installed tab)
     if (path.rfind("ns:", 0) == 0) {

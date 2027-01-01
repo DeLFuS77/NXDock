@@ -42,6 +42,8 @@ public:
     // Makes the decoded covers into images; call once per frame on the drawing thread. How many.
     int Upload(NVGcontext* vg);
     void Free(NVGcontext* vg);
+    // The library is back: the covers that failed while it was away are asked for again.
+    void Again();
 
 private:
     struct Decoded {
