@@ -59,6 +59,10 @@ struct RestoreMark {
     std::string before; // the zip of the save before
 };
 std::string FormatRestoreMark(const RestoreMark& m);
+// A save of a user by a name of its own, to go on with a copy of all of them that was cut, and where
+// to go on in the list of now: 0, all of them, when it is not there any more (or `from` is empty).
+std::string SaveKey(const unsigned char uid[16], unsigned long long app_id);
+size_t SavesFrom(const std::vector<std::string>& keys, const std::string& from);
 bool ParseRestoreMark(const std::string& line, RestoreMark& out);
 // sdmc:/switch/NXDock/restore-pending.txt
 std::string RestoreMarkPath();
@@ -89,6 +93,7 @@ public:
         bool last_restore = false;
         bool listed = false; // the copies of the library were read
         int copied = 0;      // saves copied by the last Copy all
+        std::string left;    // the first it did not copy, when closing NXDock cut it (SaveKey)
         bool last_delete = false;
         // the last Delete copies (#7): how many went, were pinned in the library, could not be
         // deleted, and whether the library is too old to delete them from the console
@@ -115,6 +120,11 @@ public:
 
     Vault();
     ~Vault();
+    // NXDock closes: the copies being made or sent stop where they are, and nothing waits for the
+    // rest (#25). What writes in a save ends: it is never left half restored.
+    static void Close();
+    // Waits for the thread, and gives the first save the last Copy all left; empty when it ended.
+    std::string Finish();
 
     // The users of the console, read once and kept; `again` reads them anew.
     std::vector<User> Users(bool again = false);

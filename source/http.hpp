@@ -46,8 +46,8 @@ Response PostJsonLarge(const std::string& url, const std::string& json, const st
 Response Delete(const std::string& url, const std::string& key = "", long timeout_ms = 8000);
 
 // NXDock closes: the requests above that wait for an answer end within a second, and no other is
-// made, so the library being slow or gone does not keep NXDock open. The large bodies below go on:
-// each has its own way to stop.
+// made, so the library being slow or gone does not keep NXDock open. The large bodies below are cut
+// too: what was being sent or received is as when the network goes.
 void Close();
 
 // Large bodies, sent or received in pieces, for saves and dumps. No time limit while bytes keep

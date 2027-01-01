@@ -114,8 +114,8 @@ struct PlayStats {
     int launches = -1;           // how many times it was opened
     long long last_played = 0;   // when it was last played, seconds since 1970 (UTC)
 };
-// Of each of `apps`; empty when pdm does not answer. On the console.
-std::map<unsigned long long, PlayStats> ReadPlayStats(const std::vector<unsigned long long>& apps);
+// Of each of `apps`; empty when pdm does not answer, cut short once `stop` is set. On the console.
+std::map<unsigned long long, PlayStats> ReadPlayStats(const std::vector<unsigned long long>& apps, const std::atomic<bool>* stop = nullptr);
 
 class Space {
 public:
@@ -184,6 +184,8 @@ public:
                    bool nand, const std::string& name, const DumpTo& to);
     bool StartCardDump(const std::string& url, const std::string& key, const std::string& name, const DumpTo& to);
     void Cancel() { m_cancel = true; }
+    // NXDock closes: what runs is cancelled, and what is installed is not read to its end (#25).
+    void Close() { m_closing = m_cancel = true; }
 
 private:
     void Run(Task task, std::function<std::string()> work);
@@ -200,6 +202,7 @@ private:
     View m_view;
     bool m_busy = false;
     std::atomic<bool> m_cancel{false};
+    std::atomic<bool> m_closing{false};
 };
 
 } // namespace nxdock

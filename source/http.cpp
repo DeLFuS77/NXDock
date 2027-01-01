@@ -170,6 +170,10 @@ CURL* Prepare(const std::string& url, const std::string& key) {
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "NXDock/" NXDOCK_VERSION);
     curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, 512L * 1024);
+    // cut when NXDock closes, also while the other side answers nothing
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, OnCancel);
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, nullptr);
     if (!key.empty()) {
         static thread_local std::string user, pass;
         SplitKey(key, user, pass);

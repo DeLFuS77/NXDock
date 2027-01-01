@@ -179,6 +179,7 @@ UiPrefs UiPrefs::Load() {
         else if (key == "mtp_units") p.mtp_units = n & 15;
         else if (key == "save_auto_days") p.save_auto_days = n >= 0 && n <= 90 ? n : 0;
         else if (key == "save_auto_last") p.save_auto_last = std::atoll(value.c_str());
+        else if (key == "save_auto_from") p.save_auto_from = value;
         else if (key == "text_wrap") p.text_wrap = n != 0;
         else if (key == "dump_name" && DumpNameValid(value)) p.dump_name = CleanDumpText(value);
     }
@@ -197,12 +198,12 @@ bool UiPrefs::Save() const {
                  "wizard_done=%d\nwizard_music=%d\nsounds=%d\nfinish_effect=%d\nbattery_notice=%d\nbattery_level=%d\n"
                  "check_updates=%d\nsaver=%d\nlanguage=%d\ntheme_auto=%d\ndest=%d\npick=%d\nsort=%d\nfocus=%s\nscreen_off_auto=%d\nanim=%d\nsave_copy=%d\nnotify_done=%d\nconsole_size=%d\nlibrary_size=%d\n"
                  "focus_view=%d\ntouch_rumble=%d\nstyle=%d\nconsole_sort=%d\n"
-                 "self_update_notice=%d\nself_update_checked=%lld\nversions_list=%d\nmtp_units=%d\nsave_auto_days=%d\nsave_auto_last=%lld\ntext_wrap=%d\n"
+                 "self_update_notice=%d\nself_update_checked=%lld\nversions_list=%d\nmtp_units=%d\nsave_auto_days=%d\nsave_auto_last=%lld\nsave_auto_from=%s\ntext_wrap=%d\n"
                  "show_shortcuts=%d\nsigpatch_notice=%d\ncompress_warned=%d\ndump_name=%s\n",
                  wizard_done, wizard_music, sounds, finish_effect, battery_notice, battery_level, check_updates, saver,
                  language, theme_auto, dest, pick, sort, focus.c_str(), screen_off_auto, anim, save_copy, notify_done, console_size, library_size,
                  focus_view, touch_rumble, style, console_sort,
-                 self_update_notice, self_update_checked, versions_list, mtp_units, save_auto_days, save_auto_last, text_wrap,
+                 self_update_notice, self_update_checked, versions_list, mtp_units, save_auto_days, save_auto_last, save_auto_from.c_str(), text_wrap,
                  show_shortcuts, sigpatch_notice, compress_warned, dump_name.c_str());
     const bool ok = std::fclose(f) == 0;
     if (!ok) {

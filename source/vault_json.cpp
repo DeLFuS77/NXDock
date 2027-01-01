@@ -29,6 +29,22 @@ std::string RestoreMarkPath() {
     return "sdmc:/switch/NXDock/restore-pending.txt";
 }
 
+std::string SaveKey(const unsigned char uid[16], unsigned long long app_id) {
+    std::string out;
+    char t[24];
+    for (int i = 0; i < 16; i++) {
+        std::snprintf(t, sizeof(t), "%02X", uid[i]);
+        out += t;
+    }
+    std::snprintf(t, sizeof(t), ":%016llX", app_id);
+    return out + t;
+}
+
+size_t SavesFrom(const std::vector<std::string>& keys, const std::string& from) {
+    const auto it = from.empty() ? keys.end() : std::find(keys.begin(), keys.end(), from);
+    return it == keys.end() ? 0 : size_t(it - keys.begin());
+}
+
 std::string FormatRestoreMark(const RestoreMark& m) {
     std::string out;
     char t[40];
