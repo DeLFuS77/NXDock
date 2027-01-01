@@ -75,10 +75,13 @@ void App::DrawOff(NVGcontext* vg, const Link::View& v) {
         ui::Symbol(vg, t, x + gs / 2, y, gs, glyph, c, mask);
         ui::Text(vg, x + gs + 14, y, size * fit, c, text);
     };
-    part(0, [&] { DrawConsoleAndComputer(vg, t, 370, 108, connecting, false, m_time, v.cable); });
-    const std::string name = v.name.empty() ? v.app_name.empty() ? std::string(s.library) : v.app_name : v.name;
-    part(1, [&] { middle(330, 26, 900, t.text, name.c_str()); });
-    part(2, [&] { middle(364, 17, 900, connecting ? t.work : t.muted, connecting ? s.reconnecting : m.of_off); });
+    // the cable is drawn as it is: in only once it is
+    const bool there = connecting && (!v.cable || m_cable.Now() >= cable::Line::Plugged);
+    part(0, [&] { DrawConsoleAndComputer(vg, t, 370, 108, there, false, m_time, v.cable); });
+    const std::string name = v.app_name.empty() ? std::string(s.library) : v.app_name;
+    const std::string where = LibraryPlace(m_link.CurrentConfig().url) + " · " + m.of_off;
+    part(1, [&] { middle(334, 26, 900, t.text, name.c_str()); });
+    part(2, [&] { middle(367, 17, 900, connecting ? t.work : t.muted, connecting ? s.reconnecting : where.c_str()); });
 
     const float w = 460, x = (kWidth - w) / 2, y = 404, h = 104, oy = 530, oh = 60;
     part(3, [&] {

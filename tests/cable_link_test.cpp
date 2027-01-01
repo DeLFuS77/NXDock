@@ -3,7 +3,8 @@
 //
 // The library over the USB cable, from the port to the pairing: a console that waits for a computer,
 // pairs with it, loses the cable and has it back, meets the computer of another library, lends the
-// port, and goes back to the library of the network with the pairing of each one kept.
+// port, and goes back to the library of the network with the pairing of each one kept. And the
+// library put down by its user, who connects to it again by hand.
 #include "cable_pretend.hpp"
 #include "cable_http.hpp"
 #include "cable_service.hpp"
@@ -35,13 +36,16 @@ bool ReadHello(const std::string& body, const std::string& url, Library& out) {
 struct App {
     std::string id, key;
     std::atomic<bool> accepts = false, knows_key = true;
-    std::atomic<int> pairings = 0, keys_seen = 0;
+    std::atomic<int> pairings = 0, keys_seen = 0, requests = 0;
+    std::atomic<bool> silent = false; // it takes what is asked and never answers
 
     std::string Answer(const std::string& head) {
         const auto is = [&](const char* path) { return head.find(std::string(" ") + path + " ") != std::string::npos; };
         const auto say = [](const char* status, const std::string& b) {
             return std::string("HTTP/1.1 ") + status + "\r\nContent-Length: " + std::to_string(b.size()) + "\r\n\r\n" + b;
         };
+        requests++;
+        if (silent) return "";
         if (head.find("Authorization:") != std::string::npos) keys_seen++;
         if (is("/install/hello")) return say("200 OK", "{\"id\":\"" + id + "\",\"name\":\"Library " + id + "\"}");
         if (is("/install/speedtest?size=1")) return knows_key && keys_seen ? say("200 OK", "x") : say("401 Unauthorized", "");
@@ -264,6 +268,62 @@ int main(int, char** argv) {
         CHECK(Until([&] { return link.CurrentState() == State::Connected; }) && link.CurrentConfig().key == "K1");
         CHECK(Config::Load().key == "NET" && !Config::Load().other.Linked());
         link.Stop();
+    }
+    {
+        // NXDock opened without connecting: nothing is asked until the button
+        home.knows_key = home.accepts = true;
+        plug.Out();
+        Service service(plug);
+        Link link;
+        const auto state = [&](State s) { return Until([&] { return link.CurrentState() == s; }); };
+        const auto quiet = [&] {
+            const int asked = home.requests;
+            std::this_thread::sleep_for(300ms);
+            return link.CurrentState() == State::Off && home.requests == asked;
+        };
+        Config cable;
+        cable.url = "http://cable";
+        cable.key = "K1";
+        cable.id = "home";
+        cable.other = two;
+        CHECK(cable.Save());
+        service.Start();
+        plug.In(home);
+        CHECK(Until([&] { return service.Now() == Line::Ready; }));
+        link.Start(Config::Load(), false);
+        CHECK(link.CurrentState() == State::Off && link.OverCable() && quiet());
+        link.Connect();
+        CHECK(state(State::Connected) && link.Snapshot().app_name == "Library home");
+        // put down: it stays paired, and the cable plugged in again does not wake it
+        const int pairings = home.pairings;
+        link.Pause(link.OverCable());
+        CHECK(link.CurrentState() == State::Off && link.CurrentConfig().key == "K1" && Config::Load().key == "K1");
+        link.CableBack();
+        CHECK(quiet());
+        // one that does not answer is let go at once, and it is connected to again afterwards
+        home.silent = true;
+        link.Connect();
+        CHECK(link.CurrentState() == State::Reconnecting);
+        std::this_thread::sleep_for(300ms);
+        CHECK(Took([&] { link.Pause(true); }) < 1500ms && link.CurrentState() == State::Off);
+        home.silent = false;
+        link.Connect();
+        CHECK(state(State::Connected) && home.pairings == pairings);
+        // another one is looked for, and back to the one that was put down
+        link.Pause(true);
+        link.Search();
+        CHECK(!link.OverCable());
+        link.Pause(true);
+        CHECK(link.OverCable() && link.CurrentConfig().key == "K1" && quiet());
+        link.Stop();
+        // none yet: there is nothing to put down, and it looks for one
+        Link none;
+        none.Start(Config{}, false);
+        CHECK(none.CurrentState() != State::Off);
+        none.Stop();
+        service.Stop();
+        plug.Out();
+        plug.In(home);
     }
     {
         // something else has the port
