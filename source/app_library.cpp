@@ -1322,7 +1322,7 @@ void App::ActivateQuick(int row) {
         case 3: {
             const Game& g = m_games[m_view[size_t(view)]];
             OpenMods();
-            OpenModsGame(g.title_id, g.name, g.installed.patch);
+            OpenModsGame(g.title_id, g.name, g.installed.Version());
             m_mods_from_detail = false;
             m_tab = Tab::More;
             break;

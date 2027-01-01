@@ -149,7 +149,7 @@ std::vector<InstallJob> App::PendingUpdates() {
         }
         const CatalogFile* f = g.NewestUpdate();
         InstallJob job = JobFor(g, *f);
-        job.label = VersionText(g.installed.patch) + " → " + VersionText(f->version);
+        job.label = VersionText(g.installed.Version()) + " → " + VersionText(f->version);
         job.nand = g.installed.base_nand;
         jobs.push_back(std::move(job));
     }
@@ -344,7 +344,7 @@ void App::FollowQueueAsk() {
             OpenMods();
             const auto installed = m_queue->Installed(); // read again as the update ended
             const auto it = installed.find(app);
-            OpenModsGame(app, m_mods_after_name, it != installed.end() ? it->second.patch : 0);
+            OpenModsGame(app, m_mods_after_name, it != installed.end() ? it->second.Version() : 0);
             m_tab = Tab::More;
         }
     }
@@ -466,7 +466,8 @@ u32 App::GameDlcBehind(const InstallJob& j, const std::vector<InstallJob>& jobs,
     if (!app || TitleKind(app) != 0) return 0;
     const auto it = installed.find(app);
     if (it == installed.end() || !it->second.dlc_needs) return 0;
-    // what the game will have: itself, its update on the console, and an update in these jobs
+    // what the game will have: itself (it takes the place of the one installed, and of an update
+    // merged into that one), its update on the console, and an update in these jobs
     u32 gets = std::max(version, it->second.patch);
     for (const auto& o : jobs) {
         u32 ov = 0;
@@ -643,7 +644,7 @@ void App::AddJobs(std::vector<InstallJob> jobs) {
             const u64 app = (id - 0x1000) & ~u64(0xFFF);
             u32 have = coming.count(app) ? coming[app] : 0;
             const auto it = installed.find(app);
-            if (it != installed.end()) have = std::max(have, it->second.patch);
+            if (it != installed.end()) have = std::max(have, it->second.Version());
             if (j.dlc_needs > have) any = true;
         }
         if (any) {

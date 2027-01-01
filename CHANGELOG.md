@@ -9,6 +9,7 @@
 
 ### Fixes
 
+- A game merged with its update no longer shows that update as missing in the Library. Thanks to @gosseux for reporting it (#25)
 - Closing NXDock no longer waits for a DNS that does not answer, nor for the library: it could take a minute. If it ever takes long again, the report of Settings tells what it waited for. Thanks to @gosseux for reporting it (#25)
 
 ## 1.1.0-beta.1

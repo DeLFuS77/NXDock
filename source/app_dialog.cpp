@@ -737,7 +737,7 @@ void App::DialogExtraChosen() {
                 const u64 app = (id - 0x1000) & ~u64(0xFFF);
                 u32 have = 0;
                 const auto it = installed.find(app);
-                if (it != installed.end()) have = it->second.patch;
+                if (it != installed.end()) have = it->second.Version();
                 for (const auto& o : m_dialog.jobs) {
                     u64 oid = o.title_id;
                     u32 ov = o.version;
@@ -796,11 +796,13 @@ void App::ConfirmDialog() {
             const auto rows = VersionRows(g);
             if (rows.empty()) break;
             const CatalogFile& f = g.files[rows[size_t(std::clamp(m_dialog.entry, 0, int(rows.size()) - 1))]];
-            if (f.version == g.installed.patch) break;
+            if (f.version == g.installed.Version()) break;
             InstallJob job = JobFor(g, f);
             job.nand = g.installed.base_nand; // where the game is, as its update goes there too
             if (f.version > g.installed.patch) {
-                AddJobs({job}); // a newer one: a plain update
+                // a newer one: a plain update. Or one older than the game itself, merged with a newer
+                // one: AddJobs tells that the game holds it
+                AddJobs({job});
                 break;
             }
             // an older one: asked once more, with what it means for the save
@@ -1111,7 +1113,7 @@ std::function<std::string(unsigned long long)> App::CopySavesFirst() {
     if (m_space) {
         for (const auto& a : m_space->Snapshot().apps) {
             for (const auto& ct : a.contents) {
-                if (ct.type == NcmContentMetaType_Patch) versions[a.app_id] = std::max(versions[a.app_id], unsigned(ct.version));
+                if (ct.type == NcmContentMetaType_Patch || ct.type == NcmContentMetaType_Application) versions[a.app_id] = std::max(versions[a.app_id], unsigned(ct.version));
             }
         }
     }

@@ -120,7 +120,7 @@ size_t Game::DlcCount() const {
 
 bool Game::UpdateAvailable() const {
     const CatalogFile* update = NewestUpdate();
-    return installed.base && update && update->version > installed.patch;
+    return installed.base && update && update->version > installed.Version();
 }
 
 bool Game::MissingDlc() const {
@@ -133,8 +133,10 @@ bool Game::MissingDlc() const {
 
 u64 Game::SizeOfAll() const {
     u64 total = 0;
-    if (const auto* b = Base()) total += b->size;
-    if (const auto* u = NewestUpdate()) total += u->size;
+    const auto* b = Base();
+    if (b) total += b->size;
+    // a game that holds its update (merged, optimized) takes no other unless it is newer
+    if (const auto* u = NewestUpdate(); u && (!b || u->version > b->version)) total += u->size;
     for (const auto& f : files) {
         if (f.kind == CatalogFile::Kind::Dlc) total += f.size;
     }
@@ -144,11 +146,14 @@ u64 Game::SizeOfAll() const {
 std::vector<char> PicksOf(const Game& g, int pick) {
     std::vector<char> picks(g.files.size(), 0);
     const CatalogFile* newest = g.NewestUpdate();
+    // the version it will have with the game marked: above 0, its update comes inside it
+    u32 version = g.installed.Version();
+    if (const auto* base = g.Base(); base && !g.installed.base) version = std::max(version, base->version);
     for (size_t i = 0; i < g.files.size(); i++) {
         const CatalogFile& f = g.files[i];
         switch (f.kind) {
             case CatalogFile::Kind::Game: picks[i] = !g.installed.base; break;
-            case CatalogFile::Kind::Update: picks[i] = pick != 1 && &f == newest && f.version > g.installed.patch; break;
+            case CatalogFile::Kind::Update: picks[i] = pick != 1 && &f == newest && f.version > version; break;
             case CatalogFile::Kind::Dlc: picks[i] = pick == 0 && !g.installed.dlc.count(f.title_id); break;
         }
     }
@@ -383,6 +388,7 @@ std::map<u64, InstalledState> ReadInstalled(std::vector<InstalledContent>* list)
                     switch (metas[m].meta_type) {
                         case NcmContentMetaType_Application:
                             state.base = true;
+                            state.version = std::max(state.version, metas[m].version);
                             state.base_nand = metas[m].storageID == NcmStorageId_BuiltInUser;
                             break;
                         case NcmContentMetaType_Patch: state.patch = std::max(state.patch, metas[m].version); break;

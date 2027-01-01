@@ -33,9 +33,14 @@ struct CatalogFile {
 struct InstalledState {
     bool base = false;
     u32 patch = 0; // version of the update installed, 0 without one
+    // of the game itself: 0 as Nintendo ships most, above it when an update is merged into it
+    u32 version = 0;
     std::set<u64> dlc;
     bool base_nand = false; // the game is in the internal memory (an update goes there too)
     u32 dlc_needs = 0;      // the newest version of the game its DLC here ask for (0: any) (#18)
+
+    // the version the console runs: of the update, or of the game that holds it
+    u32 Version() const { return patch > version ? patch : version; }
 };
 
 // A game of the library with its files, and what the console has of it.
