@@ -186,6 +186,7 @@ add_executable(nxdock
     source/install_queue.cpp
     source/json.cpp
     source/link.cpp
+    source/lookup.cpp
     source/memwatch.cpp
     source/net.cpp
     source/push.cpp
@@ -323,6 +324,8 @@ find_path(curl_inc curl/curl.h REQUIRED)
 find_library(curl_lib curl REQUIRED)
 find_library(z_lib z REQUIRED)
 target_include_directories(nxdock PRIVATE ${curl_inc} ${zstd_inc})
+# every getaddrinfo, the ones of curl too, can be cancelled (source/lookup.cpp)
+target_link_options(nxdock PRIVATE -Wl,--wrap=getaddrinfo)
 target_link_libraries(nxdock PRIVATE yati nanovg yyjson qrcodegen stb_nanovg libusbhsfs monocypher ${deko3d_lib} ${curl_lib} ${z_lib})
 
 nx_generate_nacp(

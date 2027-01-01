@@ -616,6 +616,10 @@ std::string LibraryError(long status, const std::string& detail) {
 } // namespace
 
 Catalog::~Catalog() {
+    Stop();
+}
+
+void Catalog::Stop() {
     m_cancel = true;
     if (m_thread.joinable()) {
         m_thread.join();
