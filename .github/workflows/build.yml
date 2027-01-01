@@ -171,7 +171,7 @@ jobs:
           > [!WARNING]
           > **This is a beta.** It has not been tested in depth yet, so it may still have bugs and errors. Please
           > report anything that goes wrong on the [issues page](https://github.com/DeLFuS77/NXDock/issues/new/choose)
-          > or on [Discord](https://discord.gg/acQVZSEBR): every report helps.
+          > or on [Discord](https://discord.gg/R33zgrfTHW): every report helps.
           EOF
               ;;
             *-rc.*)
@@ -180,7 +180,7 @@ jobs:
           > [!NOTE]
           > **This is a release candidate.** It is what the next version will be unless a bug is found. Please
           > report anything that goes wrong on the [issues page](https://github.com/DeLFuS77/NXDock/issues/new/choose)
-          > or on [Discord](https://discord.gg/acQVZSEBR) before it comes out.
+          > or on [Discord](https://discord.gg/R33zgrfTHW) before it comes out.
           EOF
               ;;
           esac
