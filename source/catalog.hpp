@@ -56,6 +56,11 @@ struct Game {
     u64 SizeOfAll() const;
 };
 
+// The files of a game to mark for installing, as what it lacks on the console: the game when it is
+// not there, its newest update when newer, the DLC not installed. `pick`, as chosen in the wizard:
+// 0 all that, 1 only the game, 2 the game and its update.
+std::vector<char> PicksOf(const Game& g, int pick);
+
 // The catalog of the library and what is installed, read on a thread of its own.
 class Catalog {
 public:

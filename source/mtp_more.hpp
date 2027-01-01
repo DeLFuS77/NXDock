@@ -12,6 +12,8 @@
 
 namespace nxdock {
 
+// How the files of the installed games are named (dump_name.hpp), from the next connection.
+void MtpSetDumpName(const std::string& text);
 // Where the folder of the games installed reads them from (the Installed tab's list, on its thread).
 void MtpSetInstalled(std::function<std::vector<InstalledApp>()> installed);
 // The folders of 8A after the usual ones, as `units` says (UiPrefs::mtp_units): 1 the games

@@ -3,7 +3,7 @@
 # NXDock
 
 [![Support on Ko-fi](https://img.shields.io/badge/Support_on-Ko--fi-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/delfus77)
-[![Discord](https://img.shields.io/badge/Discord-join_the_server-5865F2?logo=discord&logoColor=white)](https://discord.gg/acQVZSEBR)
+[![Discord](https://img.shields.io/badge/Discord-join_the_server-5865F2?logo=discord&logoColor=white)](https://discord.gg/R33zgrfTHW)
 [![Release](https://img.shields.io/github/v/release/DeLFuS77/NXDock?sort=semver)](https://github.com/DeLFuS77/NXDock/releases)
 [![Downloads](https://img.shields.io/github/downloads/DeLFuS77/NXDock/total?logo=github)](https://github.com/DeLFuS77/NXDock/releases)
 [![Build](https://github.com/DeLFuS77/NXDock/actions/workflows/build.yml/badge.svg)](https://github.com/DeLFuS77/NXDock/actions/workflows/build.yml)
@@ -17,11 +17,11 @@ NS-USBloader, and works with the buttons and with the touch screen alike.
 
 > [!IMPORTANT]
 > Any problem you find helps: please [report it](https://github.com/DeLFuS77/NXDock/issues/new/choose) or tell on
-> [Discord](https://discord.gg/acQVZSEBR), however small. NXDock is provided as it is, without any warranty, and its
+> [Discord](https://discord.gg/R33zgrfTHW), however small. NXDock is provided as it is, without any warranty, and its
 > authors are not responsible for any problem or loss that comes from using it (see the [GPL-3.0](LICENSE)). Keep
 > copies of what matters to you.
 
-💬 Questions, ideas or news of new versions? Join the [Discord server](https://discord.gg/acQVZSEBR), shared with
+💬 Questions, ideas or news of new versions? Join the [Discord server](https://discord.gg/R33zgrfTHW), shared with
 [Switch Library Manager Web](https://github.com/DeLFuS77/switch-library-manager-web) and
 [NXPress](https://github.com/DeLFuS77/NXPress).
 

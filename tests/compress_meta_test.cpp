@@ -42,6 +42,17 @@ int main() {
         std::remove((path + ".tmp").c_str());
     }
     {
+        // what every mark saves: a game and its DLC are told apart by their IDs, and what is no
+        // longer installed does not count
+        const unsigned long long game = 0x0100ABCD12340000ull, dlc = 0x0100ABCD12341001ull, second = 0x0100ABCD12341002ull, other = 0x0100BB801B79C000ull;
+        const std::vector<CompressedGame> marks = {{game, "", 3000, 0}, {dlc, "", 200, 0}, {second, "", 50, 0}, {other, "", 7, 0}};
+        CHECK(!IsDlc(game) && IsDlc(dlc) && DlcGame(dlc) == game && DlcGame(second) == game);
+        CHECK(DlcSaved(marks, game) == 250 && DlcSaved(marks, other) == 0);
+        CHECK(SavedNow(marks, [](unsigned long long) { return true; }) == 3257);
+        CHECK(SavedNow(marks, [&](unsigned long long id) { return id != other && id != second; }) == 3200);
+        CHECK(SavedNow(marks, [](unsigned long long) { return false; }) == 0 && SavedNow({}, [](unsigned long long) { return true; }) == 0);
+    }
+    {
         // the records of a game written down before a merge changes them, and read back whole
         const std::string path = root + "/records.txt";
         const std::vector<PendingRecord> recs = {{0x0100ABCD12340000ull, 196608, 0x80, 5}, {0x0100ABCD12341001ull, 65536, 0x82, 4}};

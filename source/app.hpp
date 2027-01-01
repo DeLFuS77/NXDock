@@ -497,6 +497,11 @@ private:
     bool m_compress_told = false;    // the notice of an update not merged was shown (once)
     std::vector<int> CompressVisible(const Space::View& v, const Compressor::View& c) const;
     std::vector<CompressedGame> m_compressed_marks;
+    // what every game compressed until now saves, added up for each read of the console (the count
+    // of its tasks), and from which figure, and when, it counts up
+    int m_compress_summed = -1;
+    unsigned long long m_compress_saved = 0, m_compress_saved_from = 0;
+    double m_compress_saved_at = 0;
     // Several at once (15/11, 1A-4A): the games marked, those waiting their turn, and what this
     // round of the queue did, for the card while it works and the summary when it ends.
     std::set<unsigned long long> m_compress_picked;
@@ -553,6 +558,20 @@ private:
     Space::DumpTo DumpTarget();
     int m_dump_dest = 0;
     bool m_dump_nsz = false;
+    // how the dumps are named (app_dump_name.cpp): what is asked to dump, the window to choose the
+    // name, and the question it goes back to
+    bool DumpAsked() const; // the question of a dump is open
+    bool DumpNamed() const; // and it takes the name chosen
+    void ReadDumpOf();
+    void ReadDumpText();
+    std::string DumpFileName() const;
+    std::string DumpNameExample() const;
+    void OpenDumpNames();
+    void CloseDumpNames();
+    void ConfirmDumpNames();
+    DumpNameOf m_dump_of;
+    ContentPlace m_dump_where = ContentPlace::Sd;
+    bool m_dump_text_read = false;
     // shops of the kind of Tinfoil and Ownfoil (9A, more_shop.cpp)
     bool EditShop(ShopConfig& shop, bool fresh);
     void FollowShop();
@@ -639,7 +658,7 @@ private:
     double m_screen_off_at = -100; // the countdown started
     // the animation pass: when the dialog, the notice, a list or a screen of More appeared
     double m_dialog_at = -100, m_notice_at = -100, m_more_at = -100, m_list_at = -100;
-    ui::Glide m_glide_list, m_glide_side;
+    ui::Glide m_glide_list, m_glide_side, m_glide_dialog;
     // the lists of the tabs, each with its own: the focus that glides (in the list, in pixels) and
     // the scroll that follows it smoothly
     ui::Glide m_glide_shop_scroll, m_glide_set_focus, m_glide_set_h, m_glide_set_scroll, m_glide_queue_focus;
@@ -692,6 +711,33 @@ private:
     void UpdateMenu(u64 down, u64 held);
     void ActivateMenu(int row);
     void AskUpdateAll();
+    // Several games installed at once (app_batch.cpp): marked on their covers by A or a tap, by their
+    // key, so a filter, a search or a newer list keeps the marks; X asks with what goes and its room.
+    bool m_marking = false;
+    double m_marking_at = -100, m_mark_last_at = -100;
+    std::set<std::string> m_batch_keys;
+    std::string m_mark_last;     // the last one marked or unmarked, for its pop
+    int m_marked_count = 0;      // of the list on screen, with their size
+    unsigned long long m_marked_size = 0;
+    unsigned m_marked_epoch = 0; // the list they were counted in
+    std::string m_mark_hint;
+    struct BatchRow {
+        std::string name, what;
+        unsigned long long size = 0;
+        std::vector<InstallJob> jobs;
+    };
+    std::vector<BatchRow> m_batch;
+    double m_net_rate = 0;       // bytes a second of the last installs over the network, read when a window opens
+    void StartMarking();
+    void EndMarking();
+    void ToggleMark(int view_index);
+    void CountMarked();
+    std::string MarkedText() const;
+    std::vector<InstallJob> MissingJobs(const Game& g);
+    void AskBatch();
+    void GoBatch();
+    void DrawMark(NVGcontext* vg, const Game& g, float x, float y, float s);
+    std::string TimeText(unsigned long long bytes) const;
     bool m_menu = false;
     // The menu of actions of + on every other screen (1A, 14/11): the same rows as its buttons, with
     // the button of each at its right (2A); - opens it too.
@@ -883,13 +929,16 @@ public:
         bool focus = false; // the row in focus (the versions of a game, 20A)
         int hit = -1;       // a row that answers to touch
         int tick = -1;      // a box to tick before it: 0 off, 1 on (15A of groups 3 and 4)
+        bool key_y = false; // Y does the same: its button at the end of the row
     };
 private:
     struct DialogContent {
         std::string title, body, note, primary, error;
         std::string warn; // a warning that is not an error: in orange, above the note (#4)
         std::vector<DialogLine> lines;
+        int first = 0, total = 0; // a long list shows a few of its rows: from which one, of how many
         bool can = true, bar = false;
+        bool bar_sd = false, over = false; // the bar is of the SD card; what goes does not fit there
         bool verify_bar = false, verify_running = false;
         bool tick = false;  // ConsoleRemove: the box of the saves (3A)
         bool tick2 = false; // ConsoleRemove: the box of its mods and its tickets (7A)
@@ -906,6 +955,9 @@ private:
     Fill DialogConsoleText(DialogContent& dc);
     Fill DialogMoreText(DialogContent& dc);
     Fill DialogAppText(DialogContent& dc);
+    void DumpNamesText(DialogContent& dc);
+    void BatchText(DialogContent& dc);
+    void RoomText(DialogContent& dc, unsigned long long sd);
     void UpdateDialog(u64 down, u64 held);
     void ConfirmDialog();
     // A third button some questions have between Cancel and the action (-1 none), and its use.
@@ -956,6 +1008,8 @@ private:
     ui::HitRect m_list_area{};
     float m_list_pitch = 0;
     bool m_list_drag = false;
+    // the long list of the window on screen (set while drawing): its first row shown, its rows
+    int m_dialog_first = 0, m_dialog_total = 0, m_drag_first0 = 0;
     int m_drag_steps = 0, m_drag_pending = 0;
 
     // r: the corner of what is drawn there, which the wave of a finger follows
@@ -1256,7 +1310,7 @@ private:
                             FilesDelete, FilesWork, FilesProps, SelfUpdate, SelfBack, ContentDetails, SaveDelete, CopiesDelete, ModOver, ModOffBoth,
                             UpdateStops, CompressStopsOriginal, CompressStopsRemove, Play, TicketsDelete, HomeBack, UpdateHere, PlayRandom, OpenNro,
                             Usb3, Usb3Reboot, RemoveStopped, SigpatchInfo, PushRemove, CompressExperimental,
-                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair, HideHbl, CableLend };
+                            GameLanguage, HostsUnblock, CrashReports, Hekate, ShopFind, PushVerifyAll, PushRepair, HideHbl, DumpNames, Batch, CableLend };
     struct Dialog {
         DialogKind kind = DialogKind::None;
         int focus = 0;                  // 0: Cancel (or Close), 1: the action
@@ -1277,17 +1331,18 @@ private:
         bool keep_saves = true;          // ConsoleRemove: the saves are copied first (3A); set from m_ui.save_copy
         bool remove_extra = false;       // ConsoleRemove: its mods and its tickets go too (7A)
         // the boxes to tick, reached with up and down too: the one in focus (0 the first, 1 the
-        // second), -1 the buttons; which boxes there are, as last drawn
+        // second), -1 the buttons; which boxes there are, as last drawn. 2: the name of a dump
         int tick_focus = -1;
         bool has_tick = false, has_tick2 = false;
         int extra_mods = 0;              // ConsoleRemove: the folders of mods found
         int extra_common = 0, extra_personal = 0; // ConsoleRemove: the tickets found
-        std::vector<char> marks;         // UpdateHere: the jobs ticked (15A)
+        std::vector<char> marks;         // UpdateHere: the jobs ticked (15A); Batch: the games
         bool report = false;             // VaultError: the error can be sent in a report (4A)
         std::vector<int> langs;          // GameLanguage: -1 (as the console), then the languages of the game
         int region = 0;                  // GameLanguage: 0 as the console, 1.. jpn usa eur aus chn kor twn
         bool personal = false;           // SpaceDump: its only ticket is personal, made for this console
     };
+    Dialog m_dump_back; // the question of a dump, under the window of the names
     // "Send to console" and the inventory (only when the user said yes)
     std::unique_ptr<Push> m_push;
     std::vector<PushItem> m_pushed;     // arrived, not asked about yet
@@ -1613,7 +1668,7 @@ private:
     void TouchTick();
     double m_tick_off_at = -1;
     // 18A: a cover held opens its quick menu
-    std::vector<int> QuickRows() const; // 0 install to the SD card, 1 its page, 2 check, 3 cheats and mods
+    std::vector<int> QuickRows() const; // 0 install to the SD card, 1 its page, 2 check, 3 cheats and mods, 4 mark several
     void OpenQuick(int view_index);
     void UpdateQuick(u64 down, u64 held);
     void ActivateQuick(int row);

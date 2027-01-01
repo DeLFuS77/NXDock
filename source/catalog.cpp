@@ -141,6 +141,20 @@ u64 Game::SizeOfAll() const {
     return total;
 }
 
+std::vector<char> PicksOf(const Game& g, int pick) {
+    std::vector<char> picks(g.files.size(), 0);
+    const CatalogFile* newest = g.NewestUpdate();
+    for (size_t i = 0; i < g.files.size(); i++) {
+        const CatalogFile& f = g.files[i];
+        switch (f.kind) {
+            case CatalogFile::Kind::Game: picks[i] = !g.installed.base; break;
+            case CatalogFile::Kind::Update: picks[i] = pick != 1 && &f == newest && f.version > g.installed.patch; break;
+            case CatalogFile::Kind::Dlc: picks[i] = pick == 0 && !g.installed.dlc.count(f.title_id); break;
+        }
+    }
+    return picks;
+}
+
 bool ParseCatalog(const std::string& json, std::vector<Game>& out, bool* names_later, std::string* wake) {
     yyjson_doc* doc = yyjson_read(json.data(), json.size(), 0);
     if (!doc) {

@@ -48,7 +48,8 @@ constexpr float kGridMargin = 10;                      // room for the focus glo
 constexpr float kPanelX = 884, kPanelW = kWidth - kPanelX - 36;
 
 // The button of the game in focus: A and "View and install", in the blue of work; tapping it is A.
-float FocusButton(NVGcontext* vg, const Theme& t, float x, float y, float w, float h, const char* label) {
+float FocusButton(NVGcontext* vg, const Theme& t, float x, float y, float w, float h, const char* label, const char* glyph = ui::glyph::A,
+                  u64 button = HidNpadButton_A) {
     nvgBeginPath(vg);
     nvgRect(vg, x - 20, y - 10, w + 40, h + 36);
     NVGcolor glow = t.work;
@@ -56,10 +57,10 @@ float FocusButton(NVGcontext* vg, const Theme& t, float x, float y, float w, flo
     nvgFillPaint(vg, nvgBoxGradient(vg, x, y + 6, w, h, 16, 18, glow, Hex(0, 0)));
     nvgFill(vg);
     ui::FillRound(vg, x, y, w, h, 16, t.work);
-    const float gw = ui::SymbolWidth(vg, 24, ui::glyph::A);
+    const float gw = ui::SymbolWidth(vg, 24, glyph);
     const float lw = ui::TextWidth(vg, 19, label);
     const float start = x + (w - gw - 10 - lw) / 2;
-    ui::Symbol(vg, t, start + gw / 2, y + h / 2, 24, ui::glyph::A, t.on_work, HidNpadButton_A);
+    ui::Symbol(vg, t, start + gw / 2, y + h / 2, 24, glyph, t.on_work, button);
     ui::Text(vg, start + gw + 10, y + h / 2, 19, t.on_work, label);
     return w;
 }
@@ -306,6 +307,23 @@ void App::UpdateLibrary(u64 down, u64 held) {
     const u64 up = HidNpadButton_Up | HidNpadButton_StickLUp, dn = HidNpadButton_Down | HidNpadButton_StickLDown;
     const int count = int(m_view.size());
     const int before = m_focus;
+    if (m_marking && !m_games.empty()) {
+        // several games marked (app_batch.cpp): A marks or unmarks, X asks to install them, B ends
+        if (m_marked_epoch != m_games_epoch) CountMarked(); // a newer list came
+        if (down & HidNpadButton_B) {
+            EndMarking();
+            return;
+        }
+        if ((down & HidNpadButton_X) && m_marked_count > 0) {
+            AskBatch();
+            return;
+        }
+        if ((down & HidNpadButton_A) && count > 0) {
+            ToggleMark(m_focus);
+            return;
+        }
+        down &= ~u64(HidNpadButton_X);
+    }
     if (m_shop_active && (down & HidNpadButton_B)) {
         // B leaves the shop: the list of shops again
         LeaveShop();
@@ -374,7 +392,7 @@ void App::UpdateLibrary(u64 down, u64 held) {
         // + opens the menus of every screen (1A); NXDock is left with HOME
         m_menu = true;
         m_menu_at = m_time;
-        m_menu_focus = m_pending_updates == 0 ? m_ui.sort : kSorts + 1;
+        m_menu_focus = m_marking ? kSorts + 1 : m_pending_updates == 0 ? m_ui.sort : kSorts + 2;
     }
     if (down & HidNpadButton_Y) {
         std::string text;
@@ -445,19 +463,27 @@ void App::ActivateMenu(int row) {
         return;
     }
     m_menu = false;
+    if (row == kSorts + 1) {
+        if (m_marking) EndMarking();
+        else StartMarking();
+        return;
+    }
     AskUpdateAll();
 }
 
 void App::UpdateMenu(u64 down, u64 held) {
-    const int rows = m_pending_updates == 0 ? kSorts + 1 : kSorts + 2;
+    const int rows = m_pending_updates == 0 ? kSorts + 2 : kSorts + 3;
     if (Repeat(down, held, HidNpadButton_AnyUp) && m_menu_focus > 0) m_menu_focus--;
     if (Repeat(down, held, HidNpadButton_AnyDown) && m_menu_focus < rows - 1) m_menu_focus++;
     m_menu_focus = std::clamp(m_menu_focus, 0, rows - 1);
     if (down & HidNpadButton_A) {
         ActivateMenu(m_menu_focus);
-    } else if ((down & HidNpadButton_Minus) && rows > kSorts + 1) {
-        // − as its row shows: Update all
+    } else if (down & HidNpadButton_Y) {
+        // Y as its row shows: several games
         ActivateMenu(kSorts + 1);
+    } else if ((down & HidNpadButton_Minus) && rows > kSorts + 2) {
+        // − as its row shows: Update all
+        ActivateMenu(kSorts + 2);
     } else if (down & (HidNpadButton_B | HidNpadButton_Plus)) {
         m_menu = false;
     }
@@ -575,9 +601,9 @@ void App::DrawMenu(NVGcontext* vg) {
     nvgFill(vg);
     AddHit(0, 0, kWidth, kHeight, HitKind::MenuBack);
     const size_t updates = m_pending_updates;
-    const int rows = updates ? kSorts + 2 : kSorts + 1;
+    const int rows = updates ? kSorts + 3 : kSorts + 2;
     const float w = 440, rh = 56, pad = 10;
-    const float h = pad * 2 + 34 + kSorts * rh + rh + 13 + (updates ? rh : 0);
+    const float h = pad * 2 + 34 + kSorts * rh + 2 * rh + 13 + (updates ? rh : 0);
     const float x = kWidth - 36 - w, y = 664 - 14 - h;
     nvgBeginPath(vg);
     nvgRect(vg, x - 30, y - 20, w + 60, h + 60);
@@ -624,6 +650,10 @@ void App::DrawMenu(NVGcontext* vg) {
             }
             nvgStroke(vg);
             ui::Text(vg, x + pad + 50, ry + rh / 2, 18, t.text, sorts[i]);
+        } else if (i == kSorts + 1) {
+            // several games marked and installed at once (app_batch.cpp)
+            ui::Text(vg, x + pad + 26, ry + rh / 2 + 1, 20, t.work, ui::glyph::Y, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            ui::Text(vg, x + pad + 50, ry + rh / 2, 18, t.text, m_marking ? TrT().bt_stop : TrT().bt_mark);
         } else {
             ui::Text(vg, x + pad + 26, ry + rh / 2 + 1, 22, t.work, ui::glyph::Minus, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             ui::Text(vg, x + pad + 50, ry + rh / 2, 18, t.text, s.update_all);
@@ -635,6 +665,7 @@ void App::DrawMenu(NVGcontext* vg) {
     nvgRestore(vg);
     std::vector<ui::HitRect> rects;
     std::vector<ui::Hint> hints = {{ui::glyph::A, s.choose, HidNpadButton_A}};
+    hints.push_back({ui::glyph::Y, m_marking ? TrT().bt_stop : TrT().bt_mark, HidNpadButton_Y});
     if (updates) hints.push_back({ui::glyph::Minus, s.update_all, HidNpadButton_Minus});
     hints.push_back({ui::glyph::B, s.close, HidNpadButton_B});
     ui::HintBar(vg, t, nullptr, hints, rects);
@@ -758,7 +789,9 @@ void App::DrawLibrary(NVGcontext* vg) {
     }
     // the order, on the right (changed in Options)
     const char* sorts[] = {s.sort_az, s.sort_size, s.sort_missing, s.sort_recent};
-    ui::Text(vg, kWidth - kGridX, 109, 15, t.muted, sorts[std::clamp(m_ui.sort, 0, kSorts - 1)], NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+    // while several are marked, how many and their size
+    ui::Text(vg, kWidth - kGridX, 109, m_marking ? 17 : 15, m_marking ? t.work : t.muted,
+             m_marking ? MarkedText().c_str() : sorts[std::clamp(m_ui.sort, 0, kSorts - 1)], NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
 
     // Grid of covers, clipped to its viewport and scrolled.
     nvgSave(vg);
@@ -811,6 +844,7 @@ void App::DrawLibrary(NVGcontext* vg) {
         ui::Cover(vg, t, cx, cy, g_cover, PlaceholderColor(g.key), Initial(g.name).c_str(), nullptr, false, false, 10, CoverOf(g));
         CoverLoading(vg, cx, cy, g_cover, g.cover);
         InstalledBadge(vg, g, cx, cy, g_cover);
+        DrawMark(vg, g, cx, cy, g_cover);
         nvgRestore(vg);
     }
     if (m_focus >= 0 && m_focus < int(m_view.size())) {
@@ -911,6 +945,17 @@ void App::DrawLibrary(NVGcontext* vg) {
     if (pill && (m_ui.focus_view != 1 || m_view.empty())) DrawQueuePill(vg, kWidth - 36 - 400, 600, 400);
 
     static const std::string shop_glyphs = std::string(ui::glyph::ZL) + " " + ui::glyph::ZR;
+    if (m_marking) {
+        // several games: A marks, X asks to install them, B ends
+        const bool on = m_focus >= 0 && m_focus < int(m_view.size()) && m_batch_keys.count(m_games[size_t(m_view[size_t(m_focus)])].key);
+        std::vector<ui::Hint> marks = {{ui::glyph::A, on ? TrT().bt_untick : TrT().bt_tick, HidNpadButton_A}};
+        if (m_marked_count > 0) marks.push_back({ui::glyph::X, TrT().bt_go, HidNpadButton_X});
+        marks.push_back({ui::glyph::Y, s.search, HidNpadButton_Y});
+        marks.push_back({ui::glyph::Plus, s.options, HidNpadButton_Plus});
+        marks.push_back({ui::glyph::B, TrT().bt_stop, HidNpadButton_B});
+        ui::HintBar(vg, t, status.c_str(), marks, m_hint_rects);
+        return;
+    }
     std::vector<ui::Hint> hints = {{ui::glyph::A, s.view, HidNpadButton_A}};
     if (m_shop_active) {
         // in a shop: ZL and ZR go to the shop before or after, B to the list of shops
@@ -1051,7 +1096,14 @@ void App::DrawFocusBand(NVGcontext* vg, const Game& g, bool pill) {
     const Theme& t = m_theme;
     const bool big = m_ui.library_size == 0;
     const float top = kGridTop + g_view_h + (big ? 14.f : 10.f);
-    const char* open = TrM().fv_open;
+    // while several are marked, the button installs them; with none yet, it marks this one
+    const bool go = m_marking && m_marked_count > 0;
+    if (go) {
+        char text[96];
+        std::snprintf(text, sizeof(text), TrT().bt_install_fmt, SizeText(m_marked_size).c_str());
+        m_mark_hint = text;
+    }
+    const char* open = go ? m_mark_hint.c_str() : m_marking ? TrT().bt_tick : TrM().fv_open;
     const float bh = big ? 56.f : 46.f, bw = ui::TextWidth(vg, 19, open) + 90;
     const float bx = kWidth - 36 - bw, by = top + 2;
     nvgSave(vg);
@@ -1062,8 +1114,8 @@ void App::DrawFocusBand(NVGcontext* vg, const Game& g, bool pill) {
     const float py = top + (big ? 40.f : 34.f);
     const float right = (pill && py + 28 > 596) ? kWidth - 36 - 400 - 16 : bx - 16;
     FocusPills(vg, g, kGridX, py, right, false);
-    FocusButton(vg, t, bx, by, bw, bh, open);
-    m_hits.push_back({{bx, by, bw, bh, HidNpadButton_A}, HitKind::Button, 0});
+    FocusButton(vg, t, bx, by, bw, bh, open, go ? ui::glyph::X : ui::glyph::A, go ? HidNpadButton_X : HidNpadButton_A);
+    m_hits.push_back({{bx, by, bw, bh, go ? HidNpadButton_X : HidNpadButton_A}, HitKind::Button, 0});
 }
 
 void App::DrawFocusPanel(NVGcontext* vg, const Game& g, bool pill) {
@@ -1086,10 +1138,16 @@ void App::DrawFocusPanel(NVGcontext* vg, const Game& g, bool pill) {
     else ui::Title(vg, x + 20, ny, 24, t.text, g.name.c_str());
     nvgRestore(vg);
     FocusPills(vg, g, x + 20, ny + 22, x + w - 20, true);
-    const char* open = TrM().fv_open;
+    const bool go = m_marking && m_marked_count > 0;
+    if (go) {
+        char text[96];
+        std::snprintf(text, sizeof(text), TrT().bt_install_fmt, SizeText(m_marked_size).c_str());
+        m_mark_hint = text;
+    }
+    const char* open = go ? m_mark_hint.c_str() : m_marking ? TrT().bt_tick : TrM().fv_open;
     const float bh = 52, by = pill ? y + h - 18 - 56 - 12 - bh : y + h - 18 - bh;
-    FocusButton(vg, t, x + 20, by, w - 40, bh, open);
-    m_hits.push_back({{x + 20, by, w - 40, bh, HidNpadButton_A}, HitKind::Button, 0});
+    FocusButton(vg, t, x + 20, by, w - 40, bh, open, go ? ui::glyph::X : ui::glyph::A, go ? HidNpadButton_X : HidNpadButton_A);
+    m_hits.push_back({{x + 20, by, w - 40, bh, go ? HidNpadButton_X : HidNpadButton_A}, HitKind::Button, 0});
     if (pill) DrawQueuePill(vg, x + 12, y + h - 12 - 56, w - 24);
 }
 
@@ -1202,6 +1260,7 @@ std::vector<int> App::QuickRows() const {
     const Game& g = m_games[m_view[m_quick]];
     if (g.installed.base || !g.installed.dlc.empty()) rows.push_back(2);
     if (g.installed.base && !m_shop_active) rows.push_back(3);
+    rows.push_back(4);
     return rows;
 }
 
@@ -1262,6 +1321,11 @@ void App::ActivateQuick(int row) {
             m_tab = Tab::More;
             break;
         }
+        case 4:
+            // several games, this one first (app_batch.cpp)
+            StartMarking();
+            ToggleMark(view);
+            break;
     }
 }
 
@@ -1295,7 +1359,7 @@ void App::DrawQuick(NVGcontext* vg) {
     nvgGlobalAlpha(vg, std::min(1.f, pop * 1.5f));
     draw::Popup(vg, t, x, y, w, h, 18); // over the covers it is read clearly
     AddHit(x, y, w, h, HitKind::Button); // the panel itself does nothing
-    const char* labels[] = {TrM().qm_install_sd, TrM().qm_page, s.verify, TrM().t_mods};
+    const char* labels[] = {TrM().qm_install_sd, TrM().qm_page, s.verify, TrM().t_mods, TrT().bt_mark};
     for (size_t i = 0; i < rows.size(); i++) {
         const float ry = y + pad + float(i) * rh;
         const bool on = int(i) == m_quick_focus;
@@ -1338,6 +1402,14 @@ void App::DrawQuick(NVGcontext* vg) {
                 nvgCircle(vg, ix, iy, 9);
                 nvgStroke(vg);
                 ui::CheckMark(vg, ix, iy + 0.5f, 10, t.work, 2.2f);
+                break;
+            case 4: // two boxes, one ticked
+                nvgRoundedRect(vg, ix - 10, iy - 10, 14, 14, 3);
+                nvgMoveTo(vg, ix + 9, iy - 5);
+                nvgLineTo(vg, ix + 9, iy + 9);
+                nvgLineTo(vg, ix - 5, iy + 9);
+                nvgStroke(vg);
+                ui::CheckMark(vg, ix - 3, iy - 3, 7, t.work, 2.f);
                 break;
             default: // a wand
                 nvgMoveTo(vg, ix - 8, iy + 8);
@@ -1387,6 +1459,7 @@ void App::DrawLiftedCover(NVGcontext* vg, const Game& g, float x, float y, float
     ui::Cover(vg, t, 0, 0, s, PlaceholderColor(g.key), Initial(g.name).c_str(), nullptr, false, false, 10, CoverOf(g));
     CoverLoading(vg, 0, 0, s, g.cover);
     InstalledBadge(vg, g, 0, 0, s);
+    DrawMark(vg, g, 0, 0, s);
     // a light that passes once over it
     if (age > 0.08 && age < 0.75) {
         const float pos = float((age - 0.08) / 0.67);

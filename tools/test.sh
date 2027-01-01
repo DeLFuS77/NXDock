@@ -76,6 +76,8 @@ MSYS_NO_PATHCONV=1 docker run --rm $opts -e SAN="$san" -v "$src:/src" -w /src de
   /tmp/shop_find_test /tmp
   # the names of mod packages on the SD card, Korean ones made safe (#15)
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/mod_name_test tests/mod_name_test.cpp && /tmp/mod_name_test
+  # how the dumps are named
+  g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/dump_name_test tests/dump_name_test.cpp source/dump_name.cpp && /tmp/dump_name_test
   # waking the computer of the library: its MAC address, and the magic packet (E7)
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/wake_test tests/wake_test.cpp source/wake.cpp && /tmp/wake_test
   # mod packages put and taken away
@@ -89,7 +91,7 @@ MSYS_NO_PATHCONV=1 docker run --rm $opts -e SAN="$san" -v "$src:/src" -w /src de
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/mtp_test tests/mtp_test.cpp source/mtp_proto.cpp source/mtp_storage.cpp
   /tmp/mtp_test /tmp
   # the saves over MTP, those of NXDock itself: replaced from a file explorer, deleted, cut half way
-  g++ -std=c++20 -Wall -Wextra -O1 $SAN -Itests/shim_mtp -Isource -Icompat -o /tmp/mtp_saves_test tests/mtp_saves_test.cpp source/mtp_more.cpp source/mtp_proto.cpp source/mtp_storage.cpp source/i18n.cpp source/i18n_more.cpp source/i18n_tools.cpp
+  g++ -std=c++20 -Wall -Wextra -O1 $SAN -Itests/shim_mtp -Isource -Icompat -o /tmp/mtp_saves_test tests/mtp_saves_test.cpp source/mtp_more.cpp source/dump_name.cpp source/mtp_proto.cpp source/mtp_storage.cpp source/i18n.cpp source/i18n_more.cpp source/i18n_tools.cpp
   /tmp/mtp_saves_test /tmp
   # the most memory a task took, for memory.log
   g++ -std=c++20 -Wall -Wextra -O1 $SAN -Isource -o /tmp/memwatch_test tests/memwatch_test.cpp source/memwatch.cpp -lpthread

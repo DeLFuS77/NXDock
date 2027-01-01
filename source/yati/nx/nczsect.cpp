@@ -50,6 +50,14 @@ Result PrepareSections(u64 magic, std::vector<Section>& sections) {
         R_UNLESS(shift % 16 == 0 && (shift == 0 || ctr), Result_NczBadTable);
     }
 
+    // the sections that lie wholly inside the copied header have nothing in the stream: some NCAs
+    // start with small sections, and the table keeps them
+    const auto first = std::ranges::find_if(sections, [](const Section& s) {
+        return s.offset >= NCZ_NORMAL_SIZE || s.size > NCZ_NORMAL_SIZE - s.offset;
+    });
+    R_UNLESS(first != sections.end(), Result_NczBadTable);
+    sections.erase(sections.begin(), first);
+
     // like nsz: the bytes between the copied header and a first section that starts later are
     // stored without encryption, and a first section that starts earlier continues where the
     // copied header ends

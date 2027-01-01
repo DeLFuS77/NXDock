@@ -49,6 +49,16 @@ int main() {
     installed.installed.dlc.insert(0x0100000000011001ull);
     Expect(!installed.UpdateAvailable() && !installed.MissingDlc(), "up to date");
 
+    // what is marked to install of a game (its page, and several games at once)
+    using Picks = std::vector<char>;
+    Expect(PicksOf(g, 0) == Picks({1, 1, 0, 1}), "a game not installed: the game, its newest update, its DLC");
+    Expect(PicksOf(g, 1) == Picks({1, 0, 0, 0}) && PicksOf(g, 2) == Picks({1, 1, 0, 0}), "only the game, or the game and its update");
+    Expect(PicksOf(installed, 0) == Picks({0, 0, 0, 0}), "nothing of a game up to date");
+    installed.installed.patch = 65536;
+    Expect(PicksOf(installed, 0) == Picks({0, 1, 0, 0}), "only the newer update");
+    installed.installed.dlc.clear();
+    Expect(PicksOf(installed, 0) == Picks({0, 1, 0, 1}), "and the DLC it lacks");
+
     // a game known only by its update belongs to its application
     Expect(games[1].title_id == 0x0100000000020000ull, "the application of an update");
 

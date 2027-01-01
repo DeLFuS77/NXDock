@@ -75,6 +75,18 @@ bool WriteLines(const std::string& path, const std::vector<std::string>& lines) 
 
 } // namespace
 
+double NetworkRate(const std::vector<HistoryEntry>& newest_first) {
+    double bytes = 0, seconds = 0;
+    int n = 0;
+    for (const auto& e : newest_first) {
+        if (!e.network || e.result != HistoryEntry::Result::Installed || e.size < (50ull << 20) || e.seconds < 1) continue;
+        bytes += double(e.size);
+        seconds += e.seconds;
+        if (++n == 10) break;
+    }
+    return seconds > 0 ? bytes / seconds : 0;
+}
+
 const char* HistoryPath() {
     return "sdmc:/switch/NXDock/history.tsv";
 }
@@ -83,7 +95,8 @@ std::string History::Format(const HistoryEntry& e) {
     char nums[160];
     std::snprintf(nums, sizeof(nums), "%lld\t%s\t%llu\t%llu\t%.1f\t%s", (long long)e.when, e.nand ? "nand" : "sd",
                   (unsigned long long)e.size, (unsigned long long)e.written, e.seconds, ResultWord(e.result));
-    return "1\t" + std::string(nums) + "\t" + Clean(e.format) + "\t" + Clean(e.game) + "\t" + Clean(e.label) + "\t" + Clean(e.error);
+    return "1\t" + std::string(nums) + "\t" + Clean(e.format) + "\t" + Clean(e.game) + "\t" + Clean(e.label) + "\t" + Clean(e.error) +
+           (e.network ? "\tnet" : ""); // after what older versions read
 }
 
 bool History::Parse(const std::string& line, HistoryEntry& out) {
@@ -113,6 +126,7 @@ bool History::Parse(const std::string& line, HistoryEntry& out) {
     e.game = f[8];
     e.label = f[9];
     e.error = f[10];
+    e.network = f.size() > 11 && f[11] == "net";
     out = std::move(e);
     return true;
 }

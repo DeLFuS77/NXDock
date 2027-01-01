@@ -2337,7 +2337,7 @@ bool Compressor::StartAnalysis(std::vector<unsigned long long> apps) {
                 // one NXDock merged with a newer update installed over it: merged again (25E)
                 if (m.app_id == app && !HasUpdate(app)) {
                     e.state = GameEstimate::State::Ours;
-                    e.saved = m.saved;
+                    e.saved = m.saved + DlcSaved(marks, app);
                     e.why = GameEstimate::Why::None;
                 }
             }

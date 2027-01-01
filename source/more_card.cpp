@@ -46,6 +46,7 @@ void App::FollowCard() {
         if (card.ok && m_card_in) {
             m_card = std::move(card);
             m_card_at = m_time;
+            if (m_dialog.kind == DialogKind::SpaceCard) ReadDumpOf(); // its dump is asked already: named by its game now
         } else if (m_more == MoreScreen::Card) {
             Notice(TrM().gc_failed);
             m_more = MoreScreen::Tiles;

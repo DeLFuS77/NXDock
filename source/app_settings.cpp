@@ -4,6 +4,7 @@
 // Settings: its rows, the help of the row in focus, the speed test, Wi-Fi and pairing with the library app.
 #include "app_shared.hpp"
 #include "brand.hpp"
+#include "dump_name.hpp"
 
 namespace nxdock {
 
@@ -116,6 +117,7 @@ const char* SettingHelp(int row) {
         case kRowScreen: return tt.h_screen;
         case kRowSigpatch: return TrM().sg_help;
         case kRowModified: return TrM().md_help;
+        case kRowDumpName: return tt.h_dump_name;
         case kRowSaveCopy: return tt.h_save_copy;
         case kRowSaveAuto: return tt.h_save_auto;
         case kRowFinish: return tt.h_finish;
@@ -360,6 +362,7 @@ void App::ActivateSetting(int row) {
                 BlockNintendo();
             }
             break;
+        case kRowDumpName: OpenDumpNames(); break;
         case kRowCrash:
             if (m_crash_count > 0) OpenCrashReports();
             break;
@@ -632,6 +635,7 @@ void App::DrawSettings(NVGcontext* vg) {
         yes(m.sg_row, m_ui.sigpatch_notice),
         {m.md_row, m_prefs.modified == 0 ? m.md_refuse : m_prefs.modified == 2 ? m.md_allow : m.md_warn, m_prefs.modified == 1},
         {TrT().hb_set_row, m_hosts_blocked ? TrT().hb_set_on : TrT().hb_set_off, m_hosts_blocked},
+        {TrT().dn_set_row, DumpNameExample(), m_ui.dump_name != kDumpNames[0]},
         yes(m.sc_row, m_ui.save_copy),
         {TrT().sv_auto_row, save_auto, m_ui.save_auto_days > 0},
         yes(m.st_finish, m_ui.finish_effect),

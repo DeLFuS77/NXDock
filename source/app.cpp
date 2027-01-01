@@ -856,6 +856,9 @@ u64 App::FocusSignature() const {
     mix(int(m_dialog.kind));
     mix(m_dialog.focus);
     mix(m_menu);
+    mix(m_marking);
+    mix((long long)m_batch_keys.size());
+    mix(int(std::count(m_dialog.marks.begin(), m_dialog.marks.end(), 1)));
     mix(m_act);
     mix(m_act_focus);
     mix(m_dialog.keep_saves);
@@ -896,6 +899,7 @@ void App::Draw(NVGcontext* vg) {
     m_hits.clear();
     m_hint_rects.clear();
     m_list_pitch = m_list_pitch2 = 0; // set again by the lists drawn, if any
+    m_dialog_total = 0;
     const bool low = m_queue && m_queue->Busy() && m_battery >= 0 && m_battery < 20 && !m_charging;
     {
         perf::Timer t_("draw: background and aurora");

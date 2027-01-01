@@ -25,13 +25,6 @@
 namespace nxdock {
 namespace {
 
-std::string Clean(std::string s) {
-    for (auto& c : s) {
-        if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') c = ' ';
-    }
-    return s;
-}
-
 void Bar(NVGcontext* vg, const Theme& t, float x, float y, float w, long long free_b, long long total_b) {
     ui::FillRound(vg, x, y, w, 18, 9, t.panel2);
     if (total_b > 0 && free_b >= 0) {
@@ -596,9 +589,7 @@ void App::UpdateSpace(u64 down, u64 held) {
             m_dialog.kind = DialogKind::SpaceDump;
             m_dialog.ids = {c.id, c.version, c.type, c.nand ? 1ull : 0ull};
             m_dialog.personal = m_personal_titles.count(c.id) > 0;
-            char tid[24];
-            std::snprintf(tid, sizeof(tid), "%016llX", c.id);
-            m_dialog.from = Clean(a.name) + " [" + tid + "][v" + std::to_string(c.version) + "].nsp";
+            ReadDumpOf();
         }
         return;
     }
@@ -674,6 +665,7 @@ void App::UpdateSpace(u64 down, u64 held) {
             // to the library, the SD card or a USB disk (11A of 01/12): no library needed
             if (!v.card) return;
             OpenDialog(DialogKind::SpaceCard);
+            ReadDumpOf();
             break;
         case 5:
             OpenPicker(2);
@@ -771,12 +763,12 @@ void App::ConfirmSpaceDialog() {
             char name[64];
             std::snprintf(name, sizeof(name), "Game card %04d-%02d-%02d %02d%02d.nsp", lt ? lt->tm_year + 1900 : 2026, lt ? lt->tm_mon + 1 : 1,
                           lt ? lt->tm_mday : 1, lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0);
-            m_space->StartCardDump(c.url, c.key, name, DumpTarget());
+            m_space->StartCardDump(c.url, c.key, DumpNamed() ? DumpFileName() : name, DumpTarget());
             break;
         }
         case DialogKind::SpaceDump:
             m_space->StartDump(c.url, c.key, m_dialog.ids[0], unsigned(m_dialog.ids[1]), (unsigned char)m_dialog.ids[2], m_dialog.ids[3] != 0,
-                               m_dialog.from, DumpTarget());
+                               DumpFileName(), DumpTarget());
             m_space_mode = 0;
             break;
         default: break;
